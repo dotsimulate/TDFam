@@ -22,6 +22,48 @@ def _get_installer(family=None):
 		return registry.InstalledFams[family]
 	return None
 
+def _cell(table, row, col):
+	"""Cell text, or '' when the column is missing."""
+	cell = table[row, col]
+	return cell.val if cell is not None else ''
+
+def _resolve_row(panelValue):
+	"""Return (table, row) for the operator the user picked, or (None, -1).
+
+	The node table draws nodetable/node_detail one row per cell, so cell id N
+	is row N+1: the same lookup TD's own create_node uses (set line = `$id+1`).
+	Reading the drawn table keeps the mapping right whatever stages run after
+	inject_opfam_registry, and needs no column or group arithmetic.
+
+	panelValue -8358 is the Enter key from the search field. The best match is
+	row 1 of nodetable/destil, found in node_detail by name and family (the
+	same name can exist in more than one family).
+	"""
+	nodetable = parent.OPCREATE.op('nodetable')
+	table = nodetable.op('node_detail') or nodetable.op('inject_opfam_registry')
+	if not table or table.numRows < 2:
+		return None, -1
+
+	value = int(getattr(panelValue, 'val', panelValue))
+
+	if value == -8358:  # ENTER key
+		destil = nodetable.op('destil')
+		if not destil or destil.numRows < 2:
+			return None, -1
+		name = _cell(destil, 1, 'name')
+		family = _cell(destil, 1, 'family')
+		if not name:
+			return None, -1
+		for row in range(1, table.numRows):
+			if _cell(table, row, 'name') == name and (not family or _cell(table, row, 'family') == family):
+				return table, row
+		return None, -1
+
+	row = value + 1
+	if row < 1 or row >= table.numRows or not _cell(table, row, 'name'):
+		return None, -1
+	return table, row
+
 def onOffToOn(panelValue):
 	return
 
@@ -35,11 +77,6 @@ def whileOff(panelValue):
 	return
 
 def onValueChange(panelValue, prev):
-    family = _get_family()
-    installer = _get_installer(family)
-    if not installer:
-        return
-
     if panelValue == -1:
         return
 
@@ -48,113 +85,18 @@ def onValueChange(panelValue, prev):
     if nodetable and nodetable.panel.rselect:
         return
 
-    # Use the unified global inject script output
-    inject_script = parent.OPCREATE.op('nodetable/inject_opfam_registry')
-    if not inject_script:
-        # Fallback to raw OP_fam
-        inject_script = installer.op('OP_fam')
-
-    rows_per_column = parent.OPCREATE.op('nodetable').par.tablerows.eval()
-
-    # Get the valid operator count for this group
-    group_starts = []
-    group_operators = []
-    current_group = -1
-    operator_count = 0
-
-    for i in range(inject_script.numRows):
-        if inject_script[i, 'type'].val.endswith('defLabel'):
-            if current_group >= 0:
-                group_operators.append(operator_count)
-            group_starts.append(i)
-            current_group += 1
-            operator_count = 0
-        elif inject_script[i, 'name'].val:
-            operator_count += 1
-
-    # Handle case where there are no group headers (empty ungrouped_label)
-    if not group_starts:
-        # No group headers - treat all operators as one flat list starting after header row
-        group_starts = [0]  # Virtual start at row 0 (header row)
-        group_operators = [operator_count]
-        has_group_headers = False
-    else:
-        group_operators.append(operator_count)
-        has_group_headers = True
-
-    # Calculate total columns needed for each group
-    columns_per_group = []
-    for i, ops in enumerate(group_operators):
-        # If has group headers and ops is exactly rows_per_column, need 2 columns for header
-        # If no group headers, just calculate based on ops count
-        if has_group_headers and ops == rows_per_column:
-            cols = 2
-        elif has_group_headers:
-            cols = (ops + (rows_per_column - 1)) // rows_per_column
-        else:
-            # No headers - just divide ops by rows
-            cols = (ops + rows_per_column - 1) // rows_per_column if ops > 0 else 1
-        columns_per_group.append(cols)
-
-    # Handle both regular clicks and ENTER key
-    target_index = -1
-    if panelValue == -8358:  # ENTER key
-        destil = parent.OPCREATE.op('nodetable/destil')
-        if destil.numRows > 1:
-            selected_name = destil[1,0].val
-            # Find the selected name in inject_script
-            for i in range(inject_script.numRows):
-                if inject_script[i, 'name'].val == selected_name:
-                    target_index = i
-                    break
-    else:
-        # Original click logic
-        column_number = panelValue // rows_per_column
-
-        # Find which group this column belongs to
-        columns_counted = 0
-        actual_group_index = 0
-        for i, cols in enumerate(columns_per_group):
-            if column_number < columns_counted + cols:
-                actual_group_index = i
-                break
-            columns_counted += cols
-
-        # Calculate position within the found group
-        columns_into_group = column_number - columns_counted
-
-        if has_group_headers:
-            # With group headers: first column has header, subtract 1
-            if columns_into_group == 0:  # First column of group
-                position_in_group = (panelValue % rows_per_column) - 1  # Subtract 1 for header
-            else:  # Overflow column
-                operators_in_previous_columns = rows_per_column - 1
-                position_in_group = operators_in_previous_columns + (panelValue % rows_per_column)
-        else:
-            # No group headers: all positions are operators, no header to subtract
-            position_in_group = panelValue  # Direct index since no headers
-
-        # Validate position is within group's operator count
-        if position_in_group < 0 or position_in_group >= group_operators[actual_group_index]:
-            return
-
-        # Get the actual operator
-        group_start = group_starts[actual_group_index]
-        if has_group_headers:
-            target_index = group_start + 1 + position_in_group  # +1 to skip header row
-        else:
-            target_index = group_start + 1 + position_in_group  # +1 to skip table header (row 0)
-
-    # Common validation for both click and ENTER
-    if target_index == -1 or target_index >= inject_script.numRows:
+    table, target_index = _resolve_row(panelValue)
+    if table is None:
         return
 
-    if not inject_script[target_index, 'name'].val:
+    # The row's family column says whose operator it is. Rows of TD's own
+    # families are created by TD's create_node, not here.
+    family = _cell(table, target_index, 'family') or _get_family()
+    installer = _get_installer(family)
+    if not installer:
         return
 
-    ###
-
-    display_name = inject_script[target_index, 'name'].val
+    display_name = table[target_index, 'name'].val
     # normalized_name = display_name.lower().replace(' ', '_')
 
     # PlaceOp hook - returns dict with:
@@ -179,7 +121,7 @@ def onValueChange(panelValue, prev):
 
     # Manage op clone before placement
     # Validates registry, acts on op name, color
-    opType = inject_script[target_index, 'opType'].val
+    opType = table[target_index, 'opType'].val
     clone = op.FAMREGISTRY.ext.OpFamRegistryExt.manageOpClone(family, opType, display_name)
 
     # Place OP
