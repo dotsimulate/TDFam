@@ -199,22 +199,37 @@ def cook(scriptOp):
                     node['os'] = os_compat  # Add OS compatibility
 
                     # Look up extra search words by op_type (opType column = op_type + fam_name).
-                    op_type_key = str(node['opType']).lower().replace(currFamily.lower(), '')
+                    op_type_full = str(node['opType']).lower()
+                    op_type_key = op_type_full.replace(currFamily.lower(), '')
                     extra_words = search_words_dict.get(op_type_key, [])
                     search_word_match = bool(searchString) and any(
                         w == searchString or w.startswith(searchString) for w in extra_words
                     )
 
-                    if not len(searchString) or searchString in type.lower() or searchString in label.lower() or search_word_match:
+                    # Matching and scoring follow TD's own node table builder
+                    # (nodetable/script1_callbacks, TD 2025), with the row's
+                    # opType (e.g. 'opsequencerFNS') standing in for TD's OPType.
+                    type_lower = type.lower()
+                    label_lower = label.lower()
+                    type_family = f'{type_lower} {family.lower()}'
+                    label_family = f'{label_lower} {family.lower()}'
+                    if (not len(searchString) or searchString in type_lower or searchString in label_lower
+                            or searchString in op_type_full or searchString in type_family
+                            or searchString in label_family or search_word_match):
                         node['score'] = 0
                         labelByCapital = re.findall('[A-Z][^A-Z]*', familyOps[i,'label'].val)
-                        if label.lower() == searchString:
+                        if label_lower == searchString:
                             node['score'] = 5
-                        elif type.lower() == searchString:
+                        elif (op_type_full.startswith(searchString) or type_family.startswith(searchString)
+                                or label_family.startswith(searchString)):
+                            node['score'] = 4.5
+                        elif type_lower == searchString:
                             node['score'] = 4
-                        elif label.lower().startswith(searchString):
+                        elif label_lower.startswith(searchString):
                             node['score'] = 3
-                        elif searchString in label.lower().split(' '):
+                        elif searchString in label_lower.split(' '):
+                            node['score'] = 2
+                        elif any([s.startswith(searchString) for s in label_lower.split(' ')]):
                             node['score'] = 2
                         elif any([s.lower().startswith(searchString) for s in labelByCapital]):
                             node['score'] = 2
