@@ -3,6 +3,7 @@ from __future__ import annotations
 class GlobalUIInjector:
 	"""Global UI injector for OpFamRegistry."""
 	FAMILY_TABLE_COLS = 9
+	SWITCH_NAME = 'opfam_switch'
 	def __init__(self, ownerComp, owner : OpFamRegistryExt):
 		self.ownerComp = ownerComp
 		self.owner = owner
@@ -25,6 +26,7 @@ class GlobalUIInjector:
 
 			# 2. Global (Rebuild/Refresh)
 			self._setup_global_inject_script()
+			self._setup_family_switch()
 			self._setup_global_panel_execute()
 			self.update_family_evals()
 			self._update_family_table_size()
@@ -49,6 +51,7 @@ class GlobalUIInjector:
 
 			# 1. Per-family cleanup
 			if not self.owner.InstalledFams:
+				self._cleanup_family_switch()
 				if nodeTable.op('inject_opfam_registry'):
 					nodeTable.op('inject_opfam_registry').destroy()
 				if menuOp.op('opfam_panel_execute'):
@@ -81,6 +84,8 @@ class GlobalUIInjector:
 					compatibleTable.deleteCol(family_name)
 
 			# 2. Global Refresh (rebuilds scripts without this family)
+			if self.owner.InstalledFams:
+				self._setup_family_switch()
 			self.update_family_evals()
 			self._update_colors_table()
 			self._update_family_table_size()
@@ -154,9 +159,10 @@ class GlobalUIInjector:
 			inject_op = self.nodeTable.op('inject_opfam_registry')
 			if inject_op:
 				inject_op.cook(force=True)
-			families_op = self.nodeTable.op('families')
-			if families_op:
-				families_op.cook(force=True)
+			# Cook through the switch: it only cooks TD's families DAT on TD tabs.
+			switch = self.nodeTable.op(self.SWITCH_NAME)
+			if switch:
+				switch.cook(force=True)
 
 			# Per-family refresh
 			if family_name and family_name in self.owner.InstalledFams:
@@ -533,7 +539,53 @@ elif(source == 'input' and ({compatible_check})):
 		inject_op.nodeY = families_op.nodeY
 
 		inject_op.cook(force=True)
-		families_op.cook(force=True)
+
+	def _setup_family_switch(self):
+		"""Pick TD's builder or ours with a Switch DAT keyed on the current family.
+
+		TD's families DAT can't build a TDFam family (it raises KeyError on names
+		it doesn't know), so on our tabs opfam_switch selects
+		inject_opfam_registry instead. The choice follows the current family
+		directly and a Switch DAT only cooks the selected input, so no cook has
+		to toggle families' bypass, and families stays live on TD's tabs.
+		Everything that read families reads the switch.
+		"""
+		nodeTable = self.nodeTable
+		families_op = nodeTable.op('families') if nodeTable else None
+		inject_op = nodeTable.op('inject_opfam_registry') if nodeTable else None
+		if not families_op or not inject_op:
+			return
+
+		# Older registries bypassed families from a cook; clear any leftover.
+		families_op.bypass = False
+
+		switch = nodeTable.op(self.SWITCH_NAME)
+		if not switch:
+			switch = nodeTable.create(switchDAT, self.SWITCH_NAME)
+			for conn in list(families_op.outputConnectors[0].connections):
+				conn.disconnect()
+				conn.connect(switch)
+			switch.inputConnectors[0].connect(families_op)
+			switch.inputConnectors[1].connect(inject_op)
+			switch.nodeX = families_op.nodeX + 150
+			switch.nodeY = families_op.nodeY
+
+		fam_list_str = str(list(self.owner.InstalledFams.keys()))
+		switch.par.index.expr = f"1 if str(op('in1')[0,0]) in {fam_list_str} else 0"
+		switch.cook(force=True)
+
+	def _cleanup_family_switch(self):
+		"""Remove opfam_switch and give its readers back to TD's families DAT."""
+		nodeTable = self.nodeTable
+		switch = nodeTable.op(self.SWITCH_NAME) if nodeTable else None
+		if not switch:
+			return
+		families_op = nodeTable.op('families')
+		if families_op:
+			for conn in list(switch.outputConnectors[0].connections):
+				conn.disconnect()
+				conn.connect(families_op)
+		switch.destroy()
 
 	def _setup_global_panel_execute(self, force=True):
 		"""Deploy single opfam_panel_execute to menu_op."""
@@ -617,11 +669,25 @@ elif(source == 'input' and ({compatible_check})):
 		if '# OPFAM_POPMENU_START' in text and '# OPFAM_POPMENU_END' in text:
 			pattern = r"\n?\t\t\t# OPFAM_POPMENU_START\n.*?\t\t\t# OPFAM_POPMENU_END\n"
 			text = re.sub(pattern, "\n", text, flags=re.DOTALL)
+		text = self._remove_panelexec3_detail_block(text)
 
 		# Build injection block
 		if self.owner.InstalledFams:
 			fam_names = list(self.owner.InstalledFams.keys())
 			fam_list_str = str(fam_names)
+
+			# On our tabs, read the row details from node_detail (the table the
+			# node table draws) instead of TD's families DAT.
+			detail_key = "detailOp = op('families')"
+			if detail_key in text:
+				nl = text.index('\n', text.index(detail_key))
+				detail_block = (
+					f"\t\t# OPFAM_DETAIL_START\n"
+					f"\t\tif str(op('in1')[0,0]) in {fam_list_str}:\n"
+					f"\t\t\tdetailOp = op('node_detail')\n"
+					f"\t\t# OPFAM_DETAIL_END\n"
+				)
+				text = text[:nl + 1] + detail_block + text[nl + 1:]
 
 			injection = (
 				f"\t\t\t# OPFAM_POPMENU_START\n"
@@ -699,7 +765,14 @@ elif(source == 'input' and ({compatible_check})):
 		if '# OPFAM_POPMENU_START' in text and '# OPFAM_POPMENU_END' in text:
 			pattern = r"\n?\t\t\t# OPFAM_POPMENU_START\n.*?\t\t\t# OPFAM_POPMENU_END\n"
 			text = re.sub(pattern, "\n", text, flags=re.DOTALL)
+		text = self._remove_panelexec3_detail_block(text)
+		if text != pe3.text:
 			pe3.text = text
+
+	def _remove_panelexec3_detail_block(self, text):
+		"""Strip the OPFAM_DETAIL block from panelexec3 text."""
+		import re
+		return re.sub(r"\t\t# OPFAM_DETAIL_START\n.*?\t\t# OPFAM_DETAIL_END\n", "", text, flags=re.DOTALL)
 
 	def _cleanup_popmenu_callbacks(self):
 		"""Remove opfam_popMenuCallbacks, restore original Callbackdat, clean panelexec3."""
@@ -1035,11 +1108,13 @@ elif(source == 'input' and ({compatible_check})):
 						break
 
 			# 3. Global Refresh (rebuilds scripts with new name)
+			self._setup_family_switch()
 			self.update_family_evals()
 			self._update_colors_table()
 			self._setup_last_node_type()
 			self._modify_create_node()
 			self._modify_search_exec()
+			self._setup_popmenu_callbacks()
 
 		except Exception as e:
 			debug(f'Error updating UI for family name change: {e}')

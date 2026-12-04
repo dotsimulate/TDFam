@@ -33,23 +33,13 @@ def cook(scriptOp):
         scriptOp.copy(scriptOp.inputs[0])
         return
 
-    # Find the original families operator and nodetable
-    nodetable = op('/ui/dialogs/menu_op/nodetable')
-    families_op = nodetable.op('families') if nodetable else None
-    
-    # Check if this family is one of ours
+    # Check if this family is one of ours. On TD's tabs, pass the current family
+    # through to TD's families DAT; nodetable/opfam_switch (GlobalUIInjector)
+    # picks which of the two the node table shows.
     installer = registry.InstalledFams.get(currFamily)
-
-    # If this isn't one of our custom families, copy input and un-bypass families
     if not installer:
-        if families_op:
-            families_op.bypass = False
         scriptOp.copy(scriptOp.inputs[0])
         return
-
-    # It's one of our families - bypass families_op
-    if families_op:
-        families_op.bypass = True
 
     familyOps = installer.op('OP_fam') if installer else None
     if not familyOps or familyOps.numRows < 2 or familyOps.numCols == 0:
