@@ -87,6 +87,10 @@ class OpFamRegistryExt:
 	def postInit(self):
 		if not self.ownerComp.valid or self.ownerComp.path == '/sys/quiet':
 			return
+		# Two reinits in one frame queue this twice. The superseded instance would
+		# restore into its own dicts and use up PendingFamilyRestore.
+		if self.ownerComp.ext.OpFamRegistryExt is not self:
+			return
 
 		if self.ownerComp == getattr(op, 'FAMREGISTRY', None):
 			self._restoreGlobalState()
