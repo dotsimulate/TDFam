@@ -15,6 +15,11 @@ from TDStoreTools import DependDict
 ConfigManager = mod('src/config_system').ConfigManager
 
 
+REGISTRY_NAME = 'TDFamRegistry'
+LEGACY_REGISTRY_NAME = 'TDFamRegistry'
+STAND_IN_TAG = 'LegacyCompatibility'
+
+
 class OpFamCreateExt:
 
     def __init__(self, ownerComp, family_name, color,
@@ -160,9 +165,10 @@ class OpFamCreateExt:
             debug('TDFamRegistry: removing legacy /sys/OpFamRegistry.')
             legacy.destroy()
 
-
-        sys_registry_path = '/sys/TDFamRegistry'
-        sys_registry = op(sys_registry_path)
+        sys = op('/sys')
+        sys_registry = sys.op(REGISTRY_NAME)
+        if sys_registry and STAND_IN_TAG in sys_registry.tags:
+            sys_registry = None
 
         internal = self.ownerComp.op('internal_pars')
         if internal and not force:
@@ -181,53 +187,95 @@ class OpFamCreateExt:
             existing_files = [f for f in all_files if f.startswith('TDFam') and f.endswith('.tox')]
             reg_file_path = self._check_version_filesystem(existing_files, global_file_registry_folder)
 
-        # If registry exists, is >= template version, and no newer file exists on disk — keep it
-        if sys_registry and not force and self._check_version(sys_registry) and not reg_file_path:
-            return sys_registry
-
-        # If we get here with a registry, it needs to be replaced (force=True or template is newer)
+        keep = sys_registry and not force and self._check_version(sys_registry) and not reg_file_path
         previous_registered_fams = {}
         previous_installed_fams = {}
-        if sys_registry:
-            previous_registered_fams = sys_registry.RegisteredFams
-            previous_installed_fams = sys_registry.InstalledFams
-            sys_registry.destroy()
-            sys_registry = None
+        if sys_registry and not keep:
+            previous_registered_fams = dict(sys_registry.RegisteredFams)
+            previous_installed_fams = dict(sys_registry.InstalledFams)
 
-        # Also destroy any remaining op.FAMREGISTRY
-        security_counter = 10
-        while hasattr(op, 'FAMREGISTRY') and security_counter:
-            security_counter -= 1
-            _stale_famreg = getattr(op, 'FAMREGISTRY', None)
-            if _stale_famreg:
-                _stale_famreg.destroy()
+        old = sys.op(LEGACY_REGISTRY_NAME)
+        if old and old != sys_registry and STAND_IN_TAG not in old.tags:
+            previous_registered_fams.update(old.RegisteredFams)
+            previous_installed_fams.update(old.InstalledFams)
 
-        if not sys_registry:
-            sys = op('/sys')
-            if sys:
+        registry = self._ensure_registry_pair(sys_registry if keep else None, reg_file_path)
+        for family in previous_registered_fams.values():
+            if family and family.valid:
+                family.ext.OpFamExt.fam_registry = registry
+                registry.RegisterFamily(family)
+        for family in previous_installed_fams.values():
+            if family and family.valid:
+                registry.InstallFamily(family)
+        return registry
+
+    def _ensure_registry_pair(self, registry, reg_file_path):
+        """Publish the shortcut only after the legacy path is ready."""
+        sys = op('/sys')
+        existing = sys.op(REGISTRY_NAME)
+        legacy = sys.op(LEGACY_REGISTRY_NAME)
+        template = self.ownerComp.op(LEGACY_REGISTRY_NAME)
+        stand_in = None
+        created = None
+        try:
+            if not registry:
+                name = REGISTRY_NAME + '_new'
                 if reg_file_path:
-                    sys_registry = sys.create(baseCOMP, 'TDFamRegistry')
-                    sys_registry.par.externaltox = reg_file_path
-                    sys_registry.par.opshortcut = 'FAMREGISTRY'
-                    sys_registry.par.reinitnet.pulse()
+                    created = sys.create(baseCOMP, name)
+                    created.par.externaltox = reg_file_path
+                    created.par.reinitnet.pulse()
+                elif template:
+                    created = sys.copy(template, name=name)
+                if not created:
+                    raise RuntimeError('Registry template unavailable')
+                created.par.opshortcut = ''
+                created.allowCooking = True
+                if not hasattr(created, 'RegisterFamily'):
+                    raise RuntimeError('Registry extension unavailable')
+                registry = created
+                registry.nodeX = sys.op('TDDialogs').nodeX
+                registry.nodeY = sys.op('TDDialogs').nodeY - 200
+
+            if REGISTRY_NAME != LEGACY_REGISTRY_NAME and not (legacy and STAND_IN_TAG in legacy.tags):
+                source = registry.op('LegacyStandIn/LegacyStandInExt')
+                if not source and template:
+                    source = template.op('LegacyStandIn/LegacyStandInExt')
+                if source:
+                    code = source.text
                 else:
-                    template = self.ownerComp.op('TDFamRegistry')
-                    if template:
-                        sys_registry = sys.copy(template, name='TDFamRegistry')
+                    path = os.path.join(project.folder, 'install_scripts', 'OpFamRegistry',
+                                        'LegacyStandIn', 'LegacyStandInExt.py')
+                    with open(path, encoding='utf-8') as script:
+                        code = script.read()
 
-                if sys_registry:
-                    sys_registry.allowCooking = True
-                    sys_registry.nodeX = sys.op('TDDialogs').nodeX
-                    sys_registry.nodeY = sys.op('TDDialogs').nodeY - 200
+                stand_in = sys.create(baseCOMP, 'LegacyStandIn')
+                stand_in.tags.add(STAND_IN_TAG)
+                stand_in.par.opshortcut = ''
+                stand_in.appendCustomPage('Compatibility').appendStr('Version')
+                stand_in.par.Version = '1.0.1'
+                stand_in.create(baseCOMP, 'eventEmitter')
+                stand_in.create(textDAT, 'LegacyStandInExt').text = code
+                stand_in.par.ext0object = "op('LegacyStandInExt').module.LegacyStandInExt(me)"
+                stand_in.par.ext0promote = True
+                stand_in.par.reinitextensions.pulse()
+                if not hasattr(stand_in, 'RegisterFamily'):
+                    raise RuntimeError('Legacy stand-in extension unavailable')
+        except Exception:
+            for comp in (created, stand_in):
+                if comp and comp.valid:
+                    comp.destroy()
+            raise
 
-        if sys_registry:
-            sys_registry.par.opshortcut = 'FAMREGISTRY'
-            for family in previous_registered_fams.values():
-                sys_registry.RegisterFamily(family)
-            for family in previous_installed_fams.values():
-                sys_registry.InstallFamily(family)
-
-        return sys_registry
+        if stand_in:
+            if legacy:
+                legacy.destroy()
+            stand_in.name = LEGACY_REGISTRY_NAME
+        if existing and existing != registry:
+            existing.destroy()
+        if registry.name != REGISTRY_NAME:
+            registry.name = REGISTRY_NAME
+        registry.par.opshortcut = 'FAMREGISTRY'
+        return registry
 
     def _check_version(self, comp_check_against):
         """
@@ -259,7 +307,7 @@ class OpFamCreateExt:
             except:
                 return None
             
-        template = self.ownerComp.op('TDFamRegistry')
+        template = self.ownerComp.op(LEGACY_REGISTRY_NAME)
         if not template:
             return True  # No template, keep existing
 
@@ -323,7 +371,7 @@ class OpFamCreateExt:
         if installed_registry and hasattr(installed_registry.par, 'Version'):
             current_version = _parse_version(str(installed_registry.par.Version.eval()))
         if not current_version:
-            template = self.ownerComp.op('TDFamRegistry')
+            template = self.ownerComp.op(LEGACY_REGISTRY_NAME)
             if template and hasattr(template.par, 'Version'):
                 current_version = _parse_version(str(template.par.Version.eval()))
 
