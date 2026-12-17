@@ -1,6 +1,6 @@
 ﻿import json
 import re
-from RegistryHelpers import sanitize_name, ensure_manifest_tags, apply_family_color, resolve_op_type
+from RegistryHelpers import REGISTRY_NAME, LEGACY_REGISTRY_NAME, sanitize_name, ensure_manifest_tags, apply_family_color, resolve_op_type
 
 class OpManager:
 	def __init__(self, ownerComp, registry):
@@ -18,7 +18,7 @@ class OpManager:
 			debug("Error: 'prep' operator not found in FAMREGISTRY")
 			prep_place = None
 		if prep_place is None:
-			prep_place = installer.op('TDFamRegistry/prep')
+			prep_place = installer.op(f'{REGISTRY_NAME}/prep') or installer.op(f'{LEGACY_REGISTRY_NAME}/prep')
 
 		is_file_based = False
 

@@ -379,7 +379,8 @@ class ExtUpdater:
 
 		# Find the actual global registry â€” target_comp may be an embedded
 		# template inside TDFam_create, not the live /sys registry.
-		global_reg = getattr(op, 'FAMREGISTRY', None) or op('/sys/TDFamRegistry')
+		helpers = parent.OpFamRegistry.op('RegistryHelpers').module
+		global_reg = getattr(op, 'FAMREGISTRY', None) or op('/sys').op(helpers.REGISTRY_NAME)
 		oldComp = global_reg if global_reg else self.target_comp
 
 		if not oldComp:
@@ -414,13 +415,13 @@ class ExtUpdater:
 			# Undock the operator before replacement
 			docked_op.dock = None
 
-		# Rename old comp out of the way so /sys/TDFamRegistry is free
+		# Rename old comp out of the way so its /sys name is free
 		oldComp.par.opshortcut = ''
-		oldComp.name = 'TDFamRegistry_old'
+		oldComp.name = helpers.REGISTRY_NAME + '_old'
 
 		# Copy new comp into /sys/ with the canonical name
 		sys_root = op('/sys')
-		new_global = sys_root.copy(newComp, name='TDFamRegistry')
+		new_global = sys_root.copy(newComp, name=helpers.REGISTRY_NAME)
 		new_global.allowCooking = True
 		new_global.nodeX = node_x
 		new_global.nodeY = node_y
@@ -432,7 +433,7 @@ class ExtUpdater:
 		new_global.store('RegisteredFams', prev_reg)
 		new_global.store('InstalledFams', prev_inst)
 		new_global.store('ShortcutDict', prev_shortcuts)
-		new_global.par.opshortcut = 'FAMREGISTRY'
+		helpers.claim_shortcut(new_global)
 
 		for family in set(prev_reg.values()).union(prev_inst.values()):
 			if family and family.valid and hasattr(family.ext, 'OpFamExt'):

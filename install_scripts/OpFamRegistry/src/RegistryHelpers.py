@@ -1,5 +1,27 @@
 ﻿import re
 
+# installer.py holds its own copy of these; change both together.
+REGISTRY_NAME = 'TDFamRegistry'
+LEGACY_REGISTRY_NAME = 'TDFamRegistry'
+STAND_IN_TAG = 'LegacyCompatibility'
+
+
+def claim_shortcut(registry):
+	"""Make registry op.FAMREGISTRY, or raise.
+
+	TD leaves a contested shortcut with its earliest claimant and hands it to the
+	next one on release, so setting the par alone can silently do nothing.
+	"""
+	while (holder := getattr(op, 'FAMREGISTRY', None)) and holder != registry:
+		debug(f'Releasing op.FAMREGISTRY from {holder.path}')
+		holder.par.opshortcut = ''
+		if getattr(op, 'FAMREGISTRY', None) == holder:
+			raise RuntimeError(f'{holder.path} did not release op.FAMREGISTRY')
+	registry.par.opshortcut = 'FAMREGISTRY'
+	if getattr(op, 'FAMREGISTRY', None) != registry:
+		raise RuntimeError(f'{registry.path} could not claim op.FAMREGISTRY')
+
+
 # example_retention_data = {
 # 	".": ["!Period:stub", "!<About>:update", "Help"],  # self: default all custom, with exclusions
 # 	"noise1": ["<Noise>", "!harm:stub"],               # child: include Noise page, but not harm on stub
