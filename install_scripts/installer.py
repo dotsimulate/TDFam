@@ -198,7 +198,7 @@ class OpFamCreateExt:
         reg_file_path = None
         if folder_exists:
             all_files = os.listdir(global_file_registry_folder)
-            existing_files = [f for f in all_files if f.startswith('TDFam') and f.endswith('.tox')]
+            existing_files = [f for f in all_files if f.startswith(('TDFam', REGISTRY_NAME)) and f.endswith('.tox')]
             reg_file_path = self._check_version_filesystem(existing_files, global_file_registry_folder)
 
         keep = sys_registry and not force and self._check_version(sys_registry) and not reg_file_path
