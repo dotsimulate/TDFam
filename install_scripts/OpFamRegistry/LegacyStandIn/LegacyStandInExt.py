@@ -17,6 +17,14 @@ class LegacyStandInError(RuntimeError):
 	"""The real registry could not be resolved."""
 
 
+class LegacyEventEmitter:
+	"""Old listeners unsubscribe from the previous path after a registry swap."""
+
+	def Unsubscribe(self, listener):
+		# Subscriptions belonged to the displaced registry, never to this placeholder.
+		pass
+
+
 class LegacyStandInExt:
 	TAG = 'LegacyCompatibility'
 	REAL_PATH = '/sys/TDXFamRegistry'

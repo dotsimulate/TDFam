@@ -7,7 +7,7 @@ from UpdateManager import UpdateManager
 from FileManager import FileManager
 from OpManager import OpManager
 from ShortcutManager import ShortcutManager
-from RegistryHelpers import (REGISTRY_NAME, LEGACY_REGISTRY_NAME, STAND_IN_TAG, claim_shortcut,
+from RegistryHelpers import (REGISTRY_NAME, LEGACY_REGISTRY_NAME, STAND_IN_TAG, claim_shortcut, build_stand_in,
 	get_op_type_from_manifest, resolve_op_type)
 
 class OpFamRegistryExt:
@@ -130,6 +130,13 @@ class OpFamRegistryExt:
 		if shortcuts is None:
 			shortcuts = self.ownerComp.storage.get('ShortcutDict', {})
 
+		legacy = sys_comp.op(LEGACY_REGISTRY_NAME)
+		stand_in = None
+		if REGISTRY_NAME != LEGACY_REGISTRY_NAME and not (legacy and STAND_IN_TAG in legacy.tags):
+			if legacy and legacy not in (old_registry, self.ownerComp):
+				raise RuntimeError(f'Another registry occupies {legacy.path}')
+			stand_in = build_stand_in(self.ownerComp)
+
 		if existing == self.ownerComp:
 			new_registry = self.ownerComp
 		else:
@@ -148,6 +155,10 @@ class OpFamRegistryExt:
 		new_registry.store('ShortcutDict', shortcuts)
 		if old_registry:
 			old_registry.destroy()
+		if stand_in:
+			if legacy == self.ownerComp:
+				self.ownerComp.name = LEGACY_REGISTRY_NAME + '_old'
+			stand_in.name = LEGACY_REGISTRY_NAME
 		if new_registry != self.ownerComp:
 			new_registry.name = REGISTRY_NAME
 		claim_shortcut(new_registry)
