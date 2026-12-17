@@ -15,6 +15,7 @@ from TDStoreTools import DependDict
 ConfigManager = mod('src/config_system').ConfigManager
 
 
+# RegistryHelpers.py holds the registry's copy of these; change both together.
 REGISTRY_NAME = 'TDFamRegistry'
 LEGACY_REGISTRY_NAME = 'TDFamRegistry'
 STAND_IN_TAG = 'LegacyCompatibility'
@@ -229,11 +230,25 @@ class OpFamCreateExt:
                 registry.InstallFamily(family)
         return registry
 
+    def _registry_template(self):
+        return self.ownerComp.op(REGISTRY_NAME) or self.ownerComp.op(LEGACY_REGISTRY_NAME)
+
+    def _claim_shortcut(self, registry):
+        """RegistryHelpers.claim_shortcut, for registries that predate it."""
+        while (holder := getattr(op, 'FAMREGISTRY', None)) and holder != registry:
+            debug(f'Releasing op.FAMREGISTRY from {holder.path}')
+            holder.par.opshortcut = ''
+            if getattr(op, 'FAMREGISTRY', None) == holder:
+                raise RuntimeError(f'{holder.path} did not release op.FAMREGISTRY')
+        registry.par.opshortcut = 'FAMREGISTRY'
+        if getattr(op, 'FAMREGISTRY', None) != registry:
+            raise RuntimeError(f'{registry.path} could not claim op.FAMREGISTRY')
+
     def _ensure_registry_pair(self, registry, reg_file_path, displaced):
         """Publish the shortcut only after the legacy path is ready."""
         sys = op('/sys')
         legacy = sys.op(LEGACY_REGISTRY_NAME)
-        template = self.ownerComp.op(LEGACY_REGISTRY_NAME)
+        template = self._registry_template()
         stand_in = None
         created = None
         try:
@@ -294,7 +309,7 @@ class OpFamCreateExt:
             stand_in.name = LEGACY_REGISTRY_NAME
         if registry.name != REGISTRY_NAME:
             registry.name = REGISTRY_NAME
-        registry.par.opshortcut = 'FAMREGISTRY'
+        self._claim_shortcut(registry)
         return registry
 
     def _check_version(self, comp_check_against):
@@ -327,7 +342,7 @@ class OpFamCreateExt:
             except:
                 return None
             
-        template = self.ownerComp.op(LEGACY_REGISTRY_NAME)
+        template = self._registry_template()
         if not template:
             return True  # No template, keep existing
 
@@ -391,7 +406,7 @@ class OpFamCreateExt:
         if installed_registry and hasattr(installed_registry.par, 'Version'):
             current_version = _parse_version(str(installed_registry.par.Version.eval()))
         if not current_version:
-            template = self.ownerComp.op(LEGACY_REGISTRY_NAME)
+            template = self._registry_template()
             if template and hasattr(template.par, 'Version'):
                 current_version = _parse_version(str(template.par.Version.eval()))
 

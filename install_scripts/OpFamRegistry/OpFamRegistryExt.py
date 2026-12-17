@@ -7,7 +7,8 @@ from UpdateManager import UpdateManager
 from FileManager import FileManager
 from OpManager import OpManager
 from ShortcutManager import ShortcutManager
-from RegistryHelpers import get_op_type_from_manifest, resolve_op_type
+from RegistryHelpers import (REGISTRY_NAME, LEGACY_REGISTRY_NAME, STAND_IN_TAG, claim_shortcut,
+	get_op_type_from_manifest, resolve_op_type)
 
 class OpFamRegistryExt:
 	def __init__(self, ownerComp):
@@ -104,16 +105,24 @@ class OpFamRegistryExt:
 		self.ShortcutManager.enableShortcutDat()
 
 	def _reconcile_global_registry(self):
-		global_registry = getattr(op, 'FAMREGISTRY', None) or op('/sys/TDFamRegistry') or op('/sys/OpFamRegistry')
+		global_registry = self._find_global_registry()
 		if not global_registry or global_registry == self.ownerComp:
 			self._become_global_registry()
 		elif global_registry.path == '/sys/OpFamRegistry' or not self._check_version_against(global_registry):
 			self._replace_global_registry(global_registry)
 
+	def _find_global_registry(self):
+		sys_comp = op('/sys')
+		by_name = [sys_comp.op(name) for name in (REGISTRY_NAME, LEGACY_REGISTRY_NAME, 'OpFamRegistry')]
+		for comp in [getattr(op, 'FAMREGISTRY', None)] + by_name:
+			if comp and STAND_IN_TAG not in comp.tags:
+				return comp
+		return None
+
 	def _become_global_registry(self, snapshot=None, shortcuts=None, old_registry=None):
 		"""Transfer state to the global copy before publishing its shortcut."""
 		sys_comp = op('/sys')
-		existing = sys_comp.op('TDFamRegistry')
+		existing = sys_comp.op(REGISTRY_NAME)
 		if existing and existing not in (self.ownerComp, old_registry):
 			raise RuntimeError(f'Another registry occupies {existing.path}')
 		if snapshot is None:
@@ -124,7 +133,7 @@ class OpFamRegistryExt:
 		if existing == self.ownerComp:
 			new_registry = self.ownerComp
 		else:
-			new_registry = sys_comp.copy(self.ownerComp, name='TDFamRegistry_new')
+			new_registry = sys_comp.copy(self.ownerComp, name=REGISTRY_NAME + '_new')
 			new_registry.allowCooking = True
 			new_registry.op('internal_pars').par.Dev = False
 			new_registry.op('internal_pars').par.Force = False
@@ -140,8 +149,8 @@ class OpFamRegistryExt:
 		if old_registry:
 			old_registry.destroy()
 		if new_registry != self.ownerComp:
-			new_registry.name = 'TDFamRegistry'
-		new_registry.par.opshortcut = 'FAMREGISTRY'
+			new_registry.name = REGISTRY_NAME
+		claim_shortcut(new_registry)
 
 		if new_registry == self.ownerComp:
 			self._restoreGlobalState()
