@@ -270,30 +270,13 @@ class OpFamCreateExt:
                 registry.nodeX = sys.op('TDDialogs').nodeX
                 registry.nodeY = sys.op('TDDialogs').nodeY - 200
 
-            if REGISTRY_NAME != LEGACY_REGISTRY_NAME and not (legacy and STAND_IN_TAG in legacy.tags):
-                source = registry.op('LegacyStandIn/LegacyStandInExt')
-                if not source and template:
-                    source = template.op('LegacyStandIn/LegacyStandInExt')
-                if source:
-                    code = source.text
-                else:
-                    path = os.path.join(project.folder, 'install_scripts', 'OpFamRegistry',
-                                        'LegacyStandIn', 'LegacyStandInExt.py')
-                    with open(path, encoding='utf-8') as script:
-                        code = script.read()
-
-                stand_in = sys.create(baseCOMP, 'LegacyStandIn')
-                stand_in.tags.add(STAND_IN_TAG)
-                stand_in.par.opshortcut = ''
-                stand_in.appendCustomPage('Compatibility').appendStr('Version')
-                stand_in.par.Version = '1.0.1'
-                stand_in.create(baseCOMP, 'eventEmitter')
-                stand_in.create(textDAT, 'LegacyStandInExt').text = code
-                stand_in.par.ext0object = "op('LegacyStandInExt').module.LegacyStandInExt(me)"
-                stand_in.par.ext0promote = True
-                stand_in.par.reinitextensions.pulse()
-                if not hasattr(stand_in, 'RegisterFamily'):
-                    raise RuntimeError('Legacy stand-in extension unavailable')
+            has_stand_in = legacy and STAND_IN_TAG in legacy.tags and legacy not in displaced
+            if REGISTRY_NAME != LEGACY_REGISTRY_NAME and not has_stand_in:
+                # A palette or live registry may predate the bundled stand-in.
+                bundle = registry if registry.op('LegacyStandIn/LegacyStandInExt') else template
+                if not bundle or not bundle.op('RegistryHelpers'):
+                    raise RuntimeError('No registry with a bundled legacy stand-in available')
+                stand_in = bundle.op('RegistryHelpers').module.build_stand_in(bundle)
         except Exception:
             for comp in (created, stand_in):
                 if comp and comp.valid:

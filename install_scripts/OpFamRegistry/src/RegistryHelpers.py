@@ -22,6 +22,49 @@ def claim_shortcut(registry):
 		raise RuntimeError(f'{registry.path} could not claim op.FAMREGISTRY')
 
 
+def require_stand_in_source(registry):
+	"""Check the bundled DAT before stripping the development controls for release."""
+	source = registry.op('LegacyStandIn/LegacyStandInExt')
+	if not source or not source.text.strip():
+		raise RuntimeError(f'Missing {registry.path}/LegacyStandIn/LegacyStandInExt. Bundle the stand-in before release')
+	if not hasattr(source.module.LegacyEventEmitter, 'Unsubscribe'):
+		raise RuntimeError(f'{source.path} lacks LegacyEventEmitter.Unsubscribe')
+	extension = source.module.LegacyStandInExt
+	for member in extension.REQUIRED_API:
+		if not hasattr(extension, member):
+			raise RuntimeError(f'{source.path} lacks {member}')
+	return source
+
+
+def build_stand_in(registry):
+	"""Stage an independent sibling before freeing the old name or publishing the shortcut."""
+	source = require_stand_in_source(registry)
+	stand_in = op('/sys').create(baseCOMP, 'LegacyStandIn')
+	try:
+		stand_in.tags.add(STAND_IN_TAG)
+		stand_in.par.opshortcut = ''
+		stand_in.appendCustomPage('Compatibility').appendStr('Version')
+		# Old families replace anything below their own version, and prompt on a
+		# different major, so stay at the top of 1.x.
+		stand_in.par.Version = '1.99.99'
+		stand_in.create(textDAT, 'LegacyStandInExt').text = source.text
+		stand_in.par.ext0object = "me.op('LegacyStandInExt').module.LegacyStandInExt(me)"
+		stand_in.par.ext0promote = True
+		stand_in.par.reinitextensions.pulse()
+		if not hasattr(stand_in, 'RegisterFamily'):
+			raise RuntimeError('Legacy stand-in extension unavailable')
+		emitter = stand_in.create(baseCOMP, 'eventEmitter')
+		emitter.par.ext0object = "me.parent().op('LegacyStandInExt').module.LegacyEventEmitter()"
+		emitter.par.ext0promote = True
+		emitter.par.reinitextensions.pulse()
+		if not hasattr(emitter, 'Unsubscribe'):
+			raise RuntimeError('Legacy event emitter extension unavailable')
+		return stand_in
+	except Exception:
+		stand_in.destroy()
+		raise
+
+
 # example_retention_data = {
 # 	".": ["!Period:stub", "!<About>:update", "Help"],  # self: default all custom, with exclusions
 # 	"noise1": ["<Noise>", "!harm:stub"],               # child: include Noise page, but not harm on stub

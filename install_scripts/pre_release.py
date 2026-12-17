@@ -5,6 +5,9 @@ Saveorigin : opfam-create_dev.64.toe
 Saveversion : 2023.12370
 Info Header End'''
 
+registry = op('TDXFamRegistry') or op('TDFamRegistry')
+registry.op('RegistryHelpers').module.require_stand_in_source(registry)
+
 internal = op('internal_pars')
 for _par in internal.customPars:
     _par.val = False
