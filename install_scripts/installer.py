@@ -62,24 +62,47 @@ class OpFamCreateExt:
         self.last_install_time = 0
         self.install_cooldown = 2.0
         self.fam_registry = None
+        self._registration_failed = False
 
         run(lambda: self._post_init(), endFrame=True, delayRef=op.TDResources)
 
     def _post_init(self):
+        if self._register_family():
+            if self.operators_folder and not self.dynamic_refresh:
+                self.fam_registry.FileManager.refresh_cache(self.FamilyName.val, self.operators_folder)
+            self._initialize_installer()
+
+    def _registration_error(self, reason):
+        self._registration_failed = True
+        self.fam_registry = None
+        if hasattr(self.ownerComp.par, 'Install'):
+            self.ownerComp.par.Install = False
+        self.ownerComp.clearScriptErrors(error='TDFamRegistryError*')
+        self.ownerComp.addScriptError(
+            f'TDFamRegistryError: {self.FamilyName.val} at {self.ownerComp.path}: {reason}. '
+            'Fix the problem, then turn Install on to retry.')
+
+    def _register_family(self):
         try:
+            # A name change while disconnected cannot go through UpdateFamilyName.
+            if hasattr(self.ownerComp.par, 'Family'):
+                self.Properties['family_name'] = self.ownerComp.par.Family.eval()
             self.fam_registry = self._get_or_create_fam_registry()
+            if not self.fam_registry:
+                raise RuntimeError('Registry unavailable')
+            if not (self.fam_registry.RegisterFamily(self.ownerComp) and
+                    self.fam_registry.ValidateFamilyOwner(self.FamilyName.val, self.ownerComp)):
+                owner = self.fam_registry.RegisteredFams.get(self.FamilyName.val)
+                if owner:
+                    raise RuntimeError(f'Already registered at {owner.path}')
+                raise RuntimeError('Registry rejected registration')
         except Exception as e:
-            print(f"Failed to create or get fam registry: {e}")
+            self._registration_error(e)
+            return False
 
-        if self.fam_registry:
-            if self.fam_registry.RegisterFamily(self.ownerComp):
-                if self.operators_folder and not self.dynamic_refresh:
-                    self.fam_registry.FileManager.refresh_cache(self.FamilyName.val, self.operators_folder)
-
-                self._initialize_installer()
-            else:
-                self.ownerComp.par.Install = False
-                ui.messageBox("Already Registered", f"Family {self.FamilyName.val} already registered from {self.fam_registry.RegisteredFams[self.FamilyName.val].path}.", buttons=['OK'])
+        self._registration_failed = False
+        self.ownerComp.clearScriptErrors(error='TDFamRegistryError*')
+        return True
 
     # region Properties
 
@@ -144,11 +167,6 @@ class OpFamCreateExt:
     # region Initialization
 
     def _initialize_installer(self):
-        if not self.fam_registry.ValidateFamilyOwner(self.FamilyName.val, self.ownerComp):
-            if hasattr(self.ownerComp.par, 'Install'):
-                self.ownerComp.par.Install = False
-            return (False, f"{self.FamilyName.val} already exists at {self.fam_registry.GetFamilyOwner(self.FamilyName.val).path}.")
-
         self.ownerComp.expose = self.expose
 
         if self.ownerComp.par.Install.eval():
@@ -208,7 +226,7 @@ class OpFamCreateExt:
                 if registry:
                     current = registry.RegisteredFams.get(name, current)
                 if current and current != owner:
-                    raise RuntimeError(f'Conflicting registry owners for {name}')
+                    raise RuntimeError(f'Conflicting registry owners for {name}: {current.path} and {owner.path}')
                 previous_registered_fams[name] = owner
             previous_installed_fams.update(installed)
             displaced.append(source)
@@ -419,30 +437,27 @@ class OpFamCreateExt:
 
     def _refresh_registry_ref(self):
         """Update stale fam_registry reference after a live registry swap."""
+        if self._registration_failed:
+            return
         if not self.fam_registry or not self.fam_registry.valid:
             self.fam_registry = op.FAMREGISTRY if hasattr(op, 'FAMREGISTRY') else None
 
     def _do_install(self):
         self._refresh_registry_ref()
-        if not self.fam_registry:
-            return
+        if (self._registration_failed or not self.fam_registry or
+                not self.fam_registry.ValidateFamilyOwner(self.FamilyName.val, self.ownerComp)):
+            if not self._register_family():
+                return
+            self.ownerComp.expose = self.expose
         self.last_install_time = time.time()
 
         if self.operators_folder:
             self.fam_registry.FileManager.refresh_cache(self.FamilyName.val, self.operators_folder)
 
         if not self.fam_registry.InstallFamily(self.ownerComp):
-            # Registry rejected install (not our owner, or not registered)
-            if hasattr(self.ownerComp.par, 'Install'):
-                self.ownerComp.par.Install = False
-            existing = self.fam_registry.GetFamilyOwner(self.FamilyName.val)
-            existing_path = existing.path if existing else 'unknown'
-            ui.messageBox(
-                'Install Rejected',
-                f"Family '{self.FamilyName.val}' is owned by {existing_path}. "
-                f"Rename this comp's Family par to a free name before installing.",
-                buttons=['OK'],
-            )
+            owner = self.fam_registry.RegisteredFams.get(self.FamilyName.val)
+            self._registration_error(f'Install rejected by {self.fam_registry.path}' +
+                                     (f', registered owner is {owner.path}' if owner else ', family is unregistered'))
             return
 
         op_fam = self.ownerComp.op('OP_fam')
