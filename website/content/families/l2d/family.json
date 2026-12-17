@@ -1,0 +1,30 @@
+{
+  "name": "L2D",
+  "tab": "L2D",
+  "creator": {
+    "name": "Prismatic",
+    "url": "https://www.patreon.com/prismaticvisuals"
+  },
+  "tagline": "Real-time 2D lighting from textures, with global illumination.",
+  "color": null,
+  "requires": {
+    "td": null,
+    "os": "Windows, macOS"
+  },
+  "access": {
+    "type": "paid",
+    "label": "Patreon",
+    "note": "Through the author's Patreon."
+  },
+  "links": {
+    "patreon": "https://www.patreon.com/prismaticvisuals/posts/tox-l2d-operator-155965844"
+  },
+  "tags": [
+    "TOP",
+    "lighting",
+    "2D"
+  ],
+  "source_note": null,
+  "groups": [],
+  "media": []
+}

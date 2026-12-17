@@ -1,0 +1,503 @@
+{
+  "name": "LOPs",
+  "tab": "LOP",
+  "creator": {
+    "name": "dotsimulate",
+    "url": "https://dotsimulate.com"
+  },
+  "tagline": "Agents, MCP, retrieval, speech and language models, hosted or local, inside TouchDesigner.",
+  "color": "#ff8b00",
+  "requires": {
+    "td": null,
+    "os": "Windows, macOS"
+  },
+  "access": {
+    "type": "paid",
+    "label": "Patreon",
+    "note": "For Patreon members, DotExplorer tier."
+  },
+  "links": {
+    "website": "https://dotsimulate.com/tools/lops",
+    "docs": "https://docs.dotsimulate.com",
+    "patreon": "https://www.patreon.com/dotsimulate"
+  },
+  "tags": [
+    "LLM",
+    "agents",
+    "AI"
+  ],
+  "source_note": null,
+  "groups": [
+    {
+      "name": "Controllers",
+      "ops": [
+        {
+          "label": "Agent",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/controllers/agent/"
+        },
+        {
+          "label": "Agent Scheduler",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/controllers/agent_scheduler/"
+        },
+        {
+          "label": "Agent Swarm",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/controllers/agent_swarm/"
+        },
+        {
+          "label": "Any",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/controllers/any/"
+        },
+        {
+          "label": "Build Agent Profile",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/controllers/build_agent_profile/"
+        },
+        {
+          "label": "Build Agent Skill",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/controllers/build_agent_skill/"
+        },
+        {
+          "label": "Claude Code",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/controllers/claude_code/"
+        },
+        {
+          "label": "Flow Action",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/controllers/flow_action/"
+        },
+        {
+          "label": "Flow Controller",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/controllers/flow_controller/"
+        },
+        {
+          "label": "Flow Router",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/controllers/flow_router/"
+        },
+        {
+          "label": "Flow State",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/controllers/flow_state/"
+        },
+        {
+          "label": "MCP Client",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/controllers/mcp_client/"
+        },
+        {
+          "label": "MCP Server",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/controllers/mcp_server/"
+        },
+        {
+          "label": "Prompt",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/controllers/prompt/"
+        },
+        {
+          "label": "Tool DAT",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/controllers/tool_dat/"
+        },
+        {
+          "label": "Tool Debugger",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/controllers/tool_debugger/"
+        },
+        {
+          "label": "Tool Manager",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/controllers/tool_manager/"
+        },
+        {
+          "label": "Tool Monitor",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/controllers/tool_monitor/"
+        },
+        {
+          "label": "Tool Op Context",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/controllers/tool_op_context/"
+        },
+        {
+          "label": "Tool Parameter",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/controllers/tool_parameter/"
+        },
+        {
+          "label": "Tool Registry",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/controllers/tool_registry/"
+        },
+        {
+          "label": "Tool Request",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/controllers/tool_request/"
+        },
+        {
+          "label": "Tool TD Code",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/controllers/tool_td_code/"
+        },
+        {
+          "label": "Tool TD Mod",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/controllers/tool_td_mod/"
+        },
+        {
+          "label": "Tool VFS",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/controllers/tool_vfs/"
+        },
+        {
+          "label": "Voice Agent",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/controllers/voice_agent/"
+        },
+        {
+          "label": "Web Viewer",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/controllers/web_viewer/"
+        }
+      ]
+    },
+    {
+      "name": "Modifiers",
+      "ops": [
+        {
+          "label": "Add Message",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/modifiers/add_message/"
+        },
+        {
+          "label": "Caption",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/modifiers/caption/"
+        },
+        {
+          "label": "Chat",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/modifiers/chat/"
+        },
+        {
+          "label": "Chat Session",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/modifiers/chat_session/"
+        },
+        {
+          "label": "Chat Viewer",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/modifiers/chat_viewer/"
+        },
+        {
+          "label": "Context Grabber",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/modifiers/context_grabber/"
+        },
+        {
+          "label": "Feedback",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/modifiers/feedback/"
+        },
+        {
+          "label": "File In",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/modifiers/file_in/"
+        },
+        {
+          "label": "File Out",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/modifiers/file_out/"
+        },
+        {
+          "label": "Handoff",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/modifiers/handoff/"
+        },
+        {
+          "label": "Hold Chat",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/modifiers/hold_chat/"
+        },
+        {
+          "label": "Redefine Roles",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/modifiers/redefine_roles/"
+        },
+        {
+          "label": "Role Creator",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/modifiers/role_creator/"
+        },
+        {
+          "label": "Safety Check",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/modifiers/safety_check/"
+        },
+        {
+          "label": "Sentiment",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/modifiers/sentiment/"
+        },
+        {
+          "label": "Summarize",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/modifiers/summarize/"
+        },
+        {
+          "label": "Super Select",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/modifiers/super_select/"
+        },
+        {
+          "label": "Translate",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/modifiers/translate/"
+        }
+      ]
+    },
+    {
+      "name": "Pipelines",
+      "ops": [
+        {
+          "label": "ACE-Step",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/pipelines/acestep/"
+        },
+        {
+          "label": "ComfyUI",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/pipelines/comfyui/"
+        },
+        {
+          "label": "fal.ai",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/pipelines/fal_ai/"
+        },
+        {
+          "label": "Florence",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/pipelines/florence/"
+        },
+        {
+          "label": "Gemini Image Gen",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/pipelines/geminiimagegen/"
+        },
+        {
+          "label": "Lyria",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/pipelines/lyria/"
+        },
+        {
+          "label": "OCR",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/pipelines/ocr/"
+        },
+        {
+          "label": "Scope",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/pipelines/scope_controller/"
+        },
+        {
+          "label": "STT",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/pipelines/stt/"
+        },
+        {
+          "label": "TTS",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/pipelines/tts/"
+        },
+        {
+          "label": "Voice Activity",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/pipelines/voice_activity/"
+        }
+      ]
+    },
+    {
+      "name": "Retrievers",
+      "ops": [
+        {
+          "label": "Graph",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/retrievers/graph/"
+        },
+        {
+          "label": "Save Sources",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/retrievers/save_sources/"
+        },
+        {
+          "label": "Search",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/retrievers/search/"
+        },
+        {
+          "label": "Search Merge",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/retrievers/search_merge/"
+        },
+        {
+          "label": "Search RAG",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/retrievers/search_rag/"
+        },
+        {
+          "label": "Search Text",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/retrievers/search_text/"
+        },
+        {
+          "label": "Serper Search",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/retrievers/serper_search/"
+        },
+        {
+          "label": "Source Crawl4AI",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/retrievers/source_crawl4ai/"
+        },
+        {
+          "label": "Source DAT",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/retrievers/source_dat/"
+        },
+        {
+          "label": "Source Docs",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/retrievers/source_docs/"
+        },
+        {
+          "label": "Source GitHub",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/retrievers/source_github/"
+        },
+        {
+          "label": "Source Ops",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/retrievers/source_ops/"
+        },
+        {
+          "label": "Source Webscraper",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/retrievers/source_webscraper/"
+        }
+      ]
+    },
+    {
+      "name": "Settings",
+      "ops": [
+        {
+          "label": "Activity Viz",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/settings/activity_viz/"
+        },
+        {
+          "label": "Autosave",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/settings/autosave/"
+        },
+        {
+          "label": "Bug Report",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/settings/bug_report/"
+        },
+        {
+          "label": "ChatTD",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/settings/chattd/"
+        },
+        {
+          "label": "Check LOP Install",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/settings/check_lop_install/"
+        },
+        {
+          "label": "Log Receiver",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/settings/log_receiver/"
+        },
+        {
+          "label": "LOP Studio Connector",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/settings/lop_studio_connector/"
+        },
+        {
+          "label": "MCP Config",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/settings/mcp_config/"
+        },
+        {
+          "label": "Network Viewer",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/settings/network_viewer/"
+        },
+        {
+          "label": "Python Manager",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/settings/python_manager/"
+        },
+        {
+          "label": "Settings UI",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/settings/settings_ui/"
+        },
+        {
+          "label": "SideCar",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/settings/sidecar/"
+        },
+        {
+          "label": "Storage",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/settings/storage/"
+        },
+        {
+          "label": "TDAsyncIO",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/settings/tdasyncio/"
+        },
+        {
+          "label": "Token Count",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/settings/token_count/"
+        },
+        {
+          "label": "Tox Updater",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/settings/tox_updater/"
+        },
+        {
+          "label": "Web Server",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/settings/web_server/"
+        }
+      ]
+    },
+    {
+      "name": "Other",
+      "ops": [
+        {
+          "label": "Rating",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/other/rating/"
+        },
+        {
+          "label": "Shared Memory",
+          "summary": "",
+          "url": "https://docs.dotsimulate.com/operators/other/shared_mem/"
+        }
+      ]
+    }
+  ],
+  "media": []
+}

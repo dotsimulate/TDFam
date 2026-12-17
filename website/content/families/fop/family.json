@@ -1,0 +1,30 @@
+{
+  "name": "FOP",
+  "tab": "FOP",
+  "creator": {
+    "name": "Spiraldiver",
+    "url": "https://www.patreon.com/spiraldiver"
+  },
+  "tagline": "A modular system for 3D and 4D fractals.",
+  "color": null,
+  "requires": {
+    "td": null,
+    "os": null
+  },
+  "access": {
+    "type": "unknown",
+    "label": "Patreon",
+    "note": "Through the author's Patreon."
+  },
+  "links": {
+    "website": "https://spiraldiver.com/TouchDesigner/FOP/",
+    "patreon": "https://www.patreon.com/spiraldiver/posts/fop-fractal-170782246"
+  },
+  "tags": [
+    "fractals",
+    "3D"
+  ],
+  "source_note": null,
+  "groups": [],
+  "media": []
+}

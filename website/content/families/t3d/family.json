@@ -1,0 +1,32 @@
+{
+  "name": "T3D",
+  "tab": "T3D",
+  "creator": {
+    "name": "Josef Pelz",
+    "url": "https://www.patreon.com/JosefPelz/"
+  },
+  "tagline": "3D textures on the GPU: generate, process and render volumes.",
+  "color": "#733d3d",
+  "requires": {
+    "td": null,
+    "os": null
+  },
+  "access": {
+    "type": "paid",
+    "label": "Patreon",
+    "note": "For Josef Pelz's supporters on Patreon."
+  },
+  "links": {
+    "patreon": "https://www.patreon.com/JosefPelz/"
+  },
+  "tags": [
+    "TOP",
+    "3D textures",
+    "volumes"
+  ],
+  "source_note": null,
+  "op_count": 48,
+  "op_count_note": "48 operators",
+  "groups": [],
+  "media": []
+}

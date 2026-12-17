@@ -1,0 +1,32 @@
+{
+  "name": "STOP",
+  "tab": "STOP",
+  "creator": {
+    "name": "Spiraldiver",
+    "url": "https://www.patreon.com/spiraldiver"
+  },
+  "tagline": "Strudel live coding as operators: wire up a pattern and play it.",
+  "color": null,
+  "requires": {
+    "td": null,
+    "os": null
+  },
+  "access": {
+    "type": "unknown",
+    "label": "See website",
+    "note": "See the website for how to get it."
+  },
+  "links": {
+    "website": "https://spiraldiver.com/TouchDesigner/STOP/",
+    "patreon": "https://www.patreon.com/spiraldiver"
+  },
+  "tags": [
+    "audio",
+    "live coding"
+  ],
+  "source_note": null,
+  "op_count": 139,
+  "op_count_note": "139 operators",
+  "groups": [],
+  "media": []
+}
