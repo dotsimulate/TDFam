@@ -2,6 +2,19 @@
 import TDFunctions as TDF
 
 
+def _is_newer(current, remote, allow_major):
+	current = current.lstrip('vV')
+	remote = remote.lstrip('vV')
+	try:
+		local_parts = current.removesuffix('f').split('.')
+		remote_parts = remote.removesuffix('f').split('.')
+		if not allow_major and not remote.endswith('f') and int(remote_parts[0]) > int(local_parts[0]):
+			return False
+		return tuple(map(int, remote_parts)) > tuple(map(int, local_parts))
+	except ValueError:
+		return current != remote
+
+
 class ExtUpdater:
 	"""
 	Generic updater extension for TouchDesigner components.
@@ -161,26 +174,7 @@ class ExtUpdater:
 
 		parent.OpFamRegistry.parent().store('new_tdfamregistry_version', new_tag_clean)
 
-		current = self.current_version
-
-		try:
-			new_parts = new_tag_clean.split('.')
-			current_parts = current.split('.')
-
-			new_major = int(new_parts[0]) if new_parts else 0
-			current_major = int(current_parts[0]) if current_parts else 0
-
-			# Check for flag suffix (e.g., 'f' for force update)
-			tag_flag = new_tag_clean[-1] if new_tag_clean else ''
-
-			# Skip major version jumps unless flagged
-			if not self.isMajorUpdateAllowed and new_major > current_major and tag_flag != 'f':
-				self.IsUpdatable.val = False
-			else:
-				self.IsUpdatable.val = (current != new_tag_clean)
-		except (ValueError, IndexError):
-			# If version parsing fails, compare as strings
-			self.IsUpdatable.val = (current != new_tag_clean)
+		self.IsUpdatable.val = _is_newer(self.current_version, new_tag_clean, self.isMajorUpdateAllowed)
 
 		if parent.OpFamRegistry == (op.FAMREGISTRY if hasattr(op, 'FAMREGISTRY') else None):
 			self._set_update_indicator(self.IsUpdatable.val)
@@ -398,7 +392,7 @@ class ExtUpdater:
 
 		# Store docked operators information before replacement
 		docked_ops = []
-		for docked_op in oldComp.docked:
+		for docked_op in list(oldComp.docked):
 			docked_info = {
 				'op': docked_op,
 				'pos': (docked_op.nodeX, docked_op.nodeY),
@@ -451,13 +445,23 @@ class ExtUpdater:
 		new_global.store('InstalledFams', prev_inst)
 		new_global.store('ShortcutDict', prev_shortcuts)
 
+		for family in set(prev_reg.values()).union(prev_inst.values()):
+			if family and family.valid and hasattr(family.ext, 'OpFamExt'):
+				family.ext.OpFamExt.fam_registry = new_global
+
+		for info in docked_ops:
+			docked_op = info['op']
+			if docked_op and docked_op.valid:
+				docked_op.dock = new_global
+				docked_op.nodeX, docked_op.nodeY = info['pos']
+
 		# Notify user
 		self._post_update_notify()
 
 		# Update the embedded template inside TDFam_create so the project
 		# saves with the new version and won't re-prompt on next load.
 		embedded = self.target_comp
-		if embedded and embedded.valid and embedded.path != new_global.path:
+		if embedded and embedded.valid and embedded not in (global_reg, new_global):
 			embedded_parent = embedded.parent()
 			embedded_name = embedded.name
 			embedded_x, embedded_y = embedded.nodeX, embedded.nodeY
@@ -466,12 +470,6 @@ class ExtUpdater:
 			new_embedded.nodeX = embedded_x
 			new_embedded.nodeY = embedded_y
 			new_embedded.par.opshortcut = ''
-
-		# Refresh family owners' registry references so they point at the
-		# new global instead of the now-dead embedded/old registry.
-		for family in prev_inst.values():
-			if family and family.valid and hasattr(family, 'ext') and hasattr(family.ext, 'OpFamExt'):
-				family.ext.OpFamExt.fam_registry = new_global
 
 		# Defer destroy of old comp (may already be gone if postInit cleaned it)
 		run('args[0].destroy() if args[0].valid else None', oldComp, delayFrames=1, delayRef=op.TDResources)
