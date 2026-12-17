@@ -390,6 +390,19 @@ class ExtUpdater:
 		# Call post-download callbacks
 		self._PostRemoteDownload( oldComp, newComp )
 
+		# Grab version and families from the global registry before destruction
+		self.newTag = parent.OpFamRegistry.parent().fetch('new_tdfamregistry_version', '0.0.0')
+
+		if hasattr(oldComp, 'GetFamilySnapshot'):
+			prev_reg, prev_inst = oldComp.GetFamilySnapshot()
+		else:
+			prev_reg = dict(oldComp.RegisteredFams)
+			prev_inst = dict(oldComp.InstalledFams)
+		prev_shortcuts = oldComp.storage.get('ShortcutDict', {})
+		if not prev_shortcuts and (_sm := getattr(oldComp, 'ShortcutManager', None)):
+			prev_shortcuts = _sm.shortcutDict.getRaw()
+		node_x, node_y = oldComp.nodeX, oldComp.nodeY
+
 		# Store docked operators information before replacement
 		docked_ops = []
 		for docked_op in list(oldComp.docked):
@@ -400,16 +413,6 @@ class ExtUpdater:
 			docked_ops.append(docked_info)
 			# Undock the operator before replacement
 			docked_op.dock = None
-
-		# Grab version and families from the global registry before destruction
-		self.newTag = parent.OpFamRegistry.parent().fetch('new_tdfamregistry_version', '0.0.0')
-
-		prev_reg = dict(getattr(oldComp, 'RegisteredFams', {}))
-		prev_inst = dict(getattr(oldComp, 'InstalledFams', {}))
-		prev_shortcuts = {}
-		if (_sm := getattr(oldComp, 'ShortcutManager', None)):
-			prev_shortcuts = _sm.shortcutDict.getRaw()
-		node_x, node_y = oldComp.nodeX, oldComp.nodeY
 
 		# Rename old comp out of the way so /sys/TDFamRegistry is free
 		oldComp.par.opshortcut = ''
@@ -422,28 +425,14 @@ class ExtUpdater:
 		new_global.nodeX = node_x
 		new_global.nodeY = node_y
 
-		# Set version and shortcut immediately
 		if hasattr(new_global.par, 'Version'):
 			new_global.par.Version = self.newTag
 
-		security_counter = 10
-		while hasattr(op, 'FAMREGISTRY') and security_counter:
-			_stale_famreg = getattr(op, 'FAMREGISTRY', None)
-			if _stale_famreg:
-				_stale_famreg.destroy()
-			security_counter -= 1
-
-		legacy = op('/sys/OpFamRegistry')
-		if legacy:
-			debug('TDFamRegistry: removing legacy /sys/OpFamRegistry.')
-			legacy.destroy()
-
-		new_global.par.opshortcut = 'FAMREGISTRY'
-
-		# Store families so the new tox's postInit can restore them if it has that logic
+		new_global.store('PendingFamilyRestore', (prev_reg, prev_inst))
 		new_global.store('RegisteredFams', prev_reg)
 		new_global.store('InstalledFams', prev_inst)
 		new_global.store('ShortcutDict', prev_shortcuts)
+		new_global.par.opshortcut = 'FAMREGISTRY'
 
 		for family in set(prev_reg.values()).union(prev_inst.values()):
 			if family and family.valid and hasattr(family.ext, 'OpFamExt'):
@@ -470,6 +459,8 @@ class ExtUpdater:
 			new_embedded.nodeX = embedded_x
 			new_embedded.nodeY = embedded_y
 			new_embedded.par.opshortcut = ''
+			for key in ('PendingFamilyRestore', 'RegisteredFams', 'InstalledFams', 'ShortcutDict'):
+				new_embedded.unstore(key)
 
 		# Defer destroy of old comp (may already be gone if postInit cleaned it)
 		run('args[0].destroy() if args[0].valid else None', oldComp, delayFrames=1, delayRef=op.TDResources)

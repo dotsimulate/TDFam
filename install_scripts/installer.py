@@ -160,11 +160,6 @@ class OpFamCreateExt:
 
     def _get_or_create_fam_registry(self, force=False):
 
-        legacy = op('/sys/OpFamRegistry')
-        if legacy:
-            debug('TDFamRegistry: removing legacy /sys/OpFamRegistry.')
-            legacy.destroy()
-
         sys = op('/sys')
         sys_registry = sys.op(REGISTRY_NAME)
         if sys_registry and STAND_IN_TAG in sys_registry.tags:
@@ -188,31 +183,55 @@ class OpFamCreateExt:
             reg_file_path = self._check_version_filesystem(existing_files, global_file_registry_folder)
 
         keep = sys_registry and not force and self._check_version(sys_registry) and not reg_file_path
+        registry = sys_registry if keep else None
         previous_registered_fams = {}
         previous_installed_fams = {}
-        if sys_registry and not keep:
-            previous_registered_fams = dict(sys_registry.RegisteredFams)
-            previous_installed_fams = dict(sys_registry.InstalledFams)
+        displaced = []
+        shortcut = getattr(op, 'FAMREGISTRY', None)
+        for source in (sys.op(REGISTRY_NAME), sys.op(LEGACY_REGISTRY_NAME), sys.op('OpFamRegistry'), shortcut):
+            if not source or source == registry or source in displaced:
+                continue
+            if STAND_IN_TAG in source.tags and source != shortcut:
+                if source.name == REGISTRY_NAME:
+                    displaced.append(source)
+                continue
+            # A failed read must abort replacement before any destruction.
+            if hasattr(source, 'GetFamilySnapshot'):
+                registered, installed = source.GetFamilySnapshot()
+            else:
+                registered, installed = dict(source.RegisteredFams), dict(source.InstalledFams)
+            for name, owner in registered.items():
+                if not owner or not owner.valid:
+                    continue
+                current = previous_registered_fams.get(name)
+                if registry:
+                    current = registry.RegisteredFams.get(name, current)
+                if current and current != owner:
+                    raise RuntimeError(f'Conflicting registry owners for {name}')
+                previous_registered_fams[name] = owner
+            previous_installed_fams.update(installed)
+            displaced.append(source)
 
-        old = sys.op(LEGACY_REGISTRY_NAME)
-        if old and old != sys_registry and STAND_IN_TAG not in old.tags:
-            previous_registered_fams.update(old.RegisteredFams)
-            previous_installed_fams.update(old.InstalledFams)
+        registry = self._ensure_registry_pair(registry, reg_file_path, displaced)
+        if not displaced:
+            return registry
+        if hasattr(registry, 'RestoreFamilies'):
+            registry.RestoreFamilies((previous_registered_fams, previous_installed_fams))
+            return registry
 
-        registry = self._ensure_registry_pair(sys_registry if keep else None, reg_file_path)
-        for family in previous_registered_fams.values():
-            if family and family.valid:
-                family.ext.OpFamExt.fam_registry = registry
+        # Older registry templates only expose the individual operations.
+        for name, family in previous_registered_fams.items():
+            family.ext.OpFamExt.fam_registry = registry
+            if name not in registry.RegisteredFams:
                 registry.RegisterFamily(family)
-        for family in previous_installed_fams.values():
-            if family and family.valid:
+        for name, family in previous_installed_fams.items():
+            if family and family.valid and name not in registry.InstalledFams:
                 registry.InstallFamily(family)
         return registry
 
-    def _ensure_registry_pair(self, registry, reg_file_path):
+    def _ensure_registry_pair(self, registry, reg_file_path, displaced):
         """Publish the shortcut only after the legacy path is ready."""
         sys = op('/sys')
-        existing = sys.op(REGISTRY_NAME)
         legacy = sys.op(LEGACY_REGISTRY_NAME)
         template = self.ownerComp.op(LEGACY_REGISTRY_NAME)
         stand_in = None
@@ -266,12 +285,13 @@ class OpFamCreateExt:
                     comp.destroy()
             raise
 
+        for source in displaced:
+            if source.parent() == sys and source.name in (REGISTRY_NAME, LEGACY_REGISTRY_NAME, 'OpFamRegistry'):
+                source.destroy()
+            else:
+                source.par.opshortcut = ''
         if stand_in:
-            if legacy:
-                legacy.destroy()
             stand_in.name = LEGACY_REGISTRY_NAME
-        if existing and existing != registry:
-            existing.destroy()
         if registry.name != REGISTRY_NAME:
             registry.name = REGISTRY_NAME
         registry.par.opshortcut = 'FAMREGISTRY'
