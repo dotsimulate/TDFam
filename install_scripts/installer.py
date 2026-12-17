@@ -290,11 +290,14 @@ class OpFamCreateExt:
 
             has_stand_in = legacy and STAND_IN_TAG in legacy.tags and legacy not in displaced
             if REGISTRY_NAME != LEGACY_REGISTRY_NAME and not has_stand_in:
-                # A palette or live registry may predate the bundled stand-in.
-                bundle = registry if registry.op('LegacyStandIn/LegacyStandInExt') else template
-                if not bundle or not bundle.op('RegistryHelpers'):
-                    raise RuntimeError('No registry with a bundled legacy stand-in available')
-                stand_in = bundle.op('RegistryHelpers').module.build_stand_in(bundle)
+                # A palette or live registry may predate the stand-in builder.
+                for bundle in (registry, template):
+                    helpers = bundle.op('RegistryHelpers') if bundle else None
+                    if helpers and hasattr(helpers.module, 'build_stand_in'):
+                        stand_in = helpers.module.build_stand_in(bundle)
+                        break
+                if not stand_in:
+                    raise RuntimeError('No registry that can build the legacy stand-in available')
         except Exception:
             for comp in (created, stand_in):
                 if comp and comp.valid:

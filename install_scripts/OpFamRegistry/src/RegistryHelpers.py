@@ -22,23 +22,128 @@ def claim_shortcut(registry):
 		raise RuntimeError(f'{registry.path} could not claim op.FAMREGISTRY')
 
 
-def require_stand_in_source(registry):
-	"""Check the bundled DAT before stripping the development controls for release."""
-	source = registry.op('LegacyStandIn/LegacyStandInExt')
-	if not source or not source.text.strip():
-		raise RuntimeError(f'Missing {registry.path}/LegacyStandIn/LegacyStandInExt. Bundle the stand-in before release')
-	if not hasattr(source.module.LegacyEventEmitter, 'Unsubscribe'):
-		raise RuntimeError(f'{source.path} lacks LegacyEventEmitter.Unsubscribe')
-	extension = source.module.LegacyStandInExt
-	for member in extension.REQUIRED_API:
-		if not hasattr(extension, member):
-			raise RuntimeError(f'{source.path} lacks {member}')
-	return source
+class LegacyStandInError(RuntimeError):
+	"""The real registry could not be resolved."""
+
+
+class LegacyEventEmitter:
+	"""Old listeners unsubscribe from the previous path after a registry swap."""
+
+	def Unsubscribe(self, listener):
+		# Subscriptions belonged to the displaced registry, never to this placeholder.
+		pass
+
+
+class LegacyStandInExt:
+	"""Holds the pre-rename registry name in /sys and forwards to op.FAMREGISTRY.
+
+	Families built before the rename look the registry up by that name; without a
+	comp there they fall through to their own destroy-by-shortcut loop and destroy
+	the live registry. Needs an `eventEmitter` child, which released families
+	reference by absolute path, and a Version that parses as plain integers.
+	"""
+
+	TAG = 'LegacyCompatibility'
+	REAL_PATH = '/sys/TDXFamRegistry'
+	REQUIRED_API = ('RegisterFamily', 'RegisteredFams', 'InstalledFams')
+
+	def __init__(self, ownerComp):
+		self.ownerComp = ownerComp
+		if self.TAG not in self.ownerComp.tags:
+			self.ownerComp.tags.add(self.TAG)
+		if self.ownerComp.par.opshortcut.eval():
+			self.ownerComp.par.opshortcut = ''
+
+	# region Resolution
+
+	@property
+	def _real(self):
+		"""The live registry, or None.
+
+		Rejects ourselves, any other stand-in, and a comp whose registry
+		extension has not initialized yet — the registry defers postInit by a
+		frame, so `valid` does not imply ready.
+		"""
+		reg = getattr(op, 'FAMREGISTRY', None)
+		if not reg or not reg.valid:
+			return None
+		if reg == self.ownerComp or self.TAG in reg.tags:
+			return None
+		if any(not hasattr(reg, member) for member in self.REQUIRED_API):
+			return None
+		return reg
+
+	def _require(self, what):
+		reg = self._real
+		if reg is None:
+			raise LegacyStandInError(
+				f'legacy stand-in: cannot {what}. No usable registry holds '
+				f'op.FAMREGISTRY; expected one at {self.REAL_PATH}.'
+			)
+		return reg
+
+	# endregion
+
+	# region Forwarded state
+
+	# Legacy installers read both dicts before destroying this comp. Raise
+	# rather than return {} — an empty dict reads as a registry with no
+	# families and licenses replacement with nothing carried over.
+
+	@property
+	def RegisteredFams(self):
+		return self._require('report registered families').RegisteredFams
+
+	@property
+	def InstalledFams(self):
+		return self._require('report installed families').InstalledFams
+
+	# endregion
+
+	# region Forwarded API
+
+	def _handover(self, family_owner, what):
+		"""Point the caller at the real registry, then return it.
+
+		Callers re-read fam_registry immediately after these calls. `ext`
+		resolution walks up the hierarchy, so confirm the extension belongs to
+		this owner and that the write took effect before delegating.
+		"""
+		reg = self._require(f'{what} {family_owner.name}')
+		ext = getattr(getattr(family_owner, 'ext', None), 'OpFamExt', None)
+		if ext is None or getattr(ext, 'ownerComp', None) != family_owner:
+			raise LegacyStandInError(
+				f'legacy stand-in: cannot {what} {family_owner.path} — no '
+				f'OpFamExt belonging to that comp.'
+			)
+		ext.fam_registry = reg
+		if ext.fam_registry != reg:
+			raise LegacyStandInError(
+				f'legacy stand-in: handover to {family_owner.path} did not take '
+				f'effect; aborting before delegation.'
+			)
+		return reg
+
+	# Raise, never return False: legacy callers read False as "already
+	# registered" and then index RegisteredFams with their own family name.
+
+	def RegisterFamily(self, family_owner):
+		return self._handover(family_owner, 'register').RegisterFamily(family_owner)
+
+	def InstallFamily(self, family_owner):
+		return self._handover(family_owner, 'install').InstallFamily(family_owner)
+
+	def UninstallFamily(self, family_owner):
+		return self._handover(family_owner, 'uninstall').UninstallFamily(family_owner)
+
+	def UnregisterFamily(self, family_owner):
+		return self._handover(family_owner, 'unregister').UnregisterFamily(family_owner)
+
+	# endregion
 
 
 def build_stand_in(registry):
 	"""Stage an independent sibling before freeing the old name or publishing the shortcut."""
-	source = require_stand_in_source(registry)
 	stand_in = op('/sys').create(baseCOMP, 'LegacyStandIn')
 	try:
 		stand_in.tags.add(STAND_IN_TAG)
@@ -47,14 +152,15 @@ def build_stand_in(registry):
 		# Old families replace anything below their own version, and prompt on a
 		# different major, so stay at the top of 1.x.
 		stand_in.par.Version = '1.99.99'
-		stand_in.create(textDAT, 'LegacyStandInExt').text = source.text
-		stand_in.par.ext0object = "me.op('LegacyStandInExt').module.LegacyStandInExt(me)"
+		# Its own copy of this module, so it outlives the registry that built it.
+		stand_in.create(textDAT, 'RegistryHelpers').text = registry.op('RegistryHelpers').text
+		stand_in.par.ext0object = "me.op('RegistryHelpers').module.LegacyStandInExt(me)"
 		stand_in.par.ext0promote = True
 		stand_in.par.reinitextensions.pulse()
 		if not hasattr(stand_in, 'RegisterFamily'):
 			raise RuntimeError('Legacy stand-in extension unavailable')
 		emitter = stand_in.create(baseCOMP, 'eventEmitter')
-		emitter.par.ext0object = "me.parent().op('LegacyStandInExt').module.LegacyEventEmitter()"
+		emitter.par.ext0object = "me.parent().op('RegistryHelpers').module.LegacyEventEmitter()"
 		emitter.par.ext0promote = True
 		emitter.par.reinitextensions.pulse()
 		if not hasattr(emitter, 'Unsubscribe'):
