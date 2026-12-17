@@ -285,6 +285,9 @@ class OpFamRegistryExt:
 # region Family Management
 
 	def RegisterFamily(self, family_owner : OpFamCreateExt):
+		return self._registerFamily(family_owner)
+
+	def _registerFamily(self, family_owner, previous_name=None):
 		self._stageStoredFamilies()
 		fam_name = family_owner.Properties['family_name']
 		if fam_name in self.RegisteredFams and not self._is_overwrite(fam_name, family_owner):
@@ -292,7 +295,10 @@ class OpFamRegistryExt:
 			return False
 		self._add_fam_tag(family_owner)
 		self._setFamilyDict(self.RegisteredFams, fam_name, family_owner)
-		self._refreshFamilyReferences(family_owner, fam_name, fam_name)
+		if previous_name is None:
+			self._refreshFamilyReferences(family_owner, fam_name, fam_name)
+		else:
+			self._refreshFamilyReferences(family_owner, previous_name, fam_name, masters_only=True)
 		debug(f'Registered family: {fam_name}')
 		self.EventEmitter.Emit('FamilyRegistered', fam_name, family_owner)
 		return True
@@ -367,78 +373,85 @@ class OpFamRegistryExt:
 		if old_name == new_name:
 			return True
 
-		# Is THIS owner the registered holder of old_name? (not just "is old_name in the dict")
-		is_registered = (old_name in self.RegisteredFams and self.RegisteredFams[old_name] == family_owner)
-
-		# Target name must be free (or already held by this same owner)
-		if new_name and new_name in self.RegisteredFams and self.RegisteredFams[new_name] != family_owner:
+		is_registered = self.ValidateFamilyOwner(old_name, family_owner)
+		if new_name and new_name in self.RegisteredFams and not self.ValidateFamilyOwner(new_name, family_owner):
 			debug(f'UpdateFamilyName ignored: {new_name} already registered to another owner')
 			return False
 
-		was_installed = is_registered and old_name in self.InstalledFams
-
-		# Move entries in registry dicts only if currently registered
-		if is_registered:
-			for fam_dict in (self.RegisteredFams, self.InstalledFams):
-				if old_name not in fam_dict:
-					continue
-				self._deleteItemFromFamilyDict(fam_dict, old_name)
-				if new_name:
-					self._setFamilyDict(fam_dict, new_name, family_owner)
+		if is_registered and not self.ShortcutManager.shortcutDict:
+			self.ShortcutManager.restore()
 
 		if not new_name:
 			if is_registered:
-				debug(f'Family unregistered: {old_name}')
+				if old_name not in self.InstalledFams:
+					self.ShortcutManager.unregisterOpShortcutsForFamily(old_name)
+				self._unregisterByName(old_name)
+			family_owner.Properties['family_name'] = new_name
 			return True
 
 		family_owner.Properties['family_name'] = new_name
+		if not is_registered:
+			return self._registerFamily(family_owner, previous_name=old_name)
 
-		# Refresh manifests + legacy tags on masters and placed instances so they
-		# reference the new family name.
+		was_installed = old_name in self.InstalledFams
+		for fam_dict in (self.RegisteredFams, self.InstalledFams):
+			if old_name in fam_dict:
+				self._deleteItemFromFamilyDict(fam_dict, old_name)
+				self._setFamilyDict(fam_dict, new_name, family_owner)
+
+		self._renameFamilyShortcuts(old_name, new_name)
 		self._refreshFamilyReferences(family_owner, old_name, new_name)
-
 		if was_installed:
 			self.global_ui_injector.update_family_name(old_name, new_name)
 
-		if is_registered:
-			self.EventEmitter.Emit('FamilyRenamed', old_name, new_name, family_owner)
-			debug(f'Family renamed: {old_name} -> {new_name}')
-		else:
-			# Previously unregistered owner — now that it has a free name, try to register it.
-			if self.RegisterFamily(family_owner):
-				debug(f'Family registered after rename: {new_name}')
-
+		self.EventEmitter.Emit('FamilyRenamed', old_name, new_name, family_owner)
+		debug(f'Family renamed: {old_name} -> {new_name}')
 		return True
 
-	def _refreshFamilyReferences(self, family_owner, old_name, new_name):
-		"""After a rename, rewrite manifests + legacy tags on every op that referenced old_name."""
-		to_update = set()
+	def _renameFamilyShortcuts(self, old_name, new_name):
+		manager = self.ShortcutManager
+		shortcuts = manager.shortcutDict.getRaw()
+		for mappings in shortcuts.values():
+			for family, op_type in list(mappings):
+				if family == old_name:
+					mappings[new_name, op_type] = mappings.pop((family, op_type))
+		manager.shortcutDict = DependDict(shortcuts)
+		manager._persist()
 
-		# Masters in operators_comp
+	def _refreshFamilyReferences(self, family_owner, old_name, new_name, masters_only=False):
+		to_update = set()
 		opcomp = family_owner.par.Opcomp.eval() if hasattr(family_owner.par, 'Opcomp') else None
 		if opcomp:
-			for child in opcomp.findChildren(type=COMP, maxDepth=1):
-				to_update.add(child)
+			shared = any(
+				owner.Properties.get('operators_comp') == opcomp
+				for owner in self.RegisteredFams.values() if owner and owner.valid and owner != family_owner
+			)
+			if not shared:
+				to_update.update(opcomp.findChildren(type=COMP, maxDepth=1))
 
+		if old_name and not masters_only:
+			to_update.update(self._placedFamilyReferences(family_owner, old_name))
+
+		for o in to_update:
+			self._rewriteOpFamilyRef(family_owner, o, old_name, new_name)
+
+		if not masters_only:
+			self.OpManager.deployManifestsToDisk(family_owner)
+
+	def _placedFamilyReferences(self, family_owner, old_name):
 		# Placed instances with manifests tagged for the old name
 		root = op('/')
 		for manifest in root.findChildren(type=COMP, tags=[f'<FAM:{old_name}>', '<MANIFEST>'], allTags=True):
 			parent = manifest.parent()
 			if parent and parent != family_owner:
-				to_update.add(parent)
+				yield parent
 
 		# Placed legacy-tagged instances (plain old_name + {type}{old_name})
 		for o in root.findChildren(type=COMP, tags=[old_name]):
 			if o == family_owner:
 				continue
 			if any(t.endswith(old_name) and t != old_name for t in o.tags):
-				to_update.add(o)
-
-		for o in to_update:
-			self._rewriteOpFamilyRef(family_owner, o, old_name, new_name)
-
-		# Validate on-disk sidecar JSON manifests for file-based ops
-		self.OpManager.deployManifestsToDisk(family_owner)
+				yield o
 
 	def _rewriteOpFamilyRef(self, family_owner, _op, old_name, new_name):
 		"""Update a single op's manifest (if any) + legacy tags to use new_name."""
@@ -449,19 +462,13 @@ class OpFamRegistryExt:
 			OpInfo, _, _ = self.OpManager._validate_manifest(family_owner, _op, display_name=_op.name)
 			self.OpManager._tag_op(family_owner, _op, OpInfo)
 
-		# Swap plain family-name tag
-		if old_name in _op.tags:
-			_op.tags.remove(old_name)
-			_op.tags.add(new_name)
-
-		# Swap legacy {type}{old_name} tags -> {type}{new_name}
+		if not old_name or old_name == new_name:
+			return
 		for tag in list(_op.tags):
-			if tag.endswith(old_name) and tag != old_name:
-				new_tag = tag.removesuffix(old_name) + new_name
-				if new_tag != tag:
-					_op.tags.remove(tag)
-					_op.tags.add(new_tag)
-	
+			if tag.endswith(old_name):
+				_op.tags.remove(tag)
+				_op.tags.add(tag.removesuffix(old_name) + new_name)
+
 	def UpdateFamilyColor(self, family_owner, new_color, old_color=None):
 		"""Update family color in UI elements."""
 		fam_name = family_owner.Properties['family_name']
