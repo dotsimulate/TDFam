@@ -300,10 +300,11 @@ class ExtUpdater:
 			return
 
 		# Clean up any existing mock comp
-		existing = sys_comp.op('TDFamRegistry')
+		name = parent.OpFamRegistry.op('RegistryHelpers').module.REGISTRY_NAME
+		existing = sys_comp.op(name)
 		if existing:
 			existing.destroy()
-		newComp = sys_comp.copy(source_comp, name='TDFamRegistry')
+		newComp = sys_comp.copy(source_comp, name=name)
 		if not newComp:
 			debug(f'MockUpdate: Failed to copy source component to /sys/quiet')
 			return

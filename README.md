@@ -22,7 +22,7 @@ Operators can live inside the TDFam component as COMPs, or outside it as `.tox` 
 TDFam is distributed as `.tox` files. Get the latest from the [`modules/release/`](modules/release/) folder in this repository:
 
 - **`TDFam_create.tox`** — the TDFam family component; one per family you create
-- **`TDFamRegistry.tox`** — the shared registry; bundled inside `TDFam_create`, no separate install needed
+- **`TDXFamRegistry.tox`** — the shared registry; bundled inside `TDFam_create`, no separate install needed
 
 ## Contributors
 

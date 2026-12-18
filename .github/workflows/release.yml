@@ -29,6 +29,6 @@ jobs:
           name: ${{ github.ref_name }}
           tag_name: ${{ github.ref_name }}
           files: |
-            modules/release/TDFamRegistry.tox
+            modules/release/TDXFamRegistry.tox
             modules/release/TDFam_create.tox
           fail_on_unmatched_files: true
