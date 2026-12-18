@@ -205,6 +205,7 @@ class OpFamCreateExt:
         registry = sys_registry if keep else None
         previous_registered_fams = {}
         previous_installed_fams = {}
+        previous_shortcuts = []
         displaced = []
         shortcut = getattr(op, 'FAMREGISTRY', None)
         for source in (sys.op(REGISTRY_NAME), sys.op(LEGACY_REGISTRY_NAME), sys.op('OpFamRegistry'), shortcut):
@@ -229,11 +230,13 @@ class OpFamCreateExt:
                     raise RuntimeError(f'Conflicting registry owners for {name}: {current.path} and {owner.path}')
                 previous_registered_fams[name] = owner
             previous_installed_fams.update(installed)
+            previous_shortcuts.append(source.storage.get('ShortcutDict') or {})
             displaced.append(source)
 
         registry = self._ensure_registry_pair(registry, reg_file_path, displaced)
         if not displaced:
             return registry
+        self._carry_shortcuts(registry, previous_shortcuts)
         if hasattr(registry, 'RestoreFamilies'):
             registry.RestoreFamilies((previous_registered_fams, previous_installed_fams))
             return registry
@@ -247,6 +250,19 @@ class OpFamCreateExt:
             if family and family.valid and name not in registry.InstalledFams:
                 registry.InstallFamily(family)
         return registry
+
+    def _carry_shortcuts(self, registry, shortcut_dicts):
+        """Keep the shortcut mappings stored on the registries being replaced."""
+        merged = {}
+        for shortcuts in [registry.storage.get('ShortcutDict') or {}] + shortcut_dicts:
+            for key, mappings in shortcuts.items():
+                merged.setdefault(key, {}).update(mappings)
+        if not merged:
+            return
+        registry.store('ShortcutDict', merged)
+        manager = getattr(registry, 'ShortcutManager', None)
+        if manager:
+            manager.restore()
 
     def _registry_template(self):
         return self.ownerComp.op(REGISTRY_NAME) or self.ownerComp.op(LEGACY_REGISTRY_NAME)
