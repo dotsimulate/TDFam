@@ -424,6 +424,19 @@ class OpManager:
 			# No Opfolder set, or it doesn't exist — family has no file-based ops. Normal.
 			return 0
 
+		# A folder shared with another registered family keeps that family's manifests.
+		folder_key = os.path.normcase(os.path.realpath(operators_folder))
+		for name, owner in self.registry.RegisteredFams.items():
+			if not owner or not owner.valid or owner == family_owner:
+				continue
+			other = owner.Properties.get('operators_folder')
+			if not other and hasattr(owner.par, 'Opfolder'):
+				other = owner.par.Opfolder.eval()
+			if other and os.path.normcase(os.path.realpath(other)) == folder_key:
+				debug(f'deployManifestsToDisk: {operators_folder} belongs to {name} at {owner.path}; '
+					f'not writing manifests for {family_name}')
+				return 0
+
 		fm = self.registry.FileManager
 		pattern_name_parser = fm._parse_tox_info
 
