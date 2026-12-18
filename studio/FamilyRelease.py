@@ -136,7 +136,7 @@ class FamilyRelease:
 		record = {
 			'format': FORMAT, 'state': 'written', 'family': self.store.name, 'version': version,
 			'written': datetime.datetime.now().isoformat(timespec='seconds'), 'td_build': app.build,
-			'tdfam_version': str(self._value('Packageversion')), 'notes': notes,
+			'tdxfam_version': str(self._value('Packageversion')), 'notes': notes,
 			'files': {name: {'bytes': len(data), 'sha256': hashlib.sha256(data).hexdigest()} for name, data in files.items()},
 			'package': self.package.name, 'family_path': family_path,
 			'operators': operators, 'accepted': sorted(described(f) for f in self.findings if f['level'] == 'warning'),
@@ -294,8 +294,8 @@ class FamilyRelease:
 				return staged
 			operators = package.op(stage.operators_path) if stage.operators_path else None
 			masters = stage.masters_in(operators)
-			if not (family.op('TDXFamRegistry') or family.op('TDFamRegistry')):
-				self._error('', 'The packed family has no bundled registry.')
+			if not family.op('TDXFamRegistry'):
+				self._error('', 'The packed family has no bundled TDXFamRegistry.')
 			if 'Devmode' in [p.name for p in family.customPars] and family.par.Devmode.eval():
 				self._error('', 'Dev mode is on in the packed family.')
 			found = str(family.par.Family.eval()), str(family.par.Version.eval())

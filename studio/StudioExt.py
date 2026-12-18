@@ -64,6 +64,8 @@ class StudioExt:
 		if self._menuButton:
 			self._menuButton.removePlain(self.ownerComp)
 
+	__delTD__ = onDestroyTD      # TD 2023 calls this name on reinit and deletion
+
 	@property
 	def _menuButton(self):
 		dat = self.ownerComp.op('MenuButton') if self.ownerComp.valid else None
@@ -81,15 +83,21 @@ class StudioExt:
 	def _module(self):
 		return self.ownerComp.op('OperatorStore').module
 
-	def _registry(self):
-		return getattr(op, 'FAMREGISTRY', None)
+	def _families(self):
+		"""Only TDX owners are editable, even when older families share the registry."""
+		registry = getattr(op, 'FAMREGISTRY', None)
+		if not registry or registry.path != '/sys/TDXFamRegistry':
+			return {}
+		return {name: owner for name, owner in registry.InstalledFams.items()
+		        if owner and owner.valid and owner.op('TDXFamRegistry')}
 
 	def _store(self, family=None):
 		"""An OperatorStore for `family`, by default the one in the Family parameter. Raises
 		EditRefused with the reason if there is none."""
 		refused = self._module.EditRefused
 		family = family or self.ownerComp.par.Family.eval()
-		installed = sorted(self._registry().InstalledFams) if self._registry() else []
+		families = self._families()
+		installed = sorted(families)
 		only = {'type': 'family', 'name': installed[0], 'label': 'Open %s' % installed[0]} if len(installed) == 1 else None
 		if family is None:
 			raise refused('Point the Family parameter of %s at your family COMP%s.'
@@ -99,7 +107,11 @@ class StudioExt:
 		if family_ext is None or family_ext.ownerComp != family:
 			raise refused('%s is not a family COMP. Point the Family parameter of %s at one.'
 			              % (family.path, self.ownerComp.path), only)
-		if family not in [self._registry().InstalledFams[n] for n in installed]:
+		if not family.op('TDXFamRegistry'):
+			raise refused('%s has no bundled TDXFamRegistry. Choose a TDX family.' % family.path, only)
+		if family not in families.values():
+			if family.par['Install'] is not None and family.par.Install.eval():
+				raise refused('%s is not registered with /sys/TDXFamRegistry. Check the family installation.' % family.path, only)
 			install = {'type': 'install', 'label': 'Install %s' % family.name} if family.par['Install'] is not None else None
 			raise refused('%s is not installed. Install the family first.' % family.path, install)
 		return self._module.OperatorStore(family, self.ownerComp.op('OperatorCompare').module,
@@ -559,10 +571,10 @@ class StudioExt:
 			raise refused('%s does not exist.' % comp)
 		manifest = target.op('FamManifest') if target.isCOMP else None
 		tags = manifest.tags if manifest else ()
-		families = self._registry().InstalledFams if self._registry() else {}
+		families = self._families()
 		family = next((owner for name, owner in families.items() if '<FAM:%s>' % name in tags), None)
 		if family is None:
-			raise refused('%s is not a placed operator of an installed family, so it has no master.' % target.path)
+			raise refused('%s is not a placed operator of an installed TDX family.' % target.path)
 		return self._store(family), target
 
 # endregion
@@ -700,7 +712,7 @@ class StudioExt:
 
 	def _familyOfMaster(self, operator):
 		"""The store of the family that has this operator as a master, or None."""
-		for family in self._registry().InstalledFams.values() if self._registry() else ():
+		for family in self._families().values():
 			if operator.parent() == family.ext.OpFamExt.operators_comp:
 				return self._store(family)
 		return None
@@ -910,8 +922,8 @@ class StudioExt:
 
 	def _onInstallMessage(self, client, message):
 		family = self.ownerComp.par.Family.eval()
-		if family is None or family.par['Install'] is None:
-			raise self._module.EditRefused('There is no family to install. Point the Family parameter at one.')
+		if family is None or family.par['Install'] is None or not family.op('TDXFamRegistry'):
+			raise self._module.EditRefused('Point the Family parameter at a TDX family first.')
 		family.par.Install = True
 		self._broadcast(self._snapshot())
 		self._answer(client, 'Installed %s.' % family.path)
@@ -956,9 +968,9 @@ class StudioExt:
 		self._send(client, {'type': 'result', 'ok': True, 'text': 'Loaded %s, waiting for it to register.' % made['family']})
 
 	def _onFamilyMessage(self, client, message):
-		owner = self._registry().InstalledFams.get(message['name'])
+		owner = self._families().get(message['name'])
 		if owner is None:
-			raise self._module.EditRefused('%s is not installed any more.' % message['name'])
+			raise self._module.EditRefused('%s is not an installed TDX family.' % message['name'])
 		self.ownerComp.par.Family = owner
 
 	def _onLocateMessage(self, client, message):
@@ -1048,8 +1060,7 @@ class StudioExt:
 		self._send(client, {'type': 'result', 'ok': True, 'text': ' '.join([text] + list(notes))})
 
 	def _snapshot(self):
-		registry = self._registry()
-		snap = {'type': 'snap', 'families': sorted(registry.InstalledFams) if registry else [],
+		snap = {'type': 'snap', 'families': sorted(self._families()),
 		        'family': '', 'path': '', 'version': '', 'problem': '', 'fix': None, 'warning': '', 'groups': [], 'operators': [],
 		        'build': app.build}
 		try:

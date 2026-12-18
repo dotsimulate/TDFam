@@ -63,5 +63,6 @@ def _ensurePlain(studio, shown):
 
 def removePlain(studio):
 	plain = op(BAR + '/' + PLAIN)
-	if plain is not None and plain.par.selectpanel.val.startswith(studio.path + '/'):
+	button = studio.op('menubar/button')
+	if plain is not None and button is not None and plain.par.selectpanel.eval() == button:
 		plain.destroy()

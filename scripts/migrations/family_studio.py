@@ -6,8 +6,8 @@ branch that holds this file, from TouchDesigner's textport:
 	exec(open(project.folder + '/scripts/migrations/family_studio.py', encoding='utf-8').read())
 
 wait for the line about Private Investigator, then save the project. Set DRY_RUN = True below to only print what would change.
-Safe to run again: it skips what is already in place and never touches the value
-of a parameter that exists.
+Safe to run again. It upgrades the old stock Family File to TDXFam_create.tox
+and keeps custom values.
 
 What it does:
  1. Finds the family COMP: the parent of the DAT whose file is
@@ -117,9 +117,8 @@ PARAMETERS = (
 	 'if there is one.'),
 	('Repository', 'Str', 'Repository', 'dotsimulate/TDFam',
 	 'The GitHub repository a new family is made from, as owner/name. Its newest release is used.'),
-	# Keep the published asset name until the first renamed release.
-	('Familyfile', 'Str', 'Family File', 'TDFam_create.tox',
-	 'The name of the file in that release that becomes a new family.'),
+	('Familyfile', 'Str', 'Family File', 'TDXFam_create.tox',
+	 'The TDXFam_create template in that release. It must bundle TDXFamRegistry.'),
 	('Downloadfolder', 'Folder', 'Download Folder', '',
 	 'Where downloaded releases are kept, with the version at the end of the file name. Empty: the '
 	 'folder TDXFam in your palette folder, where the registries are kept too.'),
@@ -262,6 +261,22 @@ def _add_button(studio):
 		if old is not None:
 			old.destroy()
 	studio.vfs.addByteArray(bytearray(wanted), name)
+
+
+def _upgrade_family_file(studio):
+	"""Only the stock asset changed. Preserve custom file names and expressions."""
+	par = studio.par['Familyfile']
+	if par is None:
+		return
+	old, new = 'TDFam_create.tox', 'TDXFam_create.tox'
+	replace = par.mode == ParMode.CONSTANT and par.eval() == old
+	if replace or par.default == old:
+		_log(('would update' if DRY_RUN else 'updating') + ' the stock Family File to ' + new)
+		if not DRY_RUN:
+			if par.default == old:
+				par.default = new
+			if replace:
+				par.val = new
 
 
 def _add_parameters(studio, family):
@@ -452,6 +467,7 @@ def migrate():
 	_set_look(studio)
 	_add_modules(studio)
 	_add_browser(studio)
+	_upgrade_family_file(studio)
 	if DRY_RUN:
 		return
 	_add_parameters(studio, family)

@@ -31,6 +31,7 @@ OPERATORS = ('embedded', 'folder')
 BUILT_IN = ('COMP', 'TOP', 'CHOP', 'SOP', 'POP', 'MAT', 'DAT', 'CUSTOM')
 # The family name TDXFam_create is released with (its pre_release script sets it)
 STARTS_AS = 'URFAM'
+LEGACY_TEMPLATE = re.compile(r'TDFam_create(?:[_-].*)?\.tox', re.IGNORECASE)
 
 
 def empty_state():
@@ -73,6 +74,8 @@ class FamilySource:
 
 	def _download_path(self, version):
 		path = self._kept_as(version)
+		if LEGACY_TEMPLATE.fullmatch(self.file_name):
+			raise self.refused('Set Family File to TDXFam_create.tox. Studio requires a TDX template.')
 		def canonical(folder):
 			return os.path.normcase(os.path.realpath(folder))
 		if canonical(os.path.dirname(path)) == canonical(os.path.join(app.userPaletteFolder, 'TDFam')):
@@ -84,6 +87,8 @@ class FamilySource:
 	def Downloaded(self):
 		"""{version: path} of the releases that are in the folder."""
 		found = {}
+		if LEGACY_TEMPLATE.fullmatch(self.file_name):
+			return found
 		start, end = os.path.basename(self._kept_as('\n')).split('\n')
 		for entry in os.scandir(self.folder) if os.path.isdir(self.folder) else ():
 			name = entry.name
@@ -189,7 +194,8 @@ class FamilySource:
 				'url': str(asset['browser_download_url']), 'bytes': int(asset['size']), 'digest': str(asset.get('digest') or ''),
 			}
 		except StopIteration:
-			raise self.refused('The newest release of %s has no file %s.' % (self.repository, self.file_name))
+			raise self.refused('The newest release of %s has no %s. Choose a local TDXFam_create .tox instead.'
+			                   % (self.repository, self.file_name))
 		except (ValueError, KeyError, TypeError) as e:
 			raise self.refused('The answer of GitHub could not be read: %s' % e)
 		if not re.fullmatch(r'[\w.+-]+', self.state['release']['version']):
@@ -261,15 +267,23 @@ class FamilySource:
 		then can it be renamed, so Finish is called a few frames later: see Registered.
 		"""
 		plan = self.Check(name, source, network, operators, folder)
-		family = network.loadTox(plan['tox'])
+		# Inspect a local file before any installer can run. The file's name alone
+		# cannot tell us which registry it carries.
+		holder = opex('/sys/quiet').create(baseCOMP, 'studio_template')
+		holder.allowCooking = False
 		try:
-			if family.par['Family'] is None or family.par['Install'] is None or family.op('OpFamExt') is None:
-				raise self.refused('%s is not a TDXFam_create file.' % plan['tox'])
-			family.name = plan['comp']
+			template = holder.loadTox(plan['tox'])
+			if (not template or template.par['Family'] is None or template.par['Install'] is None
+					or not template.op('OpFamExt') or not template.op('TDXFamRegistry')):
+				raise self.refused('Choose a TDXFam_create file with a bundled TDXFamRegistry.')
+			template.par.externaltox = ''
+			family = network.copy(template, name=plan['comp'])
+		finally:
+			holder.destroy()
+		try:
 			# Room for what the family puts beside and below itself: its operators COMP and its callbacks
 			x, y = self.free_spot(network, family.nodeWidth + 400, family.nodeHeight + 200, 0, 0)
 			family.nodeX, family.nodeY = x, y + 200
-			family.par.externaltox = ''
 		except Exception:
 			family.destroy()
 			raise
@@ -278,7 +292,7 @@ class FamilySource:
 	def Registered(self, family):
 		"""Whether a loaded family has put itself into the registry."""
 		registry = getattr(op, 'FAMREGISTRY', None)
-		return bool(registry) and family in list(registry.RegisteredFams.values())
+		return bool(registry and registry.path == '/sys/TDXFamRegistry' and family in registry.RegisteredFams.values())
 
 	def Finish(self, family, name, version='0.1.0', color=None, operators='embedded', folder=''):
 		"""
@@ -320,6 +334,8 @@ class FamilySource:
 	def _tox(self, source):
 		source = str(source or '').strip()
 		path = self.Downloaded().get(source) or source
+		if LEGACY_TEMPLATE.fullmatch(os.path.basename(path)):
+			raise self.refused('Choose TDXFam_create.tox. Studio only opens TDX family templates.')
 		if not path or not os.path.isfile(path) or not path.lower().endswith('.tox'):
 			raise self.refused('%s is not here. Download the release or choose a .tox file first.' % (source or 'The file'))
 		return path.replace('\\', '/')

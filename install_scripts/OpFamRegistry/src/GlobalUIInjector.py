@@ -16,7 +16,15 @@ class GlobalUIInjector:
 		run(lambda: self.post_init(), endFrame=True, delayRef=op.TDResources)
 
 	def post_init(self):
+		# The family template, a release staging copy and the active registry
+		# all run this DAT. Only the shortcut owner may publish the menu.
+		if not self.ownerComp.valid or self.ownerComp != getattr(op, 'FAMREGISTRY', None):
+			return
 		self.famui_manager = self.get_or_create_famui_manager()
+		if int(app.build.split('.')[0]) >= 2025 and not hasattr(op, 'FNS_MAINMENUREGISTRY'):
+			# A linked development suspect may predate the bundled VFS file.
+			# Give a co-installed Studio time to initialize its own provider.
+			run(self._adopt_after_startup, delayFrames=15, delayRef=op.TDResources)
 
 	def install(self, family_name, family_owner):
 		"""Install all required UI injections for a new family"""
@@ -1142,8 +1150,70 @@ elif(source == 'input' and ({compatible_check})):
 
 # region famui_manager
 
+	def _menu_registry(self):
+		"""Use the shared main menu service, bootstrapping it from the shipped file if needed."""
+		if int(app.build.split('.')[0]) < 2025:
+			return None
+		menus = getattr(op, 'FNS_MAINMENUREGISTRY', None)
+		if not menus:
+			name = 'FNS_MainMenuRegistry'
+			asset = next((f for f in self.ownerComp.vfs if f.name == name + '.tox'), None)
+			if asset is not None and not self.ownerComp.op(name):
+				host = self.ownerComp.loadByteArray(asset.byteArray)
+				host.name = name
+				right = max(c.nodeX + c.nodeWidth for c in self.ownerComp.children if c != host)
+				host.nodeX, host.nodeY = (int(right) // 200 + 2) * 200, 400
+				if not hasattr(op, 'FNS_MAINMENUREGISTRY'):
+					host.par.reinitextensions.pulse()
+			menus = getattr(op, 'FNS_MAINMENUREGISTRY', None)
+		return menus if menus and hasattr(menus, 'AdoptBarWidget') else None
+
+	def _adopt_after_startup(self):
+		if self.ownerComp.valid and self.ownerComp == getattr(op, 'FAMREGISTRY', None):
+			if getattr(op, 'FNS_MAINMENUREGISTRY', None):
+				self.famui_manager = self.get_or_create_famui_manager()
+
+	def _adopt_famui(self, menus, bar, panel):
+		"""Let FNS own order and visibility at the path released installers look for."""
+		name = 'OpFamUI'
+		item = bar.op(name)
+		if item and item.OPType != 'selectCOMP':
+			# A released family could have copied its whole manager into the bar.
+			if not (item.op('OpFamUIExt') and item.op('fam_toggle')):
+				raise RuntimeError('Unexpected main menu item at ' + item.path)
+			item.destroy()
+			item = None
+		if not item:
+			item = bar.create(selectCOMP, name)
+			left = min(c.nodeX for c in bar.children if c != item)
+			item.nodeX, item.nodeY = (int(left) // 200 - 2) * 200, -400
+		if item.par.selectpanel.eval() != panel:
+			item.par.selectpanel = panel
+		item.par.enable = 1
+		item.par.w, item.par.h = panel.par.w.eval(), panel.par.h.eval()
+		if not item.inputCOMPConnectors[0].connections and bar.op('emptypanel'):
+			item.inputCOMPConnectors[0].connect(bar.op('emptypanel'))
+		# Host auto-registration skips /sys. Adopting the existing bar item
+		# also avoids publishing a second mirror beside the legacy path.
+		previous = menus.Widgets.get(name, {})
+		if previous.get('adopted') != '1' or previous.get('panel_id') != item.id:
+			menus.AdoptBarWidget(item, name, side=previous.get('side', 'right'),
+			                     order=previous.get('menu_order'), display=previous.get('display', '1') == '1')
+		return panel
+
 	def get_or_create_famui_manager(self, force=False):
 		"""Get or create the central OpFamUI manager."""
+		if not self.ownerComp.valid or self.ownerComp != getattr(op, 'FAMREGISTRY', None):
+			return None
+		bar = op('/ui/dialogs/mainmenu')
+		panel = self.ownerComp.op('OpFamUI')
+		if not bar or not panel:
+			return None
+		menus = self._menu_registry()
+		if menus:
+			return self._adopt_famui(menus, bar, panel)
+
+		# TD 2023 cannot load the 2025 library. Keep its original menu path.
 		# Check if already installed at global location
 		ui_manager_path = '/ui/dialogs/mainmenu/OpFamUI'
 		ui_manager = op(ui_manager_path)

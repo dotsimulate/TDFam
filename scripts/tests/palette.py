@@ -84,10 +84,10 @@ if __name__ == '__main__':
 
     # Exercise Studio's path checks without writing any files.
     source = runpy.run_path('studio/FamilySource.py', init_globals={'app': NS(userPaletteFolder='palette')})['FamilySource']
-    pars = NS(Downloadfolder=NS(eval=lambda: ''), Familyfile=NS(eval=lambda: 'TDFam_create.tox'))
+    pars = NS(Downloadfolder=NS(eval=lambda: ''), Familyfile=NS(eval=lambda: 'TDXFam_create.tox'))
     studio = source(NS(par=pars), {}, ValueError, None)
-    assert studio._download_path('1.2.0') == new + '/TDFam_create_1.2.0.tox'
-    for folder, asset in [(old + '/.', 'TDFam_create.tox'), (new, 'TDXFamRegistry.tox')]:
+    assert studio._download_path('1.2.0') == new + '/TDXFam_create_1.2.0.tox'
+    for folder, asset in [(old + '/.', 'TDXFam_create.tox'), (new, 'TDXFamRegistry.tox'), (new, 'TDFam_create.tox')]:
         pars.Downloadfolder = NS(eval=lambda: folder)
         pars.Familyfile = NS(eval=lambda: asset)
         try:
@@ -95,4 +95,4 @@ if __name__ == '__main__':
         except ValueError:
             continue
         raise AssertionError((folder, asset))
-    print('Studio rejects legacy palette and registry filename collisions')
+    print('Studio rejects legacy templates, the legacy palette and registry filename collisions')

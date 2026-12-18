@@ -5,7 +5,9 @@ exec(open(project.folder + '/scripts/migrations/dev_studio.py', encoding='utf-8'
 
 Set DRY_RUN below to preview. Safe to repeat. This adds the two Family parameters,
 moves the stock updater path to the TDXFam palette folder and installs Studio.
-Custom paths, existing parameter values and both palette folders are left alone.
+The registry carries its own main menu library for projects without Studio.
+It updates Studio's stock Family File to TDXFam_create.tox. Custom settings
+and the files in both palette folders are left alone.
 In 2023 wait for the Private Investigator message before saving the changed
 suspects and project. The DAW example is optional and has a separate migration.
 """
@@ -16,6 +18,19 @@ SEARCH_ROOT = '/'
 
 def _log(message):
     print('[dev_studio migration] ' + message)
+
+
+def _bundle_menu(registry, assets):
+    """Keep the 2025 library as bytes so the 2023 build never loads it."""
+    for name, data in assets.items():
+        existing = next((f for f in registry.vfs if f.name == name), None)
+        if existing is not None and bytes(existing.byteArray) == data:
+            continue
+        _log(('[dry run] would bundle ' if DRY_RUN else 'bundling ') + name + ' in ' + registry.path)
+        if not DRY_RUN:
+            if existing is not None:
+                existing.destroy()
+            registry.vfs.addByteArray(bytearray(data), name)
 
 
 def migrate_dev_studio():
@@ -45,6 +60,11 @@ def migrate_dev_studio():
         elif parameter.style != style or parameter.page.name != step['PAGE']:
             raise RuntimeError('Check the existing %s.%s before migrating.' % (family.path, step['PAR']))
     studio['_preflight'](family)
+    menu_file = studio['REGISTRY_FILE']
+    assets = {}
+    for path in (menu_file, menu_file[:-4] + '_LICENSE.txt'):
+        with open(project.folder + '/' + path, 'rb') as source:
+            assets[path.rsplit('/', 1)[1]] = source.read()
 
     # The global copy is rebuilt on startup. Change it too for the current session.
     old = "f'{app.userPaletteFolder}/TDFam/'"
@@ -52,6 +72,7 @@ def migrate_dev_studio():
     for registry in (template, getattr(op, 'FAMREGISTRY', None)):
         if not registry or registry.name != 'TDXFamRegistry' or not registry.op('UPDATER'):
             continue
+        _bundle_menu(registry, assets)
         location = registry.op('UPDATER').par.Location
         if location.mode == ParMode.EXPRESSION and location.expr == old:
             _log(('[dry run] would change ' if DRY_RUN else 'changing ') + registry.path + '/UPDATER to TDXFam/')
@@ -72,6 +93,10 @@ def migrate_dev_studio():
     studios = studio['_parents_of'](studio['STUDIO_FILE'])
     if len(studios) != 1 or not studios[0].op('webBrowser'):
         raise RuntimeError('Studio setup incomplete. Check the migration log.')
+    active = getattr(op, 'FAMREGISTRY', None)
+    if active and active.name == 'TDXFamRegistry' and app.build.startswith('2025.'):
+        # Also apply to a project already open when the files were updated.
+        active.ext.OpFamRegistryExt.global_ui_injector.post_init()
     _log('done: %s and %s. Allow 30 frames for startup.' % (family.path, studios[0].path))
 
 

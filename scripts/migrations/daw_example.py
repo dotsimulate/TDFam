@@ -20,7 +20,7 @@ What it does:
 
 Safe to run again. What exists is kept, and the code DATs are refreshed from examples/daw/src,
 so after editing one of those files run this again. Before the first renamed release the
-detached demo also picks up changes to the dev installer if its own copy is unedited.
+detached demo also picks up installer and menu changes if its own copies are unedited.
 Set REBUILD = True to also build every
 master again, after a change to the networks or parameters below or to a manifest. Operators
 that are already placed in the project are never touched: update them through the family.
@@ -849,7 +849,7 @@ def _add_parameters(comp, rows, page='DAW'):
 
 
 def _add_manifest(comp, family, manifest):
-	target = comp.copy(family.op('TDXFamRegistry/FamManifest') or family.op('TDFamRegistry/FamManifest'), name='FamManifest')
+	target = comp.copy(family.op('TDXFamRegistry/FamManifest'), name='FamManifest')
 	for section in ('OpInfo', 'ParRetain', 'StateRetain', 'Shortcuts'):
 		dat = target.op(section) or target.create(textDAT, section)
 		dat.par.syncfile = False
@@ -1037,31 +1037,40 @@ def _dev_template():
 	return None
 
 
-def _refresh_dev_installer(family):
+def _refresh_dev_runtime(family):
 	"""Only refresh a detached copy of this template, never a release or an edited DAT."""
 	if tdu.FileInfo(FAMILY_TOX).exists or family.par.externaltox.eval():
 		return
-	dat = family.op('installer')
 	source = _dev_template()
-	if not source or not dat or dat.par.file.eval() or not family.op('TDXFamRegistry'):
+	registry = family.op('TDXFamRegistry')
+	if not source or not registry:
 		return
-	if family.op('TDXFamRegistry').par.Version.eval() != source.op('TDXFamRegistry').par.Version.eval():
+	template = source.op('TDXFamRegistry')
+	if registry.par.Version.eval() != template.par.Version.eval():
 		return
 	def digest(text):
 		return hashlib.sha256(text.replace('\r', '').encode('utf-8')).hexdigest()
 
-	key = 'daw_installer_digest'
-	previous = dat.fetch(key, None, search=False)
-	wanted = source.op('installer').text
-	current, target = digest(dat.text), digest(wanted)
-	if current != target:
-		if previous != current:
-			_log('kept the existing installer on ' + family.path)
-			return
-		dat.text = wanted
-		_log('refreshed ' + dat.path)
-	if previous != target:
-		dat.store(key, target)
+	for path in ('installer', 'TDXFamRegistry/GlobalUIInjector'):
+		dat = family.op(path)
+		if not dat or dat.par.file.eval() or not source.op(path):
+			continue
+		key = 'daw_' + dat.name + '_digest'
+		previous = dat.fetch(key, None, search=False)
+		wanted = source.op(path).text
+		current, target = digest(dat.text), digest(wanted)
+		if current != target:
+			if previous != current:
+				_log('kept the existing ' + dat.path)
+				continue
+			dat.text = wanted
+			_log('refreshed ' + dat.path)
+		if previous != target:
+			dat.store(key, target)
+	for asset in template.vfs:
+		if asset.name in ('FNS_MainMenuRegistry.tox', 'FNS_MainMenuRegistry_LICENSE.txt') and not any(
+				f.name == asset.name for f in registry.vfs):
+			registry.vfs.addByteArray(asset.byteArray, asset.name)
 
 
 def _detached_copy(holder, source):
@@ -1214,7 +1223,7 @@ def migrate():
 		_build_masters(family)
 		_refresh_code(family, changed)
 	_place_info(family)
-	_refresh_dev_installer(family)
+	_refresh_dev_runtime(family)
 	run(_finish, family, changed, delayFrames=30)
 
 

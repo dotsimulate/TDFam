@@ -13,9 +13,8 @@ class TrackExt:
 		# Named before the recording starts, so the first sample of the loop is in the file
 		self.NextTake = tdu.Dependency(self._nameTake())
 
-	def onInitTD(self) -> None:
-		# Later, because placing and updating set the flags of a new copy again
-		run('args[0].hideEmptyTake() if args[0].ownerComp.valid else None', self, delayFrames=3)
+		# TD 2023 has no onInitTD. Wait for placement to finish setting flags.
+		run('args[0].ext.DawOp.hideEmptyTake() if args[0].valid else None', ownerComp, delayFrames=3)
 
 	def hideEmptyTake(self) -> None:
 		self._onTakeValueChange(self.ownerComp.par.Take, None)

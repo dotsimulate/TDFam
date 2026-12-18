@@ -86,9 +86,8 @@ class DawEngineExt:
 		self.fitted = None                  # (Bars, Bpm) that the range of the timeline was made for
 		self.transport = stripRows(ownerComp, dawBlock(ownerComp))
 
-	def onInitTD(self) -> None:
-		# Later, because an update places the new engine while the old one still exists
-		run('args[0].claimSingleton() if args[0].ownerComp.valid else None', self, delayFrames=3)
+		# TD 2023 has no onInitTD. Wait for an update to remove the old engine.
+		run('args[0].ext.DawOp.claimSingleton() if args[0].valid else None', ownerComp, delayFrames=3)
 
 	# Only one engine
 

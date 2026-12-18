@@ -24,7 +24,7 @@ ABSOLUTE = re.compile(r"""\bop(?:ex)?\(\s*['"](/[^'"]*)['"]""")
 # TouchDesigner's own networks exist in every project
 SHARED = ('/sys', '/ui', '/local')
 STAGE = '/sys/quiet'      # where a release is put together
-REGISTRIES = ('TDXFamRegistry', 'TDFamRegistry')
+REGISTRY = 'TDXFamRegistry'
 TOOL_TAGS = ('pi_suspect', 'tox', 'tdxn', 'tdn')
 TOOL_STORAGE = ('studio_base', 'studio_kept', 'studio_link')
 
@@ -70,8 +70,8 @@ def own_operators(top):
 
 
 def is_registry_part(path):
-	"""Inside the bundled registry of a family, which comes with TDFam."""
-	return any('/' + name + '/' in path + '/' for name in REGISTRIES)
+	"""Inside the bundled registry of a TDX family."""
+	return '/' + REGISTRY + '/' in path + '/'
 
 
 def is_studio(comp):
@@ -125,7 +125,7 @@ def check_live(store, rows, package=None):
 	for operator in own_operators(package):
 		if not is_registry_part(operator.path):
 			found.extend(_outside_parameters(operator, package, released, place))
-	# Of the family itself only what its developer writes, the rest comes with TDFam. Of the
+	# Of the family itself only what its developer writes, the rest comes with TDXFam. Of the
 	# package around it, everything is the developer's.
 	callbacks = family.par.Callbackdat.eval()
 	texts = (own_operators(masters) if masters else []) + ([callbacks] if callbacks else [])
@@ -306,8 +306,8 @@ def check_export(top, masters, operators=None, name='', family=None):
 			source = clone_source(operator) if operator.par.enablecloning.eval() else None
 			if source in masters and source != operator:
 				found.append(finding('error', where, 'Is still a clone of %s. Clear its Clone parameter.' % source.name))
-	if not (family.op('LICENSE') or not any(family.op(name) for name in REGISTRIES)):
-		found.append(finding('error', '', 'The LICENSE of TDFam is missing. Put the LICENSE DAT back into the family, it comes with TDFam.'))
+	if family.op(REGISTRY) and not family.op('LICENSE'):
+		found.append(finding('error', '', 'The TDXFam LICENSE is missing. Put the LICENSE DAT back into the family.'))
 	for master in masters:
 		manifest = master.op('FamManifest') if master.isCOMP else None
 		for dat in manifest.findChildren(type=DAT, maxDepth=1) if manifest else ():
