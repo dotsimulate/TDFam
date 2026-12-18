@@ -132,7 +132,7 @@ class OpFamRegistryExt:
 
 		legacy = sys_comp.op(LEGACY_REGISTRY_NAME)
 		stand_in = None
-		if REGISTRY_NAME != LEGACY_REGISTRY_NAME and not (legacy and STAND_IN_TAG in legacy.tags):
+		if not (legacy and STAND_IN_TAG in legacy.tags):
 			if legacy and legacy not in (old_registry, self.ownerComp):
 				raise RuntimeError(f'Another registry occupies {legacy.path}')
 			stand_in = build_stand_in(self.ownerComp)

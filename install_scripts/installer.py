@@ -16,7 +16,7 @@ ConfigManager = mod('src/config_system').ConfigManager
 
 
 # RegistryHelpers.py holds the registry's copy of these; change both together.
-REGISTRY_NAME = 'TDFamRegistry'
+REGISTRY_NAME = 'TDXFamRegistry'
 LEGACY_REGISTRY_NAME = 'TDFamRegistry'
 STAND_IN_TAG = 'LegacyCompatibility'
 
@@ -289,7 +289,7 @@ class OpFamCreateExt:
                 registry.nodeY = sys.op('TDDialogs').nodeY - 200
 
             has_stand_in = legacy and STAND_IN_TAG in legacy.tags and legacy not in displaced
-            if REGISTRY_NAME != LEGACY_REGISTRY_NAME and not has_stand_in:
+            if not has_stand_in:
                 # A palette or live registry may predate the stand-in builder.
                 for bundle in (registry, template):
                     helpers = bundle.op('RegistryHelpers') if bundle else None

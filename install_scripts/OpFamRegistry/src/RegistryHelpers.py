@@ -1,7 +1,7 @@
 ﻿import re
 
 # installer.py holds its own copy of these; change both together.
-REGISTRY_NAME = 'TDFamRegistry'
+REGISTRY_NAME = 'TDXFamRegistry'
 LEGACY_REGISTRY_NAME = 'TDFamRegistry'
 STAND_IN_TAG = 'LegacyCompatibility'
 
