@@ -30,7 +30,7 @@ class FileManager:
 		self.ownerComp = ownerComp
 		self.registry = registry
 		self._search_words_cache = {}  # {family_name: {op_type_lower: [words]}}
-		self._manifest_index_cache = {}  # {family_name: {op_type_lower: [master_op, ...]}}
+		self._manifest_index_cache = {}  # {family_name: (master ids, {op_type_lower: [master_op, ...]})}
 
 	def refresh_cache(self, family_name, operators_folder):
 		"""
@@ -242,13 +242,15 @@ class FileManager:
 		manifest scan in get_operator_source(), which parsed every manifest for every
 		lookup and was therefore O(masters^2) in JSON parses per cook.
 		"""
-		cached = self._manifest_index_cache.get(family_name)
-		if cached is not None:
-			return cached
-
-		index = {}
 		installer = self.registry.GetFamilyExt(family_name)
 		custom_ops = installer.operators_comp if installer else None
+		# Masters added, deleted or replaced between GetMasterOps calls change the key.
+		key = tuple(c.id for c in custom_ops.children) if custom_ops else ()
+		cached = self._manifest_index_cache.get(family_name)
+		if cached is not None and cached[0] == key:
+			return cached[1]
+
+		index = {}
 		if custom_ops:
 			type_regex = re.compile(r'<TYPE:(.*)>')
 			for manifest in custom_ops.findChildren(tags=['<MANIFEST>'], maxDepth=2):
@@ -272,7 +274,7 @@ class FileManager:
 					continue
 				index.setdefault(op_type.strip().lower(), []).append(master)
 
-		self._manifest_index_cache[family_name] = index
+		self._manifest_index_cache[family_name] = (key, index)
 		return index
 
 	def invalidate_manifest_index(self, family_name=None):
