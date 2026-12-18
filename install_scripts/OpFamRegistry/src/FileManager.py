@@ -30,7 +30,7 @@ class FileManager:
 		self.ownerComp = ownerComp
 		self.registry = registry
 		self._search_words_cache = {}  # {family_name: {op_type_lower: [words]}}
-		self._manifest_index_cache = {}  # {family_name: (master ids, {op_type_lower: [master_op, ...]})}
+		self._manifest_index_cache = {}  # {family_name: (frame, manifest key, {op_type_lower: [master_op, ...]})}
 
 	def refresh_cache(self, family_name, operators_folder):
 		"""
@@ -244,21 +244,29 @@ class FileManager:
 		"""
 		installer = self.registry.GetFamilyExt(family_name)
 		custom_ops = installer.operators_comp if installer else None
-		# Masters added, deleted or replaced between GetMasterOps calls change the key.
-		key = tuple(c.id for c in custom_ops.children) if custom_ops else ()
+		frame = absTime.frame
 		cached = self._manifest_index_cache.get(family_name)
-		if cached is not None and cached[0] == key:
-			return cached[1]
+		# Lookups within one frame (all of GetMasterOps) reuse the index as is.
+		if cached is not None and cached[0] == frame:
+			return cached[2]
+		manifests = custom_ops.findChildren(tags=['<MANIFEST>'], maxDepth=2) if custom_ops else []
+		opinfos = [m.op('OpInfo') for m in manifests]
+		# Masters added, deleted, replaced or retyped between frames change the key.
+		key = tuple((m.id, m.parent().id, tuple(sorted(m.tags)), d.text if d else '')
+			for m, d in zip(manifests, opinfos))
+		if cached is not None and cached[1] == key:
+			self._manifest_index_cache[family_name] = (frame, key, cached[2])
+			return cached[2]
 
 		index = {}
 		if custom_ops:
 			type_regex = re.compile(r'<TYPE:(.*)>')
-			for manifest in custom_ops.findChildren(tags=['<MANIFEST>'], maxDepth=2):
+			for manifest, opinfo_dat in zip(manifests, opinfos):
 				master = manifest.parent()
 				if not master or master == custom_ops:
 					continue
 				op_type = None
-				if opinfo_dat := manifest.op('OpInfo'):
+				if opinfo_dat:
 					try:
 						op_type = json.loads(opinfo_dat.text).get('op_type')
 					except Exception:
@@ -274,7 +282,7 @@ class FileManager:
 					continue
 				index.setdefault(op_type.strip().lower(), []).append(master)
 
-		self._manifest_index_cache[family_name] = (key, index)
+		self._manifest_index_cache[family_name] = (frame, key, index)
 		return index
 
 	def invalidate_manifest_index(self, family_name=None):
