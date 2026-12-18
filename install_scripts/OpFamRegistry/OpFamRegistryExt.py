@@ -317,6 +317,12 @@ class OpFamRegistryExt:
 		if fam_name in self.RegisteredFams and not self._is_overwrite(fam_name, family_owner):
 			debug(f'Family {fam_name} already registered. Skipping registration.')
 			return False
+		# Owners waiting for postInit keep their names against duplicates.
+		pending = self.ownerComp.storage.get('PendingFamilyRestore', ({}, {}))[0].get(fam_name)
+		if (pending is not None and pending.valid and pending != family_owner
+				and pending.Properties['family_name'] == fam_name):
+			debug(f'Family {fam_name} is reserved for {pending.path} until the registry restores it.')
+			return False
 		self._add_fam_tag(family_owner)
 		self._setFamilyDict(self.RegisteredFams, fam_name, family_owner)
 		if previous_name is None:
