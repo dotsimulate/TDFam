@@ -102,11 +102,12 @@ def onCaptureExtraInfo(info):
 		comp - the operator about to be stubbed/updated (full access)
 		scenario (str) - 'stub' or 'update'
 
-	Set info['returnValue'] to a dict of data to preserve.
+	Return: a dict of data to preserve, or None for nothing.
 	This dict is passed as 'extraInfo' in onPostReplace/onPostUpdate.
+	Setting info['returnValue'] has no effect: the value the hook returns replaces it.
 
 	Example:
-		# info['returnValue'] = {
+		# return {
 		#     'customState': info['comp'].op('state').text,
 		#     'userData': info['comp'].fetch('myData', None),
 		# }

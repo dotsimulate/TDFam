@@ -1,0 +1,35 @@
+{
+    "OpInfo": {
+        "op_version": "1.0.0",
+        "op_type": "audio_out",
+        "op_name": "audio_out",
+        "op_label": "Audio Out",
+        "summary": "Plays its input on an audio device of your choice: headphones, a second output, another program.",
+        "isFilter": true,
+        "compatible_types": [
+            "CHOP"
+        ],
+        "search_words": [
+            "speakers",
+            "headphones",
+            "interface",
+            "asio",
+            "cue",
+            "device"
+        ],
+        "daw": {
+            "role": "output",
+            "strip": [
+                "Active",
+                "Volume"
+            ]
+        }
+    },
+    "ParRetain": {},
+    "StateRetain": {},
+    "Shortcuts": {
+        "ctrl.shift.o": {
+            "callback": "onShowMixer"
+        }
+    }
+}

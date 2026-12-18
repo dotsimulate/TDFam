@@ -261,6 +261,11 @@ class OpFamExt(ChainedCallbacksExt, OpFamCreateExt):
                 ui.messageBox('Update Failed', f'Registry rejected color change for {self.ownerComp.name}. Check for owner mismatch.', buttons=['OK'])
                 return
 
+    def onParEnforceopcolors(self):
+        # Turning it on catches up on what was skipped; turning it off changes nothing
+        if self.ownerComp.par.Enforceopcolors.eval():
+            self.onParColor()
+
     def onParIndex(self):
         self.Properties['index'] = int(self.ownerComp.par.Index.eval())
         if self.fam_registry:

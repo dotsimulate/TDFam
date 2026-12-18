@@ -1,0 +1,46 @@
+{
+    "OpInfo": {
+        "op_version": "1.0.0",
+        "op_type": "track",
+        "op_name": "track",
+        "op_label": "Track",
+        "summary": "A mixer channel. Records its input to a file and plays the take in time.",
+        "isFilter": true,
+        "compatible_types": [
+            "CHOP"
+        ],
+        "search_words": [
+            "record",
+            "playback",
+            "audio",
+            "channel",
+            "fader"
+        ],
+        "daw": {
+            "role": "track",
+            "strip": [
+                "Volume",
+                "Pan",
+                "Mute",
+                "Master",
+                "Record",
+                "Takelength",
+                "Arm",
+                "Source"
+            ]
+        }
+    },
+    "ParRetain": {
+        ".": [
+            "!Arm"
+        ]
+    },
+    "StateRetain": {},
+    "Shortcuts": {
+        "ctrl.shift.o": {
+            "callback": "onShowMixer"
+        },
+        "ctrl.shift.r": "Arm",
+        "ctrl.shift.m": "Mute"
+    }
+}

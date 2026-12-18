@@ -199,7 +199,7 @@ Called after an operator is updated.
 
 ### State Capture
 
-#### `onCaptureExtraInfo(info)`
+#### `onCaptureExtraInfo(info) -> dict`
 
 Called during stub and update operations to capture arbitrary data for later restoration.
 
@@ -208,7 +208,7 @@ Called during stub and update operations to capture arbitrary data for later res
 | `comp` | `OP` | Operator being captured. |
 | `scenario` | `str` | `stub` or `update`. |
 
-Set `info["returnValue"]` to a dict. This dict is passed as `extraInfo` in `onPostReplace` and `onPostUpdate`.
+Return a dict with the data to keep, or `None` for nothing. This dict is passed as `extraInfo` in `onPostReplace` and `onPostUpdate`. Setting `info["returnValue"]` has no effect, because the value the hook returns replaces it.
 
 #### `onPreserveSpecialParams(info)`
 

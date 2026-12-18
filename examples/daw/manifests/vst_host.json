@@ -1,0 +1,40 @@
+{
+    "OpInfo": {
+        "op_version": "1.0.0",
+        "op_type": "vst_host",
+        "op_name": "vst_host",
+        "op_label": "VST Host",
+        "summary": "Plays the incoming notes on a VST3 instrument.",
+        "isFilter": true,
+        "compatible_types": [
+            "CHOP"
+        ],
+        "search_words": [
+            "plugin",
+            "vst3",
+            "instrument"
+        ],
+        "pop_menu": [
+            {
+                "label": "About VST3 plugins",
+                "callback": "onAboutVst"
+            }
+        ],
+        "daw": {
+            "role": "instrument",
+            "strip": [
+                "Open",
+                "Panic",
+                "Volume"
+            ]
+        }
+    },
+    "ParRetain": {},
+    "StateRetain": {},
+    "Shortcuts": {
+        "ctrl.shift.o": {
+            "callback": "onShowMixer"
+        },
+        "ctrl.shift.e": "Open"
+    }
+}

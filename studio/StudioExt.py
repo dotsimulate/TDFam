@@ -1,0 +1,1118 @@
+"""
+TDXFam studio: edit the metadata of an operator family.
+
+Point the Family parameter at a family COMP and pulse Open. The panel shows a web page
+in the webBrowser COMP. The Web Server DAT serves the page and talks JSON with it over
+a WebSocket on the same port, so the same page also works in a normal browser. All
+reading and writing of the family is in OperatorStore.
+
+From the page: edit, undo, open, compare, promote, previous, remove, editcopy, candidate, newcomp, add,
+               source, download, choosefile, newfamily,
+               follow, link, unlink, update, release, prepare, write, released, showrelease, createhooks, moveoperators,
+               unwire, install, releasefolder, refresh, family, locate, paste, copy, ping.
+A refused message answers with a `result` that says what to do, and with a `fix` when one
+button can do it: see EditRefused.
+To the page:   snap (everything), parameters, copies, comparison, candidate, show, result, notice, removal,
+               release (folder, hooks and records), plan (what would be released),
+               source (the release of TDXFam_create), familyplan, familymade,
+               clipboard, denied, pong. Each carries `page`, the version of the page the studio serves now.
+
+An operator or a parameter dropped on the panel, or on the button in the main menu bar, opens on
+every connected page. A drop itself changes nothing in the family.
+"""
+
+import json
+import os
+import secrets
+import webbrowser
+import zlib
+
+UNDO_NAME = 'TDXFam studio edit'
+RELEASE_FOLDER = 'releases'      # offered when the Release Folder is empty
+
+
+REMOVED = '.removed'
+
+
+def on_remove_undo(is_undo, info):
+	"""ui.undo callback of RemoveOperator: puts the renamed files back, or takes them away again."""
+	for path, removed in info['files']:
+		source, target = (removed, path) if is_undo else (path, removed)
+		if os.path.exists(source) and not os.path.exists(target):
+			os.replace(source, target)
+	if info['studio'].valid:
+		info['studio'].ext.StudioExt.afterFamilyChange(info['family'])
+
+
+def on_undo(is_undo, info):
+	"""ui.undo callback. Looks the extension up again, it may have been reinitialized."""
+	if info['studio'].valid:
+		info['studio'].ext.StudioExt.restoreChanges(info['changes'], is_undo)
+
+
+class StudioExt:
+
+	def __init__(self, ownerComp):
+		self.ownerComp = ownerComp
+		self._lastChanges = None      # of the last edit, for the Undo link on the page
+		self._waitingDrop = None      # dropped before a page was connected
+		self._droppedPars = {}        # row id -> [(path inside the master, name)], listed on its page
+		self._sourceState = None      # what is known about the release of TDXFam_create, see FamilySource
+		run('args[0].ext.StudioExt.ensureMenuButton() if args[0].valid else None', ownerComp, delayFrames=5)
+
+	def onDestroyTD(self):
+		if self._menuButton:
+			self._menuButton.removePlain(self.ownerComp)
+
+	@property
+	def _menuButton(self):
+		dat = self.ownerComp.op('MenuButton') if self.ownerComp.valid else None
+		return dat.module if dat else None
+
+	def ensureMenuButton(self):
+		if self.ownerComp.op('menubar/button'):      # not there until the migration has run
+			self._menuButton.ensure(self.ownerComp)
+
+	@property
+	def _server(self):
+		return self.ownerComp.op('webserver')
+
+	@property
+	def _module(self):
+		return self.ownerComp.op('OperatorStore').module
+
+	def _registry(self):
+		return getattr(op, 'FAMREGISTRY', None)
+
+	def _store(self, family=None):
+		"""An OperatorStore for `family`, by default the one in the Family parameter. Raises
+		EditRefused with the reason if there is none."""
+		refused = self._module.EditRefused
+		family = family or self.ownerComp.par.Family.eval()
+		installed = sorted(self._registry().InstalledFams) if self._registry() else []
+		only = {'type': 'family', 'name': installed[0], 'label': 'Open %s' % installed[0]} if len(installed) == 1 else None
+		if family is None:
+			raise refused('Point the Family parameter of %s at your family COMP%s.'
+			              % (self.ownerComp.path, ', or choose an installed one above' if installed else ''), only)
+		# .ext also searches the parents, so a COMP inside a family would pass without the second check
+		family_ext = getattr(family.ext, 'OpFamExt', None)
+		if family_ext is None or family_ext.ownerComp != family:
+			raise refused('%s is not a family COMP. Point the Family parameter of %s at one.'
+			              % (family.path, self.ownerComp.path), only)
+		if family not in [self._registry().InstalledFams[n] for n in installed]:
+			install = {'type': 'install', 'label': 'Install %s' % family.name} if family.par['Install'] is not None else None
+			raise refused('%s is not installed. Install the family first.' % family.path, install)
+		return self._module.OperatorStore(family, self.ownerComp.op('OperatorCompare').module,
+		                                  self.ownerComp.op('OperatorRetain').module, self.ownerComp.op('OperatorFile').module)
+
+# region Public
+
+	def Open(self):
+		"""Start the server if needed and open the studio in its own window."""
+		self.ownerComp.par.Active = True
+		self.ownerComp.op('window').par.winopen.pulse()
+
+	def OpenInBrowser(self):
+		"""Start the server if needed and open the studio in the default browser."""
+		self.ownerComp.par.Active = True
+		run('args[0].ext.StudioExt.launchPage()', self.ownerComp, delayFrames=10)
+
+	def Check(self):
+		"""Return {operator type: [problem, ...]} for every operator with problems."""
+		return {row['type']: [text for _, text in row['problems']]
+		        for row in self._store().Operators() if row['problems']}
+
+	def Compare(self, comp):
+		"""
+		How a placed operator of any installed family differs from its master, or from its file
+		if it ships as one. Changes nothing.
+
+		Returns {'copy', 'master', 'differences', 'notes', 'masterChanged', 'stamp', 'file'}, see
+		OperatorStore.Compare. Raises EditRefused when there is nothing to compare with.
+		"""
+		store, target = self._placed(comp)
+		return store.Compare(target)
+
+	def Promote(self, comp, take=(), leave=(), force=False, version=''):
+		"""
+		Make a placed operator the new master of its type. The copy gives its insides,
+		definitions and extensions, the master keeps its starting values, retained content,
+		manifest and help. Other placed copies stay as they are, see UpdateCopies().
+
+		For an operator that ships as a file, the file is the master. Without a version it is
+		replaced, with one like 1.2.0 the operator goes into a new file beside it.
+
+		take     ids of differences from Compare() to take from the copy as well
+		leave    ids of differences to leave as they are in the master
+		force    also if the master was changed since this copy was taken
+		version  only for a file. A release sets the versions of embedded operators
+
+		The old master or file is kept for RestorePrevious(). Returns notes. Raises EditRefused
+		with the reason, and then nothing was changed.
+		"""
+		store, target = self._placed(comp)
+		found = store.Compare(target)
+		if found['masterChanged'] == 'yes' and not force:
+			master = 'file' if found['file'] else 'master'
+			raise self._module.EditRefused(
+				'The %s was changed since this copy was taken. This would drop those changes.' % master,
+				{'force': True, 'label': '%s anyway, drop them' % ('Save' if found['file'] else 'Promote')})
+		promoter, followers = self._promoter(store), self._link(store).Followers(target)
+		kind, source = store.SourceOf(store.TypeOfCopy(target))
+		if kind == 'file':
+			source, notes = source.Save(promoter, target, found['differences'], take, leave, version)
+		elif version:
+			raise self._module.EditRefused('The version of an embedded operator is set by a release.')
+		else:
+			notes = promoter.Promote(source, target, found['differences'], take, leave)
+			source = store.MasterOf(target)
+		# The copies that follow have the same insides, so they are up to date as well
+		with store.Opened(kind, source) as master:
+			for comp in [target] + followers:
+				if version:
+					self.ownerComp.op('FamilyRelease').module.stamp(comp, version, str(store.family.par.Version.eval()))
+				promoter.MarkBase(comp, master)
+		self._mastersChanged()
+		return notes
+
+	def RestorePrevious(self, op_type, family=None):
+		"""Swap the master or file of a type with the one before the last Promote. Call it again to swap back."""
+		store = self._store(family)
+		kind, source = store.SourceOf(op_type)
+		if kind == 'file':
+			source.RestorePrevious()
+		else:
+			self._promoter(store).RestorePrevious(op_type)
+		self._mastersChanged()
+
+	def RemoveOperator(self, op_type, family=None, confirm=False):
+		"""
+		Take an operator out of the family. Without confirm nothing changes and the result says
+		what would happen: {'type', 'masters', 'files', 'copies'}. With confirm the embedded master
+		is deleted, and its .tox files in the operator folder, with their JSON, are renamed to
+		<name>.removed, so the family does not see them any more. Placed copies stay as they are,
+		without a master. Ctrl+Z in TouchDesigner brings everything back. Returns the description.
+		"""
+		store = self._store(family)
+		op_type = str(op_type)
+		wanted = op_type.lower()
+		masters = [m for m in store._masters() if store._type_of(m).lower() == wanted]
+		files = []
+		root = store.ext.Properties.get('operators_folder') or ''
+		folder = os.path.join(project.folder, root) if root else ''
+		if folder and os.path.isdir(folder):
+			for directory in [folder] + [e.path for e in os.scandir(folder) if e.is_dir()]:
+				for filename in sorted(os.listdir(directory)):
+					if filename.endswith('.tox') and store._file_name(filename).lower() == wanted:
+						tox = os.path.join(directory, filename)
+						files += [p for p in (tox, tox[:-len('.tox')] + '.json') if os.path.isfile(p)]
+		if not masters and not files:
+			raise self._module.EditRefused('%s has no operator %s.' % (store.name, op_type))
+		copies = sorted(c.path for c in store.ext.FindOps() if c.isCOMP and store._type_of(c).lower() == wanted)
+		def shown(path):
+			# Inside the project relative to it, anywhere else in full
+			try:
+				relative = os.path.relpath(path, project.folder)
+			except ValueError:    # another drive
+				relative = '..'
+			return (path if relative.startswith('..') else relative).replace('\\', '/')
+		described = {'type': op_type, 'masters': [m.path for m in masters], 'files': [shown(p) for p in files],
+		             'copies': copies}
+		if not confirm:
+			return described
+		promoter = self._promoter(store)
+		kept = promoter.shelf(False).op(promoter._slot(op_type)) if promoter.HasPrevious(op_type) else None
+		moves = [(path, self._freeName(path + REMOVED)) for path in files]
+		ui.undo.startBlock('Remove %s from %s' % (op_type, store.name))
+		try:
+			for master in masters + ([kept] if kept else []):
+				master.destroy()
+			done = []
+			try:
+				for path, removed in moves:
+					os.replace(path, removed)
+					done.append((path, removed))
+			finally:
+				if done:
+					ui.undo.addCallback(on_remove_undo, {'files': done, 'studio': self.ownerComp, 'family': store.family})
+		finally:
+			ui.undo.endBlock()
+		self.afterFamilyChange(store.family)
+		return described
+
+	def _freeName(self, path):
+		"""path, or path2, path3, ... if it is taken: an earlier removal of the same file."""
+		found, number = path, 1
+		while os.path.exists(found):
+			number += 1
+			found = '%s%d' % (path, number)
+		return found
+
+	def afterFamilyChange(self, family):
+		"""After masters or files of a family changed, also by Ctrl+Z."""
+		if family.valid:
+			self._store(family).RefreshFamily()
+		self._mastersChanged()
+
+	def UpdateCopies(self, comp, force=False):
+		"""
+		Update all other placed copies of the type of `comp` to what is in its master or file now.
+		They keep their parameter values, wires and what ParRetain and StateRetain protect. Copies
+		that may have work of their own inside are refused unless force is True. Returns
+		(number of updated copies, notes).
+		"""
+		store, target = self._placed(comp)
+		promoter = self._promoter(store)
+		kind, source = store.SourceOf(store.TypeOfCopy(target))
+
+		def previous(copy):
+			if kind == 'file':
+				return source.Known(str(store.registry.OpManager.GetOpInfo(copy).get('op_version') or ''))
+			return promoter.Previous(store.TypeOfCopy(copy))
+
+		ui.undo.startBlock('Update copies')
+		try:
+			return self._link(store).Update(target, previous, promoter.MarkBase, force)
+		finally:
+			ui.undo.endBlock()
+
+	def EditCopy(self, op_type, target=None, family=None):
+		"""
+		Place a copy of a master to work on, in `target` or in the network that is open. The
+		copy remembers its master, so Compare can tell if the master changes meanwhile.
+		Returns the copy.
+		"""
+		refused = self._module.EditRefused
+		store = self._store(family)
+		kind, source = store.SourceOf(op_type)
+		pane = self._networkPane()
+		network = op(target) if target else pane.owner if pane else None
+		if network is None:
+			raise refused('Open a network to put the copy in.')
+		for owner in (store.family, store.ext.operators_comp, self.ownerComp, self._shelf(False)):
+			if owner and (network == owner or network.path.startswith(owner.path + '/')):
+				raise refused('%s belongs to the family or the studio. Open your own network first.' % network.path)
+		start = (pane.x, pane.y) if pane and not target else (0, 0)
+		size = (160, 130) if kind == 'file' else (source.nodeWidth, source.nodeHeight)
+		x, y = self._freeSpot(network, *size, *start)
+		copy = store.ext.PlaceOp(network, op_type, x=x, y=y)
+		if copy is None:
+			raise refused('The family did not allow placing %s.' % op_type)
+		with store.Opened(kind, source) as master:
+			self._promoter(store).MarkBase(copy, master)
+		return copy
+
+	def AddOperator(self, comp, op_type, family=None, as_file=False, manifest=None):
+		"""
+		Make a COMP from an open network the master of a new operator. Its values become the
+		starting values. The COMP stays where it is, as a placed copy. With as_file the operator
+		ships as a .tox in the folder of the family, else it is embedded in the family.
+
+		manifest  what the operator says about itself, every key optional:
+		          {'label', 'group', 'summary', 'words': 'a, b',
+		           'kept': {parameter: 'both', 'update', 'stub' or 'none'},
+		           'help': {parameter: text}}
+		Nothing is written if one of them is refused. Returns notes.
+		"""
+		notes = self._promoter(self._store(family)).AddOperator(op(comp), op_type, as_file, manifest)
+		self._mastersChanged()
+		return notes
+
+	def LinkCopies(self, comp, force=False):
+		"""
+		Make a placed operator the live master of all other placed copies of its type. They become
+		clones of it, so a change inside it shows in all of them. Their own parameter values stay,
+		and so does what ParRetain and StateRetain protect. Copies with work of their own inside
+		are refused unless force is True. The embedded master does not change, use Promote for
+		that. Returns notes.
+		"""
+		store, target = self._placed(comp)
+		return self._link(store).Link(target, force)
+
+	def UnlinkCopies(self, op_type, family=None):
+		"""Turn the copies that follow a live master back into normal ones. Returns how many."""
+		return self._link(self._store(family)).Unlink(op_type)
+
+	def PrepareRelease(self, family=None):
+		"""
+		What a release of the family would be: {'version', 'suggested', 'last', 'build',
+		'operators', 'findings'}. Works on a copy that is gone afterwards, changes nothing.
+		"""
+		return self._release(family).Prepare()
+
+	def WriteRelease(self, version, versions=None, notes='', accepted=(), family=None):
+		"""
+		Pack, verify and write the files of a release into the Release Folder.
+
+		version   of the family, like 1.2.3
+		versions  {operator type: version} for embedded operators that get another one
+		notes     release notes, kept in the record
+		accepted  the warnings from PrepareRelease() that are fine, each as "where: text", or
+		          only the text if it has no where
+
+		Raises EditRefused with the reason, and then nothing was written. Returns the summary.
+		"""
+		return self._release(family).Export(version, versions or {}, notes, accepted)
+
+	def MoveOperatorsIntoFamily(self, family=None):
+		"""
+		Move the COMP that holds the masters into the family COMP, so that they are released
+		with it, and point Opcomp at it. Returns the moved COMP. Raises EditRefused with the
+		reason, and then nothing was changed.
+		"""
+		refused = self._module.EditRefused
+		store = self._store(family)
+		family, masters = store.family, store.ext.operators_comp
+		if masters is None:
+			raise refused('%s has no operators COMP. Set its Opcomp first.' % family.path)
+		if masters.path.startswith(family.path + '/'):
+			raise refused('%s is already inside %s.' % (masters.path, family.path))
+		if family.path.startswith(masters.path + '/'):
+			raise refused('%s is inside %s, so it cannot be moved into it.' % (family.path, masters.path))
+		if family.op(masters.name):
+			raise refused('%s already has an operator named %s. Rename one of them first.' % (family.path, masters.name))
+		x, y = self._freeSpot(family, masters.nodeWidth, masters.nodeHeight, 0, -400)
+		# TouchDesigner cannot reparent an operator, so it is copied and the old one goes
+		moved = family.copy(masters, name=masters.name)
+		if len(moved.children) != len(masters.children):
+			moved.destroy()
+			raise refused('Copying %s into %s lost operators, nothing was moved.' % (masters.path, family.path))
+		moved.nodeX, moved.nodeY = x, y
+		family.par.Opcomp = './' + moved.name
+		store.ext.Properties['operators_comp'] = moved      # also if the parexec of the family runs later
+		masters.destroy()
+		store.RefreshFamily()
+		self._mastersChanged()
+		return moved
+
+	def MarkReleased(self, version, family=None):
+		"""Call this when the files are out. Writes the versions into the family of the project
+		and makes this release the one the next is compared with."""
+		self._release(family).MarkReleased(version)
+		self._mastersChanged()
+
+# endregion
+
+# region A new family
+
+	def LatestRelease(self):
+		"""
+		Ask GitHub for the newest release of TDXFam_create. Does not wait for the answer: returns
+		what is known now, and an open page is told when there is more. Call it again to read it.
+
+		{'known': 'no', 'asking', 'yes' or 'failed', 'problem', 'release': {'version', 'notes',
+		 'published', 'page', 'bytes'} or None, 'downloaded': {version: path}, 'downloading':
+		 [versions], 'chosen': a file chosen by hand, 'repository', 'fileName', 'folder', 'network'}
+		"""
+		source = self._source()
+		if source.state['known'] != 'yes':
+			source.AskLatest()
+		return source.Describe(self._networkForFamily())
+
+	def Download(self):
+		"""
+		Get the file of the newest release into the download folder. Does not wait: LatestRelease()
+		lists it under 'downloaded' when it is there. Nothing is loaded into the project.
+		"""
+		source = self._source()
+		source.Download()
+		return source.Describe(self._networkForFamily())
+
+	def NewFamily(self, name, source=None, network=None, version='0.1.0', color=None, operators='embedded', folder='', dry=False):
+		"""
+		Make a new family from TDXFam_create and point the studio at it.
+
+		name       of the family, as on its tab in the OP Create dialog
+		source     a downloaded version or the path of a TDXFam_create .tox. None: the file that was
+		           chosen by hand, else the newest release, else the last version in the download folder
+		network    the COMP to put the family in. None: the network that is open
+		version    of the family
+		color      (r, g, b) from 0 to 1. None: the color the file comes with
+		operators  'embedded' makes a COMP for the masters, 'folder' keeps them as .tox files in `folder`
+		dry        change nothing, only check
+
+		Returns {'name', 'tox', 'network', 'comp', 'operators', 'folder'}, with the path of the new
+		family as 'family' unless dry. The file is loaded at once. It gets its name, version and the
+		rest a few frames later, when TDXFam_create has registered itself: an open page is told, and
+		a script can wait until op(family).par.Family is the name.
+		"""
+		maker = self._source()
+		network = op(network) if network else self._networkForFamily()
+		release = maker.state['release']
+		source = source or maker.state['chosen'] or (release['version'] if release else '') or max(maker.Downloaded(), default='')
+		plan = maker.Check(name, source, network, operators, folder)
+		if dry:
+			return plan
+		family = maker.Load(name, source, network, operators, folder)
+		answers = {'name': plan['name'], 'version': version, 'color': list(color) if color else None,
+		           'operators': plan['operators'], 'folder': plan['folder']}
+		run('args[0].ext.StudioExt.finishFamily(args[1], args[2], 0) if args[0].valid else None',
+		    self.ownerComp, family, answers, delayFrames=2)
+		return dict(plan, family=family.path)
+
+	def finishFamily(self, family, answers, waited):
+		"""The second half of NewFamily, once the loaded TDXFam_create is in the registry."""
+		if not family.valid:
+			return
+		maker = self._source()
+		try:
+			if not maker.Registered(family):
+				if waited >= 120:
+					raise self._module.EditRefused('%s did not register itself. It is left as it was loaded.' % family.path)
+				run('args[0].ext.StudioExt.finishFamily(args[1], args[2], args[3]) if args[0].valid else None',
+				    self.ownerComp, family, answers, waited + 2, delayFrames=2)
+				return
+			notes = maker.Finish(family, **answers)
+		except self._module.EditRefused as e:
+			self._broadcast({'type': 'result', 'ok': False, 'text': str(e)})
+			return
+		self.ownerComp.par.Family = family
+		self._broadcast(self._snapshot())
+		self._broadcast({'type': 'familymade', 'name': answers['name'], 'family': family.path})
+		if self._networkPane():
+			self._show(family)
+		self._broadcast({'type': 'result', 'ok': True, 'text': ' '.join(
+			['Made the family %s as %s and installed it.' % (answers['name'], family.path)] + notes)})
+
+	def _source(self):
+		dat = self.ownerComp.op('FamilySource')
+		if dat is None or self.ownerComp.par['Repository'] is None:
+			raise self._module.EditRefused('%s cannot make a family yet. Run scripts/migrations/family_studio.py first.'
+			                               % self.ownerComp.path)
+		if self._sourceState is None:
+			self._sourceState = dat.module.empty_state()
+		return dat.module.FamilySource(self.ownerComp, self._sourceState, self._module.EditRefused, self._freeSpot)
+
+	def _networkForFamily(self):
+		"""The network that is open, or the one the studio is in."""
+		pane = self._networkPane()
+		return pane.owner if pane else self.ownerComp.parent()
+
+	def receiveResponse(self, status, headers, data, connection):
+		"""From the Web Client DAT."""
+		if self._sourceState and self._source().Received(status, headers, data, connection):
+			self._broadcastSource()
+
+	def endRequest(self, connection, reason=''):
+		"""From the Web Client DAT: a connection closed, with or without an answer."""
+		if self._sourceState and self._source().Ended(connection, reason):
+			self._broadcastSource()
+
+	def _broadcastSource(self):
+		self._broadcast(dict(self._source().Describe(self._networkForFamily()), type='source'))
+
+# endregion
+
+# region Masters and copies
+
+	def _link(self, store):
+		return self.ownerComp.op('CopyLink').module.CopyLink(store)
+
+	def _release(self, family=None):
+		folder = self.ownerComp.par.Releasefolder.eval()
+		if not folder:
+			raise self._module.EditRefused('Set the Release Folder of %s first. Releases are written there, relative to '
+			                               'the project.' % self.ownerComp.path,
+			                               {'type': 'releasefolder', 'label': 'Use the folder %s' % RELEASE_FOLDER})
+		return self.ownerComp.op('FamilyRelease').module.FamilyRelease(
+			self._store(family), self.ownerComp.op('ReleaseRules').module,
+			os.path.join(project.folder, folder), self.ownerComp.par.Releasehooks.eval())
+
+	def _promoter(self, store):
+		return self.ownerComp.op('OperatorPromote').module.OperatorPromote(store, self._shelf)
+
+	def _shelf(self, create):
+		"""The COMP beside the studio that keeps the previous masters. It never cooks."""
+		network, name = self.ownerComp.parent(), self.ownerComp.name + '_previous'
+		shelf = network.op(name)
+		if shelf is None and create:
+			x, y = self._freeSpot(network, 160, 130, self.ownerComp.nodeX, self.ownerComp.nodeY - 200)
+			shelf = network.create(baseCOMP, name)
+			shelf.allowCooking = False
+			shelf.comment = 'Previous masters, kept by the studio. Not part of a release.'
+			shelf.nodeX, shelf.nodeY = x, y
+		return shelf
+
+	def _freeSpot(self, network, width, height, x, y):
+		"""The first free tile on the 200 grid, from a position to the right and then down."""
+		tiles = network.findChildren(maxDepth=1)
+		left, top = round(x / 200) * 200, round(y / 200) * 200
+		for step in range(400):
+			x, y = left + step % 8 * 200, top - step // 8 * 200
+			if not any(x < c.nodeX + c.nodeWidth + 40 and c.nodeX < x + width + 40
+			           and y < c.nodeY + c.nodeHeight + 40 and c.nodeY < y + height + 40 for c in tiles):
+				break
+		return x, y
+
+	def _networkPane(self):
+		return next((p for p in ui.panes if p.type == PaneType.NETWORKEDITOR), None)
+
+	def _mastersChanged(self):
+		self._lastChanges = None      # they can belong to a master that is gone
+		self._broadcast(self._snapshot())
+
+	def _placed(self, comp):
+		"""The store of its family and the operator itself, for a placed operator or its path."""
+		refused = self._module.EditRefused
+		target = op(comp)
+		if target is None:
+			raise refused('%s does not exist.' % comp)
+		manifest = target.op('FamManifest') if target.isCOMP else None
+		tags = manifest.tags if manifest else ()
+		families = self._registry().InstalledFams if self._registry() else {}
+		family = next((owner for name, owner in families.items() if '<FAM:%s>' % name in tags), None)
+		if family is None:
+			raise refused('%s is not a placed operator of an installed family, so it has no master.' % target.path)
+		return self._store(family), target
+
+# endregion
+
+# region Session
+
+	def launchPage(self):
+		if self._server.errors():
+			debug('TDXFam studio: the server did not start, try another Port.', self._server.errors())
+			return
+		webbrowser.open(self._address())
+
+	def _address(self, query=''):
+		return 'http://127.0.0.1:%d/%s#%s' % (self.ownerComp.par.Port.eval(), query, self._token())
+
+	def startSession(self):
+		"""Called when the server started. The webBrowser COMP reads `address` from storage."""
+		self.ownerComp.store('token', secrets.token_urlsafe(18))
+		self.ownerComp.store('address', self._address('?in=touchdesigner'))
+
+	def endSession(self):
+		self.ownerComp.store('address', 'about:blank')
+
+	def _token(self):
+		"""Proof that a page was opened from here. Without it any website could use the port."""
+		if not self.ownerComp.fetch('token', '', search=False):
+			self.startSession()
+		return self.ownerComp.fetch('token', '', search=False)
+
+	def _isTrusted(self, client, token):
+		local = str(client).rsplit(':', 1)[0] in ('127.0.0.1', 'localhost')
+		return local and secrets.compare_digest(str(token).encode(), self._token().encode())
+
+	def servePage(self, request, response):
+		found = request['uri'].split('?')[0] == '/'
+		response['statusCode'] = 200 if found else 404
+		response['statusReason'] = 'OK' if found else 'Not Found'
+		response['content-type'] = 'text/html; charset=utf-8'
+		response['cache-control'] = 'no-store'
+		response['data'] = self.ownerComp.op('page').text if found else ''
+		return response
+
+	def acceptClient(self, client, uri):
+		if self._isTrusted(client, uri.rsplit('token=', 1)[-1]):
+			self._send(client, self._snapshot())
+			if self._waitingDrop:
+				dropped, self._waitingDrop = self._waitingDrop, None
+				self._openDropped([client], dropped)
+		else:
+			self._send(client, {'type': 'denied'})
+			self._server.webSocketClose(client)
+
+# endregion
+
+# region Drops
+
+	def receiveDrop(self, items):
+		"""Show the operator or parameters that were dropped, now or when a page is connected."""
+		clients = self._server.webSocketConnections
+		if clients:
+			self._openDropped(clients, items)
+		else:
+			self._waitingDrop = items
+			self.ownerComp.par.Active = True
+
+	def _openDropped(self, clients, items):
+		try:
+			pars = [item if isinstance(item, Par) else item[0] for item in items if isinstance(item, (Par, ParGroup))]
+			if pars:
+				messages = self._describeParDrop(pars)
+			else:
+				messages = self._describeDrop([item for item in items if isinstance(item, OP)])
+		except self._module.EditRefused as e:
+			# A fix that is a message of its own works here too: Place a copy for a dropped master
+			fix = e.fix if e.fix and 'type' in e.fix else None
+			messages = [{'type': 'result', 'ok': False, 'text': str(e), 'fix': fix}]
+		for client in clients:
+			for message in messages:
+				self._send(client, message)
+
+	def _describeDrop(self, operators):
+		"""The messages that open a placed copy for comparison, or any other COMP as a new operator."""
+		refused = self._module.EditRefused
+		if len(operators) != 1:
+			raise refused('Drop one operator at a time.')
+		target, studio = operators[0], self.ownerComp
+		if not target.valid:
+			raise refused('The dropped operator is gone.')
+		if not target.isCOMP:
+			raise refused('%s is not a COMP. Only a COMP can be compared or added.' % target.path)
+		if target == studio or target.path.startswith(studio.path + '/'):
+			raise refused('%s is part of the studio.' % target.path)
+		if not target.op('FamManifest'):
+			return [self._candidate(target)]
+		store, _ = self._placed(target)
+		if self._promoter(store).Adoptable(target) is not None:
+			# Its operator was taken out of the family: offer to add it again
+			if studio.par.Family.eval() != store.family:
+				studio.par.Family = store.family
+			return [self._snapshot(), self._candidate(target)]
+		store.Compare(target)      # raises if there is nothing to compare with
+		if studio.par.Family.eval() != store.family:
+			studio.par.Family = store.family
+		row_id = store.RowOf(store.TypeOfCopy(target))
+		return [self._snapshot(), self._describeCopies(store, row_id),
+		        {'type': 'show', 'id': row_id, 'path': target.path}]
+
+	def _describeParDrop(self, pars):
+		"""The messages that open the operator a parameter belongs to, with its row marked."""
+		refused = self._module.EditRefused
+		operators = {self._operatorAround(par.owner) for par in pars}
+		if len(operators) != 1:
+			raise refused('Drop parameters of one operator at a time.')
+		operator = operators.pop()
+		store = self._familyOfMaster(operator) or self._placed(operator)[0]
+		found = [store.FindPar(par, operator) for par in pars]
+		row_id = found[0][0]
+		known = self._droppedPars.setdefault(row_id, [])
+		known.extend(key for _, *key in found if key not in known)
+		if self.ownerComp.par.Family.eval() != store.family:
+			self.ownerComp.par.Family = store.family
+		return [self._snapshot(), self._describeParameters(row_id),
+		        {'type': 'show', 'id': row_id, 'path': '', 'parameters': [':'.join(key) for _, *key in found]}]
+
+	def _operatorAround(self, owner):
+		"""The placed operator or master that a COMP is, or that an operator is inside of."""
+		studio, found = self.ownerComp, owner
+		if owner == studio or owner.path.startswith(studio.path + '/'):
+			raise self._module.EditRefused('%s is part of the studio.' % owner.path)
+		while found is not None and not (found.isCOMP and found.op('FamManifest')):
+			found = found.parent()
+		if found is None:
+			raise self._module.EditRefused('%s is not part of an operator of a family.' % owner.path)
+		return found
+
+	def _familyOfMaster(self, operator):
+		"""The store of the family that has this operator as a master, or None."""
+		for family in self._registry().InstalledFams.values() if self._registry() else ():
+			if operator.parent() == family.ext.OpFamExt.operators_comp:
+				return self._store(family)
+		return None
+
+	def _candidate(self, comp):
+		store = self._store()
+		promoter = self._promoter(store)
+		suggestion = promoter.CheckNew(comp)
+		folder = store.ext.Properties.get('operators_folder') or ''
+		folder = folder if folder and os.path.isdir(os.path.join(project.folder, folder)) else ''
+		message = {'type': 'candidate', 'path': comp.path, 'name': suggestion, 'folder': folder}
+		adopted = promoter.Adoptable(comp)
+		# What the steps of the page start with. Nothing is written before Add.
+		info = adopted['OpInfo'] if adopted else {}
+		message['fields'] = {field: self._module.shown(field, info) for field in self._module.NEW_FIELDS}
+		message['parameters'] = store.NewParameters(comp, adopted['ParRetain'] if adopted else {})
+		if adopted:
+			info = adopted['OpInfo']
+			kept = ['%d retain rule%s' % (len(adopted['ParRetain']), '' if len(adopted['ParRetain']) == 1 else 's')] if adopted['ParRetain'] else []
+			kept += ['%d shortcut%s' % (len(adopted['Shortcuts']), '' if len(adopted['Shortcuts']) == 1 else 's')] if adopted['Shortcuts'] else []
+			message['adopted'] = {
+				'type': adopted['type'], 'label': str(info.get('op_label', '')), 'group': str(info.get('op_group', '')),
+				'version': str(info.get('op_version', '')), 'kept': kept, 'dropped': adopted['dropped'],
+				# It shipped as a file if RemoveOperator renamed its file
+				'ships': 'file' if folder and self._removedFile(store, folder, adopted['type']) else 'embedded'}
+		return message
+
+	def _removedFile(self, store, folder, op_type):
+		"""Whether the operator folder holds a .tox of op_type that RemoveOperator renamed."""
+		root = os.path.join(project.folder, folder)
+		for directory in [root] + [e.path for e in os.scandir(root) if e.is_dir()]:
+			for filename in os.listdir(directory):
+				tox, found, _ = filename.rpartition('.tox' + REMOVED)
+				if found and store._file_name(tox + '.tox').lower() == op_type.lower():
+					return True
+		return False
+
+# endregion
+
+# region Messages
+
+	def receive(self, client, text):
+		message = json.loads(text)
+		if not self._isTrusted(client, message.get('token', '')):
+			return
+		handler = getattr(self, '_on%sMessage' % str(message.get('type')).capitalize(), None)
+		if handler is None:
+			debug('TDXFam studio: unknown message', message.get('type'))
+			return
+		try:
+			handler(client, message)
+		except self._module.EditRefused as e:
+			self._send(client, self._snapshot())
+			self._send(client, {'type': 'result', 'ok': False, 'text': str(e), 'fix': self._fixMessage(e, message)})
+		except Exception as e:      # tell the page, which waits for an answer, and the textport
+			self._send(client, {'type': 'result', 'ok': False, 'text': 'This failed: %s' % e})
+			raise
+
+	def _fixMessage(self, refusal, message):
+		"""What the fix button of a refusal sends. A fix without a type is the message again with its values."""
+		fix = refusal.fix
+		if fix and 'type' not in fix:
+			fix = dict({k: v for k, v in message.items() if k != 'token'}, **fix)
+		return fix
+
+	def _onPingMessage(self, client, message):
+		self._send(client, {'type': 'pong'})
+
+	def _onRefreshMessage(self, client, message):
+		self._send(client, self._snapshot())
+
+	def _onOpenMessage(self, client, message):
+		self._send(client, self._describeParameters(message['id']))
+		self._sendCopies(client, message['id'])
+
+	def _onCompareMessage(self, client, message):
+		self._sendComparison(client, message['path'])
+
+	def _onPromoteMessage(self, client, message):
+		path = message['path']
+		if self.Compare(path)['stamp'] != message['stamp']:
+			self._sendComparison(client, path)
+			raise self._module.EditRefused('The copy or its master changed meanwhile. Look at the list again.')
+		notes = self.Promote(path, message['take'], message['leave'], message['force'], message['version'])
+		self._sendComparison(client, path)
+		self._answer(client, ('Saved %s to its file.' if message['file'] else 'Promoted %s.') % path, notes)
+
+	def _onUpdateMessage(self, client, message):
+		count, notes = self.UpdateCopies(message['path'], message['force'])
+		self._sendCopies(client, message['id'])
+		text = 'Updated %d %s.' % (count, 'copy' if count == 1 else 'copies') if count or notes else 'The other copies are up to date.'
+		self._answer(client, text, notes)
+
+	def _onRemoveMessage(self, client, message):
+		described = self.RemoveOperator(message['name'], confirm=message['confirm'])
+		if message['confirm']:
+			self._answer(client, 'Removed %s from the family. Ctrl+Z in TouchDesigner brings it back.' % message['name'])
+		else:
+			self._send(client, dict(described, name=described['type'], type='removal', id=message['id']))
+
+	def _onPreviousMessage(self, client, message):
+		self.RestorePrevious(message['name'])
+		self._answer(client, 'Swapped %s with its previous state.' % message['name'])
+
+	def _onEditcopyMessage(self, client, message):
+		copy = self.EditCopy(message['name'])
+		self._show(copy)
+		self._sendCopies(client, message['id'])
+		self._answer(client, 'Placed %s.' % copy.path)
+
+	def _onCandidateMessage(self, client, message):
+		pane = self._networkPane()
+		chosen = next(iter(pane.owner.selectedChildren), None) if pane else None
+		if chosen is None and pane:
+			raise self._module.EditRefused('Select a COMP in the network editor first.',
+			                               {'type': 'newcomp', 'label': 'Start with an empty COMP'})
+		self._send(client, self._candidate(chosen))
+
+	def _onNewcompMessage(self, client, message):
+		"""An empty COMP in the open network, as the start of a new operator."""
+		pane = self._networkPane()
+		if pane is None:
+			raise self._module.EditRefused('Open a network to put the COMP in.')
+		network, store = pane.owner, self._store()
+		for owner in (store.family, store.ext.operators_comp, self.ownerComp, self._shelf(False)):
+			if owner and (network == owner or network.path.startswith(owner.path + '/')):
+				raise self._module.EditRefused('%s belongs to the family or the studio. Open your own network first.' % network.path)
+		x, y = self._freeSpot(network, 160, 130, pane.x, pane.y)
+		comp = network.create(baseCOMP, 'operator1')
+		comp.nodeX, comp.nodeY = x, y
+		self._show(comp)
+		self._send(client, self._candidate(comp))
+
+	def _onAddMessage(self, client, message):
+		as_file = message.get('ships') == 'file'
+		notes = self.AddOperator(message['path'], message['name'], as_file=as_file, manifest=message.get('manifest'))
+		store = self._store()
+		row_id = store.RowOf(message['name'])
+		self._send(client, {'type': 'candidate', 'path': '', 'name': ''})
+		# Its page opens with the COMP as the copy that is worked on
+		for answer in (self._snapshot(), self._describeCopies(store, row_id),
+		               {'type': 'show', 'id': row_id, 'path': message['path'], 'added': True}):
+			self._send(client, answer)
+		self._answer(client, 'Added %s to the family%s.' % (message['name'], ' as a file in its folder' if as_file else ''), notes)
+
+	def _onFollowMessage(self, client, message):
+		"""The workflow where the other copies follow the one that is worked on. Places a second
+		copy first if there is none."""
+		store, target = self._placed(message['path'])
+		op_type = store.TypeOfCopy(target)
+		placed = ''
+		if len(store.Copies(message['id'])) < 2:
+			placed = self.EditCopy(op_type, target=target.parent().path).path
+		notes = self.LinkCopies(target, message['force'])
+		self._sendCopies(client, message['id'])
+		self._answer(client, ('Placed %s. ' % placed if placed else '') + 'The other copies follow %s now.' % target.path, notes)
+
+	def _onLinkMessage(self, client, message):
+		notes = self.LinkCopies(message['path'], message['force'])
+		self._sendCopies(client, message['id'])
+		self._answer(client, 'The other copies follow %s now.' % message['path'], notes)
+
+	def _onUnlinkMessage(self, client, message):
+		count = self.UnlinkCopies(message['name'])
+		self._sendCopies(client, message['id'])
+		self._answer(client, '%d %s on %s own again.' % (count, *(('copy is', 'its') if count == 1 else ('copies are', 'their'))))
+
+	def _onReleaseMessage(self, client, message):
+		self._sendRelease(client)
+
+	def _onPrepareMessage(self, client, message):
+		self._sendRelease(client)
+		self._send(client, dict(self.PrepareRelease(), type='plan'))
+
+	def _onWriteMessage(self, client, message):
+		summary = self.WriteRelease(message['version'], message['versions'], message['notes'], message['accepted'])
+		self._sendRelease(client)
+		self._answer(client, 'Wrote %s.' % summary['folder'], [summary['problem']] if summary['problem'] else [])
+
+	def _onReleasedMessage(self, client, message):
+		self.MarkReleased(message['version'])
+		self._sendRelease(client)
+		self._answer(client, '%s is released. The family in this project has its versions now.' % message['version'])
+
+	def _onShowreleaseMessage(self, client, message):
+		folder = next((r['folder'] for r in self._release().Overview()['records'] if r['version'] == message['version']), '')
+		if not os.path.isdir(folder):
+			raise self._module.EditRefused('The files of %s are not here any more.' % message['version'])
+		ui.viewFile(folder)
+
+	def _onMoveoperatorsMessage(self, client, message):
+		masters = self.MoveOperatorsIntoFamily()
+		self._send(client, self._snapshot())
+		if self._networkPane():
+			self._show(masters)
+		self._answer(client, 'Moved the operators to %s and set Opcomp to it. Prepare the release again.' % masters.path)
+
+	def _onUnwireMessage(self, client, message):
+		"""Fix for a wired master: a master stands alone, placed copies get their own wires."""
+		store = self._store()
+		master = op(message['path'])
+		if master is None or master not in store._masters():
+			raise self._module.EditRefused('%s is not a master of %s any more.' % (message['path'], store.name))
+		for connector in master.inputConnectors + master.outputConnectors:
+			connector.disconnect()
+		self._answer(client, 'Removed the wires of %s. Try again.' % master.path)
+
+	def _onInstallMessage(self, client, message):
+		family = self.ownerComp.par.Family.eval()
+		if family is None or family.par['Install'] is None:
+			raise self._module.EditRefused('There is no family to install. Point the Family parameter at one.')
+		family.par.Install = True
+		self._broadcast(self._snapshot())
+		self._answer(client, 'Installed %s.' % family.path)
+
+	def _onReleasefolderMessage(self, client, message):
+		self.ownerComp.par.Releasefolder = RELEASE_FOLDER
+		self._sendRelease(client)
+		self._answer(client, 'Releases go to %s in the project folder now. Try again.' % RELEASE_FOLDER)
+
+	def _onCreatehooksMessage(self, client, message):
+		dat = self._createHooks()
+		self._sendRelease(client)
+		self._show(dat)
+		self._answer(client, 'Created %s.' % dat.path)
+
+	def _sendRelease(self, client):
+		self._send(client, dict(self._release().Overview(), type='release'))
+
+	def _onSourceMessage(self, client, message):
+		"""What the steps for a new family show. With `ask` GitHub is asked again."""
+		source = self._source()
+		if message.get('ask') or source.state['known'] == 'no':
+			source.AskLatest()
+		self._send(client, dict(source.Describe(self._networkForFamily()), type='source'))
+
+	def _onDownloadMessage(self, client, message):
+		self._send(client, dict(self.Download(), type='source'))
+
+	def _onChoosefileMessage(self, client, message):
+		source = self._source()
+		path = ui.chooseFile(load=True, fileTypes=['tox'], title='Choose a TDXFam_create .tox')
+		if path:
+			source.state['chosen'] = str(path).replace('\\', '/')
+		self._send(client, dict(source.Describe(self._networkForFamily()), type='source'))
+
+	def _onNewfamilyMessage(self, client, message):
+		made = self.NewFamily(message['name'], message.get('source'), None, message.get('version', ''), message.get('color'),
+		                      message.get('operators', 'embedded'), message.get('folder', ''), dry=bool(message.get('dry')))
+		if message.get('dry'):
+			self._send(client, dict(made, type='familyplan'))
+			return
+		self._send(client, {'type': 'result', 'ok': True, 'text': 'Loaded %s, waiting for it to register.' % made['family']})
+
+	def _onFamilyMessage(self, client, message):
+		owner = self._registry().InstalledFams.get(message['name'])
+		if owner is None:
+			raise self._module.EditRefused('%s is not installed any more.' % message['name'])
+		self.ownerComp.par.Family = owner
+
+	def _onLocateMessage(self, client, message):
+		if 'path' in message:      # an operator, or a file on disk
+			target = message['path'] if os.path.isfile(message['path']) else op(message['path'])
+		else:
+			target = self._store().Locate(message['id'])
+		if target is None:
+			raise self._module.EditRefused('%s is gone.' % message['path'])
+		if isinstance(target, str):
+			ui.viewFile(target, showInFolder=True)
+			return
+		self._show(target)
+
+	def _show(self, target):
+		pane = self._networkPane()
+		if pane is None:
+			raise self._module.EditRefused('No network editor is open in TouchDesigner.')
+		pane.owner = target.parent()
+		for sibling in target.parent().selectedChildren:
+			sibling.selected = False
+		target.current = True
+		pane.homeSelected()
+
+	def _onPasteMessage(self, client, message):
+		# TouchDesigner's browser has no access to the clipboard
+		self._send(client, {'type': 'clipboard', 'text': str(ui.clipboard or '')})
+
+	def _onCopyMessage(self, client, message):
+		ui.clipboard = message['text']
+
+	def _onUndoMessage(self, client, message):
+		changes, self._lastChanges = self._lastChanges, None
+		if not changes:
+			raise self._module.EditRefused('Nothing left to undo here. Use Ctrl+Z in the network editor.')
+		if ui.undo.undoStack and ui.undo.undoStack[0] == UNDO_NAME:
+			ui.undo.undo()
+		else:
+			# Something else was done since then, so undo only this edit
+			self.restoreChanges(changes, True)
+
+	def _onEditMessage(self, client, message):
+		edits = message['edits']
+		changes = self._store().Apply(edits)
+		if changes:
+			ui.undo.startBlock(UNDO_NAME)
+			ui.undo.addCallback(on_undo, {'studio': self.ownerComp, 'changes': changes})
+			ui.undo.endBlock()
+			self._lastChanges = changes
+			self._familyChanged({e['id'] for e in edits if e['field'] in ('help', 'kept')})
+		ids = {e['id'] for e in edits}
+		name = ids.pop().split(':', 1)[1] if len(ids) == 1 else '%d operators' % len(ids)
+		self._send(client, {
+			'type': 'result', 'ok': True, 'undo': bool(changes),
+			'text': 'Saved %s.' % name if changes else 'Nothing to save.'})
+
+	def restoreChanges(self, changes, is_undo):
+		skipped = self._module.restore(changes, is_undo)
+		self._familyChanged()
+		text = 'Undone.' if is_undo else 'Redone.'
+		if skipped:
+			text += ' %d edited since then and left as is.' % skipped
+		self._broadcast({'type': 'notice', 'text': text})
+
+	def _familyChanged(self, parameter_ids=()):
+		self._store().RefreshFamily()
+		self._broadcast(self._snapshot())
+		for row_id in parameter_ids:
+			self._broadcast(self._describeParameters(row_id))
+
+	def _describeParameters(self, row_id):
+		also = [tuple(key) for key in self._droppedPars.get(row_id, ())]
+		return {'type': 'parameters', 'id': row_id, 'parameters': self._store().Parameters(row_id, also)}
+
+	def _sendCopies(self, client, row_id):
+		self._send(client, self._describeCopies(self._store(), row_id))
+
+	def _describeCopies(self, store, row_id):
+		paths = store.Copies(row_id)
+		link = self._link(store).Status(paths) if paths else None
+		return {'type': 'copies', 'id': row_id, 'paths': paths, 'link': link}
+
+	def _sendComparison(self, client, path):
+		self._send(client, dict(self.Compare(path), type='comparison'))
+
+	def _answer(self, client, text, notes=()):
+		self._send(client, {'type': 'result', 'ok': True, 'text': ' '.join([text] + list(notes))})
+
+	def _snapshot(self):
+		registry = self._registry()
+		snap = {'type': 'snap', 'families': sorted(registry.InstalledFams) if registry else [],
+		        'family': '', 'path': '', 'version': '', 'problem': '', 'fix': None, 'warning': '', 'groups': [], 'operators': [],
+		        'build': app.build}
+		try:
+			store = self._store()
+		except self._module.EditRefused as e:
+			snap['problem'], snap['fix'] = str(e), e.fix
+			return snap
+		rows, promoter = store.Operators(), self._promoter(store)
+		for row in rows:
+			if row['source'] == 'embedded':
+				row['previous'] = promoter.HasPrevious(row['type'])
+			else:
+				row['previous'] = store.operator_file.OperatorFile(store, row['file']).HasPrevious()
+		snap.update({'family': store.name, 'path': store.family.path, 'operators': rows,
+		             'warning': self._placementWarning(store), 'groups': store.Groups(rows), 'version': str(store.family.par.Version.eval())})
+		return snap
+
+	def _placementWarning(self, store):
+		for comp in (store.family, store.ext.operators_comp):
+			if comp and self.ownerComp.path.startswith(comp.path.rstrip('/') + '/'):
+				return ('The studio is inside %s and would be released with the family. '
+				        'Move %s out of it.' % (comp.path, self.ownerComp.name))
+		return ''
+
+	def _send(self, client, message):
+		# A page that is older than this one reloads instead of reading a message it may not understand
+		page = zlib.crc32(self.ownerComp.op('page').text.encode())
+		self._server.webSocketSendText(client, json.dumps(dict(message, page=page)))
+
+	def _broadcast(self, message):
+		for client in self._server.webSocketConnections:
+			self._send(client, message)
+
+# endregion
+
+# region Parameters
+
+	def _onOpenPulse(self, par):
+		self.Open()
+
+	def _onOpeninbrowserPulse(self, par):
+		self.OpenInBrowser()
+
+	def _onCreatehooksPulse(self, par):
+		self._createHooks()
+
+	def _createHooks(self):
+		"""The DAT with the release hooks, beside the studio. Creates it from the template once."""
+		studio, network = self.ownerComp, self.ownerComp.parent()
+		dat = studio.par.Releasehooks.eval()
+		if dat is None:
+			x, y = self._freeSpot(network, 130, 90, studio.nodeX, studio.nodeY - 200)
+			dat = network.create(textDAT, studio.name + '_hooks')
+			dat.nodeX, dat.nodeY = x, y
+			dat.par.language = 'python'
+			dat.text = studio.op('release_hooks').text
+			studio.par.Releasehooks = dat
+		return dat
+
+	def _onMenubuttonValueChange(self, par, prev):
+		self.ensureMenuButton()
+
+	def _onFamilyValueChange(self, par, prev):
+		self._broadcast(self._snapshot())
+
+# endregion

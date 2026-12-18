@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from RegistryHelpers import enforces_op_colors, read_op_color
+
 class GlobalUIInjector:
 	"""Global UI injector for OpFamRegistry."""
 	FAMILY_TABLE_COLS = 9
@@ -1028,7 +1030,10 @@ elif(source == 'input' and ({compatible_check})):
 			debug(f"Error setting self-compatibility: {e}")
 
 	def _set_owner_colors(self, family_owner, old_color=None):
-		"""Set color on all family owner children."""
+		"""
+		Set the family color on the family COMP, its Opcomp and its operators.
+		Operators (masters and placed) are left alone when Enforceopcolors is off.
+		"""
 		color = family_owner.Properties.get('color', [0.5, 0.5, 0.5])
 		color_val = list(color)
 		if len(color_val) < 4:
@@ -1042,34 +1047,32 @@ elif(source == 'input' and ({compatible_check})):
 		except:
 			pass
 
+		enforce = enforces_op_colors(family_owner)
+
 		# Update Opcomp (custom operators container) if it exists
 		if hasattr(family_owner.par, 'Opcomp'):
 			custom_ops = family_owner.par.Opcomp.eval()
 			if custom_ops:
 				try:
 					custom_ops.color = rgb_color
-					# Update children of custom_ops (excluding annotate)
-					for comp in custom_ops.findChildren(type=COMP, maxDepth=1):
-						if comp.OPType != 'annotateCOMP':
-							comp.color = rgb_color
+					# Update children of custom_ops (excluding annotate); a master's own op_color wins
+					if enforce:
+						for comp in custom_ops.findChildren(type=COMP, maxDepth=1):
+							if comp.OPType != 'annotateCOMP':
+								comp.color = read_op_color(comp) or rgb_color
 				except:
 					pass
+
+		if not enforce:
+			return
 
 		# Find all placed operators via their manifest tags and update color
 		family_name = family_owner.Properties.get('family_name')
 		for manifest in root.findChildren(type=COMP, tags=[f'<FAM:{family_name}>', '<MANIFEST>'], allTags=True):
 			parent_op = manifest.parent()
 			if parent_op:
-				op_color = None
-				_opinfo_dat = manifest.op('OpInfo')
-				if _opinfo_dat:
-					try:
-						import json
-						_oi = json.loads(_opinfo_dat.text)
-						op_color = _oi.get('op_color')
-					except:
-						pass
-				expected = tuple(op_color[:3]) if op_color and len(op_color) >= 3 else tuple(rgb_color)
+				op_color = read_op_color(parent_op)
+				expected = tuple(op_color) if op_color else tuple(rgb_color)
 				current = tuple(parent_op.color[:3])
 				is_default = all(abs(c - 0.545) < 0.002 for c in current)
 				is_family = all(abs(current[i] - rgb_color[i]) < 0.002 for i in range(3))

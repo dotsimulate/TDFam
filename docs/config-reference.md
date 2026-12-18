@@ -108,12 +108,14 @@ Use `family_info` for family-level menu data and `OpInfo` for per-operator menu 
 | `Version` | Family version string (e.g. `1.2.0`). This is inherited by operator manifests as `fam_version`, and fills `op_version` for any operator that does not define its own version. **Keep this updated when releasing a new version of your family.** When packaging the family component for distribution, consider promoting `Version` to the top level so users can see it without opening the component. |
 | `Index` | Absolute position of this family in the OP Create menu tab bar, including built-in families. A custom family with `Index=3` appears at slot 3, allowing insertion between built-ins. Multiple families at the same index are sorted alphabetically. Set to `-1` to auto-assign: the family fills the next available slot after all built-ins, in alphabetical order among other wildcard families. |
 | `Colorr`, `Colorg`, `Colorb` | Family menu/network color. Existing placed ops are updated only when they still match the old family color; custom colors are preserved. |
+| `Enforceopcolors` | On (default): installing the family or changing its color recolors the operators in `Opcomp` and the placed ones, and stub replacement and updates reset the operator color. Off: operators that already exist always keep their color. Newly placed operators are still colored by `Colorfileops` and `OpInfo.op_color`. |
 | `Colorfileops` | Applies the family color to file-based operators when they do not define `OpInfo.op_color`. |
 | `Opcomp` | Embedded operator source container. |
 | `Opfolder` | External `.tox` source folder. |
 | `Namingconvention` | Regex used to parse file-based operator names and versions. |
 | `Compatibletypes` | Family-level append/connect compatibility types. |
 | `Ensuremanifests` | Validates embedded manifests and updates existing external manifest JSON entries. |
+| `Packagecomp` | The COMP the studio releases as one `.tox`. Empty: the family itself. Set it to a COMP the family is inside of (for example your tool, with more families or COMPs beside the family) to release that COMP; then only references outside of it are release problems, and references to its other parts become relative. The family's own checks (registry, Dev mode, version, LICENSE) still apply to the family inside it. Cleared in the released copy. |
 
 ## JSON Import/Export
 

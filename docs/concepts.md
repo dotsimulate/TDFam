@@ -69,7 +69,7 @@ Versioned file names use the configured naming convention, defaulting to:
 (.+)_v(\d+\.\d+\.\d+)\.tox$
 ```
 
-When both embedded and file-based sources provide the same operator, the higher version wins. Ties go to embedded. File-based operators can also use sidecar JSON or folder `manifest.json` files; when `OpInfo.op_type` exists, it becomes the cache and lookup key instead of the filename-derived key.
+When both embedded and file-based sources provide the same operator, the higher version wins. Ties go to embedded. If the folder holds several versions of one operator, the highest is used. An embedded operator's version is its `Version` parameter, or `OpInfo.op_version` if it has none. File-based operators can also use sidecar JSON or folder `manifest.json` files; when `OpInfo.op_type` exists, it becomes the cache and lookup key instead of the filename-derived key.
 
 ## Manifests
 
@@ -146,9 +146,9 @@ Stubs preserve:
 - Input/output connections
 - Parameter values governed by `ParRetain`
 - Extension storage, raw storage, and DAT contents governed by `StateRetain`
-- Cooking and bypass state
+- Cooking, bypass, viewer and other operator flags
 
-Replacing a stub requires the family source to be available again. TDFam resolves the operator type, loads the matching embedded or file-based source, validates its manifest, restores retained state, reapplies colors, reconnects the operator, and runs the relevant callbacks.
+Replacing a stub requires the family source to be available again. TDFam resolves the operator type, loads the matching embedded or file-based source, validates its manifest, restores retained state, reapplies colors (unless `Enforceopcolors` is off), reconnects the operator, and runs the relevant callbacks.
 
 Updates use the same backend managers. TDFam finds the matching source operator, loads or copies the newer version, preserves configured parameter and state data, restores wiring and node attributes, validates the manifest, and runs update callbacks.
 

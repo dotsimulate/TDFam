@@ -46,7 +46,7 @@ Manifests are per-operator. Family-level metadata uses a separate `family_info` 
 | `op_group` | Optional menu group. Takes priority over `group_mapping`; file-based ops fall back to their folder category when no manifest or config group exists. |
 | `summary` | Optional help text merged into the OP Create dialog summaries table. |
 | `doc_url` | Optional URL opened from the right-click `Documentation` item. `https://` is added when no scheme is provided. |
-| `op_color` | Optional `[R, G, B]` list applied to placed, updated, or restored operators. Overrides the family color for this operator. |
+| `op_color` | Optional `[R, G, B]` list applied to the master, and to placed, updated, or restored operators. Overrides the family color for this operator, also while `Enforceopcolors` is on. |
 | `isFilter` | Optional boolean. Selects filter vs generator menu layout. If omitted, embedded ops use generator layout and file-based ops default to filter. |
 | `compatible_types` | Optional per-operator compatibility override for the append/connect workflow. |
 | `search_words` | Optional list, or comma/space-separated string, of extra search terms for the TAB menu. |
@@ -87,10 +87,20 @@ Rules governing which parameters are preserved across stub and update operations
 
 The defaults are different for the operator itself vs its children:
 
-- **Self (`.`)**: starts with all custom parameters, then exclusions narrow the set.
+- **Self (`.`)**: starts with all custom and built-in parameters (transform, size, instancing, ...), then exclusions narrow the set. Expressions and binds are kept.
 - **Children** (e.g. `"filter1"`): starts with nothing, then inclusions add parameters.
 
 This means for self rules you typically only need to list what to _exclude_, while for children you list what to _include_.
+
+Some parameters of the operator itself always come from its source, for stubs and updates alike. No `.` rule can retain them:
+
+- `Version` and `Copyright`
+- `opshortcut`, `parentshortcut` and internal OP shortcuts
+- Extensions and `initextonstart`
+
+Everything else on the `Common` page is treated like any other built-in parameter, and that includes the clone settings (`enablecloning`, `clone`, `loadondemand`) and the external .tox settings (`enableexternaltox`, `externaltox`, `reloadcustom`, `reloadbuiltin`, `savebackup`, `subcompname`, `relpath`). A placed operator that clones another one, or loads from its own `.tox`, still does so after a stub or update. To take them from the new version instead, exclude them, e.g. `["!enablecloning", "!clone"]` or `["!enableexternaltox", "!externaltox"]`. A kept external .tox wins on the next reload: what the update put inside is replaced by that file.
+
+If a new version of your operator changes one of its own built-in parameters, such as `material` or `opviewer`, stubs and updates of older placed operators still carry over the old value. Exclude it, e.g. `"!material"`.
 
 ### Rule Syntax
 
@@ -296,8 +306,10 @@ Lookup order for file-based manifest data:
 1. Sidecar JSON next to the `.tox`
 2. `manifest.json` in the category subfolder
 3. Root `manifest.json`
-4. Values already inside the loaded `.tox`
-5. Generated defaults
+
+Only the first one found is used; they are not merged. The operator menu reads this data, because the `.tox` is not loaded yet.
+
+When the operator is placed, values in the `FamManifest` inside the `.tox` take priority. The external manifest only fills keys that are missing there, and generated defaults fill the rest. If both define the same key, keep them identical, or the menu and the placed operator will disagree.
 
 ## Filename Convention
 

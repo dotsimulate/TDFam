@@ -1,0 +1,212 @@
+import { useState } from 'react';
+import { Cell } from './Cell';
+import { KEPT } from './OperatorPage';
+import { Select } from './Select';
+import { Status } from './Status';
+import { Steps, neighbour, type Step } from './Steps';
+import type { Candidate, Kept, Studio } from './studio';
+
+const FIELDS = ['label', 'group', 'summary', 'words'] as const;
+
+/** Why a type name cannot be used, or empty. TouchDesigner checks again when the operator is added. */
+function typeProblem(name: string, taken: string[], family: string) {
+  if (!name) return 'The type is the name the operator has in the family, like noise or audio_filter.';
+  if (!/^[a-z][a-z0-9_]*$/.test(name) || /\d$/.test(name)) {
+    return 'Use lowercase letters, numbers and _. Start with a letter and do not end with a number.';
+  }
+  return taken.includes(name) ? `${family} already has an operator ${name}.` : '';
+}
+
+/** Step by step from a COMP to a new operator of the family. Nothing is written before Add. */
+export function NewOperator({ studio, candidate }: { studio: Studio; candidate: Candidate }) {
+  const { snap, send, clearNotice } = studio;
+  const adopted = candidate.adopted;
+  const [step, setStep] = useState('name');
+  const [name, setName] = useState(candidate.name);
+  const [fields, setFields] = useState(candidate.fields);
+  const [ships, setShips] = useState<'embedded' | 'file'>(adopted?.ships === 'file' && candidate.folder ? 'file' : 'embedded');
+  const [kept, setKept] = useState<Partial<Record<string, Kept>>>({});
+  const [help, setHelp] = useState<Record<string, string>>({});
+
+  const type = name.trim();
+  const problem = typeProblem(type, snap!.operators.map(o => o.type), snap!.family);
+  const choosable = candidate.parameters.filter(p => !p.fixed);
+  const keptOf = (p: { name: string; kept: Kept | 'mixed' }) => kept[p.name] ?? p.kept;
+  const helpOf = (p: { name: string; help: string }) => help[p.name] ?? p.help;
+  const changedKept = choosable.filter(p => keptOf(p) !== p.kept);
+  const changedHelp = candidate.parameters.filter(p => helpOf(p).trim() !== p.help);
+  const reset = choosable.filter(p => keptOf(p) !== 'both');
+  const missing = candidate.parameters.filter(p => !helpOf(p).trim());
+
+  const steps: Step[] = [
+    { id: 'comp', title: 'The COMP', answer: candidate.path },
+    { id: 'name', title: 'Name', answer: type },
+    { id: 'lives', title: 'Where it lives', skipped: !candidate.folder, locked: !!problem,
+      answer: ships === 'file' ? 'A file in the folder' : candidate.folder ? 'Embedded' : 'Embedded, the family has no operator folder' },
+    { id: 'kept', title: 'What survives an update', skipped: !choosable.length, locked: !!problem,
+      answer: !choosable.length ? 'No parameters to choose for' : reset.length ? `${reset.length} not always kept` : 'Everything is kept' },
+    { id: 'help', title: 'Help', skipped: !candidate.parameters.length, locked: !!problem,
+      answer: !candidate.parameters.length ? 'No custom parameters' : missing.length ? `${missing.length} without help` : 'All written' },
+    { id: 'add', title: 'Add', locked: !!problem },
+  ];
+  const next = neighbour(steps, step, 1);
+  const back = neighbour(steps, step, -1);
+  const go = (id: string) => { clearNotice(); setStep(id); window.scrollTo(0, 0); };
+  const cancel = () => { clearNotice(); studio.setCandidate(null); };
+
+  const add = () => {
+    const manifest: Record<string, unknown> = {};
+    for (const field of FIELDS) {
+      if (fields[field].trim() !== candidate.fields[field]) manifest[field] = fields[field].trim();
+    }
+    if (changedKept.length) manifest.kept = Object.fromEntries(changedKept.map(p => [p.name, keptOf(p)]));
+    if (changedHelp.length) manifest.help = Object.fromEntries(changedHelp.map(p => [p.name, helpOf(p).trim()]));
+    clearNotice();
+    send({ type: 'add', path: candidate.path, name: type, ships, manifest });
+  };
+
+  const text = (field: typeof FIELDS[number], label: string, placeholder: string) => (
+    <>
+      <label className="name" htmlFor={`new-${field}`}>{label}</label>
+      <input id={`new-${field}`} type="text" className="field" value={fields[field]} placeholder={placeholder}
+        onChange={e => setFields({ ...fields, [field]: e.target.value })} />
+    </>
+  );
+
+  return (
+    <section className="flow">
+      <div className="title">
+        <h2>New operator</h2>
+        <span className="mono dim">{candidate.path}</span>
+      </div>
+      <Steps steps={steps} current={step} onOpen={go} />
+      <form onSubmit={e => { e.preventDefault(); if (step === 'add') add(); else if (next && (step === 'comp' || !problem)) go(next); }}>
+        {step === 'comp' && <>
+          <p>
+            <span className="mono">{candidate.path}</span> becomes the master of the new operator. The values it has now
+            become the starting values. It stays where it is, as the first placed copy.
+          </p>
+          {adopted && <p>
+            It is a copy of <span className="mono">{adopted.type}</span>, which is no longer in the family. Its earlier
+            FamManifest is kept{adopted.kept.length ? `, with ${adopted.kept.join(' and ')}` : ''}.
+            {!!adopted.dropped.length && <> Left out: {adopted.dropped.join('; ')}.</>}
+          </p>}
+          <p className="dim">
+            To use another COMP, select it in the network editor.{' '}
+            <button type="button" className="link" onClick={() => { clearNotice(); send({ type: 'candidate' }); }}>Use the selected COMP</button>
+          </p>
+        </>}
+
+        {step === 'name' && <div className="form">
+          <label className="name" htmlFor="new-type">Type</label>
+          <div>
+            <input id="new-type" type="text" className="field mono" value={name} autoFocus
+              aria-invalid={!!problem} aria-describedby="new-type-note" onChange={e => setName(e.target.value)} />
+            <div id="new-type-note" className={problem && type ? 'warning hint' : 'dim hint'}>
+              {problem || 'How the family knows the operator. It cannot be changed later without breaking placed copies.'}
+            </div>
+          </div>
+          {text('label', 'Label', 'From the type')}
+          <span className="name">Group</span>
+          <Cell name="Group" className="field" derived value={fields.group} placeholder="None" suggestions={snap!.groups}
+            answers={studio.answers} onSave={group => setFields(old => ({ ...old, group }))} />
+          {text('summary', 'Summary', 'One sentence on what it does, shown in the menu')}
+          {text('words', 'Search words', 'Other words people may search for, separated by commas')}
+        </div>}
+
+        {step === 'lives' && <div className="workflow">
+          {([['embedded', 'Embedded in the family', 'Inside the family COMP. Users get it with the family tox.'],
+            ['file', `A file in ${candidate.folder}`, 'A .tox with a JSON beside it. It can be released on its own.']] as const).map(([value, title, note]) => (
+            <label key={value} className={ships === value ? 'current' : undefined}>
+              <input type="radio" name="ships" checked={ships === value} onChange={() => setShips(value)} />
+              <span><strong>{title}</strong><span className="dim">{note}</span></span>
+            </label>
+          ))}
+        </div>}
+
+        {step === 'kept' && <>
+          <p className="lead">
+            When a placed operator is updated or made a stub, it keeps the values its user set. Choose the parameters
+            that should take the value of the new version instead.
+          </p>
+          <table className="help">
+            <thead><tr><th>Parameter</th><th>Style</th><th>Value of the user</th><th /></tr></thead>
+            <tbody>
+              {candidate.parameters.map(p => (
+                <tr key={p.name}>
+                  <td>{p.label}<div className="mono dim">{p.name}</div></td>
+                  <td className="dim">{p.style}</td>
+                  <td>{p.fixed ? <span className="dim">{p.fixed}</span> : (
+                    <Select aria-label={`Keep ${p.name}`} value={keptOf(p)} className={keptOf(p) === 'both' ? 'dim' : ''}
+                      placeholder={keptOf(p) === 'mixed' ? 'Differs per part' : undefined}
+                      choices={Object.entries(KEPT).map(([value, label]) => ({ value, label }))}
+                      onChange={value => setKept({ ...kept, [p.name]: value as Kept })} />
+                  )}</td>
+                  <td className="dim">{p.page}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>}
+
+        {step === 'help' && <>
+          <p className="lead">
+            The help of a parameter is its tooltip. Say what it does, its unit and what its ends mean. It can be
+            written later on the page of the operator too.
+          </p>
+          <table className="help">
+            <thead><tr><th>Parameter</th><th>Style</th><th className="wide">Help</th></tr></thead>
+            <tbody>
+              {candidate.parameters.map(p => (
+                <tr key={p.name}>
+                  <td>{p.label}<div className="mono dim">{p.name}</div></td>
+                  <td className="dim">{p.style}</td>
+                  <td>
+                    <textarea className="field" rows={2} aria-label={`Help for ${p.name}`} value={helpOf(p)} placeholder="Missing"
+                      onChange={e => setHelp({ ...help, [p.name]: e.target.value })} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>}
+
+        {step === 'add' && <>
+          <p className="lead">Add writes this, and nothing was written before:</p>
+          <dl className="summary">
+            <dt>Operator</dt>
+            <dd><span className="mono">{type}</span>{fields.label.trim() && `, shown as ${fields.label.trim()}`}
+              {fields.group.trim() && `, in the group ${fields.group.trim()}`}</dd>
+            <dt>Lives</dt>
+            <dd>{ships === 'file' ? <>as a .tox and a JSON in <span className="mono">{candidate.folder}</span></>
+              : <>embedded in <span className="mono">{snap!.path}</span></>}</dd>
+            <dt>Summary</dt>
+            <dd>{fields.summary.trim() || <span className="warning">Missing</span>}</dd>
+            <dt>Search words</dt>
+            <dd>{fields.words.trim() || <span className="warning">Missing</span>}</dd>
+            {!!choosable.length && <>
+              <dt>On an update</dt>
+              <dd>{reset.length ? reset.map(p => `${p.name}: ${KEPT[keptOf(p) as Kept]?.toLowerCase() ?? 'differs per part'}`).join(', ')
+                : 'every parameter keeps the value of the user'}</dd>
+            </>}
+            {!!candidate.parameters.length && <>
+              <dt>Help</dt>
+              <dd>{changedHelp.length ? `${changedHelp.length} written here` : 'unchanged'}
+                {!!missing.length && <span className="warning">, {missing.length} of {candidate.parameters.length} still missing</span>}</dd>
+            </>}
+            <dt>This COMP</dt>
+            <dd><span className="mono">{candidate.path}</span> stays as a placed copy and gets a FamManifest</dd>
+          </dl>
+        </>}
+
+        <div className="bar foot">
+          {back && <button type="button" className="btn" onClick={() => go(back)}>Back</button>}
+          {step === 'add' ? <button className="btn main">Add operator</button>
+            : <button className="btn main" disabled={!!problem && step !== 'comp'}>Next</button>}
+          <button type="button" className="btn" onClick={cancel}>Cancel</button>
+          <Status studio={studio} />
+        </div>
+      </form>
+    </section>
+  );
+}

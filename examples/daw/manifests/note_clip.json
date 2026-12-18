@@ -1,0 +1,54 @@
+{
+    "OpInfo": {
+        "op_version": "1.0.0",
+        "op_type": "note_clip",
+        "op_name": "note_clip",
+        "op_label": "Note Clip",
+        "summary": "A looping clip of notes. Edit it in its piano roll, or record what is played into it.",
+        "isFilter": true,
+        "compatible_types": [
+            "CHOP"
+        ],
+        "search_words": [
+            "midi",
+            "pattern",
+            "sequencer",
+            "loop",
+            "record",
+            "piano roll",
+            "notes",
+            "editor"
+        ],
+        "daw": {
+            "role": "notes",
+            "strip": [
+                "Edit",
+                "Record",
+                "Arm",
+                "Mute",
+                "Length",
+                "Quantize",
+                "Clear"
+            ]
+        }
+    },
+    "ParRetain": {
+        ".": [
+            "!Arm"
+        ]
+    },
+    "StateRetain": {
+        ".": {
+            "dats": [
+                "notes"
+            ]
+        }
+    },
+    "Shortcuts": {
+        "ctrl.shift.o": {
+            "callback": "onShowMixer"
+        },
+        "ctrl.shift.r": "Arm",
+        "ctrl.shift.m": "Mute"
+    }
+}

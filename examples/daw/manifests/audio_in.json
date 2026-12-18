@@ -1,0 +1,35 @@
+{
+    "OpInfo": {
+        "op_version": "1.0.0",
+        "op_type": "audio_in",
+        "op_name": "audio_in",
+        "op_label": "Audio In",
+        "summary": "Sound from a microphone or audio interface. Wire it to a track to record it.",
+        "isFilter": false,
+        "compatible_types": [
+            "CHOP"
+        ],
+        "search_words": [
+            "microphone",
+            "line",
+            "interface",
+            "asio",
+            "record",
+            "device"
+        ],
+        "daw": {
+            "role": "input",
+            "strip": [
+                "Active",
+                "Volume"
+            ]
+        }
+    },
+    "ParRetain": {},
+    "StateRetain": {},
+    "Shortcuts": {
+        "ctrl.shift.o": {
+            "callback": "onShowMixer"
+        }
+    }
+}

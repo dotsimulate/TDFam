@@ -1,0 +1,41 @@
+{
+    "tables": {
+        "group_mapping": {
+            "Session": [
+                "demo_session",
+                "engine",
+                "play_stop"
+            ],
+            "Notes": [
+                "notes_in",
+                "note_clip",
+                "note_logic"
+            ],
+            "Instruments": [
+                "synth",
+                "vst_host",
+                "synth_host"
+            ],
+            "Mix": [
+                "audio_in",
+                "fx_chain",
+                "fx_host",
+                "track",
+                "audio_out"
+            ],
+            "Utility": [
+                "metronome"
+            ]
+        },
+        "label_replacements": {
+            "Fx ": "FX "
+        },
+        "os_incompatible": {}
+    },
+    "settings": {
+        "sort_within_group": "custom",
+        "ungrouped_label": "Other",
+        "show_ungrouped": "1",
+        "exclude_behavior": "hide"
+    }
+}
