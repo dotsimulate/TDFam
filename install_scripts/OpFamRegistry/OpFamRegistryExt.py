@@ -233,7 +233,7 @@ class OpFamRegistryExt:
 		if not ver_string:
 			return None
 		try:
-			ver_string = ver_string.lstrip('vV')
+			ver_string = ver_string.lstrip('vV').removesuffix('f')
 			return tuple(int(x) for x in ver_string.split('.'))
 		except:
 			return None
