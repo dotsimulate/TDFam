@@ -20,6 +20,41 @@ If you delete the linked COMP, pulse again to rebuild it from the internal
 copies. To keep the current sibling and make another copy, clear **Info COMP**
 first. Save the enclosing package so the link travels with the family.
 
+## Preview and arrange OP Create
+
+Open **Settings → Groups** in Studio. The preview shows the selected family
+and its currently loaded operators. It updates as you edit the family color,
+labels, groups and menu settings. **Labels** and **Compatibility** also show
+the preview by default. Choose **OP Create preview** on any other settings tab.
+Changing an operator source takes effect after you save.
+
+- Drag a group header or use its arrows to move the column. Empty columns are
+  drop targets in the editor. The live dialog skips them.
+- Drag an operator into a column, or click it and choose **Group → New group…**
+  or an existing group. **Automatic** clears the mapping and restores the
+  folder category or the ungrouped behavior.
+- Drag within a column or use the up and down buttons to set its row order.
+  This switches **Sort** to **Order in Groups** for the family. To return to
+  automatic sorting, choose **Alphabetical** for labels or **By name** for
+  internal names.
+- Search by label, type, internal name or keyword. Use the arrow keys to
+  navigate and Enter to select. Clear the search to reorder the full list.
+- Switch between **Windows** and **Mac** to check platform availability.
+  Click the hidden count to inspect excluded or hidden ungrouped operators.
+  Searching, switching platforms and selecting an operator only affect the preview.
+- In **Compatibility**, select an operator and choose **Add rule** to fill
+  in its internal name. **Edit rule** jumps to an existing row. This also
+  works on operators in the hidden column.
+
+An operator’s own `OpInfo.op_group` takes priority. You can reorder it within
+that group. To change the group, follow **Operator Details** and edit or clear
+its Group field. Save or discard a draft first so it is safe to leave Settings.
+
+**Undo move** reverses consecutive preview edits. Direct form edits, imports
+and saves start a new undo history. Choose **Save family settings** to apply
+the draft, or **Discard changes** to drop it. The preview uses the same
+configuration as [JSON import and export](#json-importexport).
+
 ## Config Tables
 
 ### `settings`
@@ -31,7 +66,7 @@ Key/value pairs controlling menu behavior.
 | `sort_within_group` | `alphabetical`, `by_name`, `custom` | `alphabetical` | How operators are sorted within groups. `custom` uses row order in `group_mapping`. |
 | `ungrouped_label` | any string | `Other` | Group header for operators not assigned to any group. |
 | `show_ungrouped` | `0`, `1` | `1` | Whether to show ungrouped operators in the menu. |
-| `exclude_behavior` | `hide`, `disable` | `hide` | What to do with excluded/incompatible operators: hide them or show them disabled. |
+| `exclude_behavior` | `hide`, `disable` | `hide` | Hide excluded operators or show them disabled. Platform incompatibility alone disables an operator. |
 
 ### `group_mapping`
 
@@ -41,6 +76,10 @@ Controls default operator grouping and optional custom sort order.
 - Column order determines display order.
 - Rows 1+ contain operator names under each group.
 - Empty cells are ignored.
+
+The registry looks up membership by operator type and custom order by
+`op_name`. If they differ, a manual reorder can put both names in the
+same column. They refer to one operator in the preview and live dialog.
 
 Example:
 
@@ -73,12 +112,17 @@ OS compatibility and exclusion flags. Only operators that deviate from the defau
 
 | Column | Type | Description |
 |--------|------|-------------|
-| `operator_name` | string | Operator name. |
+| `operator_name` | string | Internal name (`op_name`) in the OP Create dialog. |
 | `windows` | `0`/`1` | `1` = compatible with Windows, `0` = incompatible. |
 | `mac` | `0`/`1` | `1` = compatible with Mac, `0` = incompatible. |
 | `exclude` | `0`/`1` | `1` = excluded from menu regardless of OS. |
 
-Operators not listed default to `windows=1`, `mac=1`, `exclude=0`. Incompatible or excluded operators are handled according to `settings.exclude_behavior`.
+Operators not listed default to `windows=1`, `mac=1`, `exclude=0`. An unsupported platform disables the operator. The `exclude` flag applies `settings.exclude_behavior` on both platforms.
+
+If `op_type` differs from `op_name`, the family can also hide the operator
+by type before the registry builds the dialog. Use the internal name for
+platform restrictions and disabled rows. Studio links to both rules if a
+separate type rule already exists.
 
 ## Manifest-Driven Menu Data
 

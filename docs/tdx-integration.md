@@ -121,6 +121,10 @@ existing masters and files in place. Choose **Both** to work with both sources.
 Parameters driven by expressions, binds or exports are read-only here.
 
 **Menu**, **Groups**, **Labels** and **Compatibility** edit the five DATs.
+Open **Groups** to [arrange the OP Create dialog](config-reference.md#preview-and-arrange-op-create).
+The preview follows your edits before you save. Drag a column to reorder
+groups, or select an operator to assign it to an existing or new group.
+
 **Import / export JSON** lets you copy their combined configuration or preview
 an import before saving. Callbacks can use the same
 [config document](config-reference.md#json-importexport). If another editor
