@@ -71,7 +71,7 @@ function imported(current: FamilyConfig, input: Record<string, unknown>): Family
   return result as FamilyConfig;
 }
 
-export function FamilySettings({ studio, live, onDetails }: { studio: Studio; live: Settings; onDetails?: (id: string) => void }) {
+export function FamilySettings({ studio, live }: { studio: Studio; live: Settings }) {
   const edit = useDraft(studio, live, form);
   const { value: data, base } = edit;
   const [tab, setTab] = useState<typeof tabs[number]>('Family');
@@ -152,9 +152,10 @@ export function FamilySettings({ studio, live, onDetails }: { studio: Studio; li
         onClick={() => setPreview(!showPreview)}>{showPreview ? 'Hide preview' : 'OP Create preview'}</button>
     </div>
     <fieldset disabled={edit.busy} ref={fields}>
-      {showPreview && menu && <OpCreatePreview draft={data} menu={menu} platform={platform} onPlatform={setPlatform}
+      {showPreview && menu && <OpCreatePreview studio={studio} familyDirty={edit.dirty}
+        draft={data} menu={menu} platform={platform} onPlatform={setPlatform}
         organize={tab === 'Groups'} onOrganize={() => setTab('Groups')}
-        onChange={arrange} onUndo={canUndo ? undo : undefined} onDetails={edit.dirty ? undefined : onDetails}
+        onChange={arrange} onUndo={canUndo ? undo : undefined}
         onRule={tab === 'Compatibility' ? editRule : undefined}
         sourcesChanged={values.Opcomp !== base.values.Opcomp || values.Opfolder !== base.values.Opfolder} />}
       {tab === 'Family' && <>

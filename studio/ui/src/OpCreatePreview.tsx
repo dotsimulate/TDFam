@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { matches, menuSort, moveColumn, moveItem, type Layout, type Menu, type MenuItem, type Platform } from './opCreate';
+import { PreviewEditor, type PreviewSession } from './PreviewEditor';
 import { Select } from './Select';
 import { useMenuDrag } from './useMenuDrag';
-import type { FamilyValues } from './studio';
+import type { FamilyValues, Studio } from './studio';
 import './opCreate.css';
 
 interface Props {
+  studio: Studio;
+  familyDirty: boolean;
   menu: Menu;
   draft: Layout & { values: FamilyValues; info: { summary?: string } };
   platform: Platform;
@@ -14,7 +17,6 @@ interface Props {
   onOrganize: () => void;
   onChange: (patch: Partial<Layout>) => void;
   onUndo?: () => void;
-  onDetails?: (id: string) => void;
   onRule?: (name: string, index: number) => void;
   sourcesChanged: boolean;
 }
@@ -29,11 +31,16 @@ function familyColors(values: FamilyValues) {
 
 /** Based on website-redesign's OP Create dialog. Stay on this family, even when searching.
  * Everything here uses the unsaved settings and the currently installed operators. */
-export function OpCreatePreview({ menu, draft, platform, onPlatform, organize, onOrganize, onChange, onUndo, onDetails, onRule, sourcesChanged }: Props) {
-  const [query, setQuery] = useState('');
+export function OpCreatePreview({ studio, familyDirty, menu, draft, platform, onPlatform, organize, onOrganize,
+  onChange, onUndo, onRule, sourcesChanged }: Props) {
+  const [query, changeQuery] = useState('');
+  const returning = useRef('');
+  const setQuery = (text: string) => { returning.current = ''; changeQuery(text); };
   const [showHidden, setShowHidden] = useState(false);
   const [hover, setHover] = useState('');
   const [selected, select] = useState('');
+  const [editor, setEditor] = useState<PreviewSession | null>(null);
+  const restoreFocus = useRef(false);
   const field = useRef<HTMLInputElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const family = draft.values.Family.trim() || 'Family';
@@ -46,7 +53,7 @@ export function OpCreatePreview({ menu, draft, platform, onPlatform, organize, o
   const chosen = all.find(item => item.op.id === selected);
   const rule = chosen ? menu.ruleIndex(chosen.name) : -1;
   const typeRule = chosen ? menu.ruleIndex(chosen.key) : -1;
-  const current = all.find(item => item.op.id === hover) || chosen || (searching ? all[0] : undefined);
+  const current = chosen ?? all.find(item => item.op.id === hover) ?? (searching ? all[0] : undefined);
   const active = chosen ?? all[0];
   const sort = draft.settings.sort_within_group ?? 'alphabetical';
   const named = menu.columns.filter(col => col.name);
@@ -54,15 +61,49 @@ export function OpCreatePreview({ menu, draft, platform, onPlatform, organize, o
   const siblings = selectedColumn?.items ?? [];
   const position = chosen ? siblings.indexOf(chosen) : -1;
   const arrange = organize && !menu.issue && !searching;
+  const connected = studio.link === 'open';
+
+  function edit(item: MenuItem, tab: PreviewSession['tab'] = 'details') {
+    if (!connected) return;
+    studio.clearNotice();
+    select(item.op.id);
+    setHover('');
+    setEditor({ id: item.op.id, tab, order: all.map(entry => entry.op.id) });
+  }
+
+  function closeEditor() {
+    const item = menu.items.find(entry => entry.op.id === editor?.id);
+    if (item?.hidden) setShowHidden(true);
+    returning.current = item?.op.id ?? '';
+    select(item?.op.id ?? '');
+    setHover('');
+    restoreFocus.current = true;
+    setEditor(null);
+  }
 
   useEffect(() => {
     if (showHidden) panel.current?.querySelector('.op-hidden-items')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [showHidden]);
 
   useEffect(() => {
-    if (document.activeElement?.closest('.group-editor')) return;
-    if (selected) panel.current?.querySelector('.op-entry[aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, [selected, chosen?.group, position]);
+    if (editor || document.activeElement?.closest('.group-editor')) return;
+    // Clicking Back can blur a field before its edit reaches TouchDesigner.
+    // Follow this operator through that reply until the user types a new query.
+    if (selected && selected === returning.current && searching && !chosen) {
+      const item = menu.items.find(entry => entry.op.id === selected);
+      if (item && !matches(item, query, family)) {
+        restoreFocus.current ||= document.activeElement === document.body;
+        setQuery('');
+        return;
+      }
+    }
+    const entry = panel.current?.querySelector<HTMLButtonElement>('.op-entry[aria-pressed=true]');
+    if (restoreFocus.current) {
+      restoreFocus.current = false;
+      (entry ?? field.current)?.focus({ preventScroll: true });
+    }
+    if (selected) entry?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [editor, selected, chosen?.group, position, query]);
 
   function move(item: MenuItem, group: string, index?: number) {
     const patch = moveItem(draft, menu, item, group, index);
@@ -115,14 +156,18 @@ export function OpCreatePreview({ menu, draft, platform, onPlatform, organize, o
     const buttons = Array.from(panel.current?.querySelectorAll<HTMLButtonElement>('[data-op-id]') ?? []);
     if (!buttons.length) return;
     const at = buttons.indexOf(target as HTMLButtonElement);
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    if (!search && (e.key === 'F2' || (e.key === 'Enter' && chosen?.op.id === target.dataset.opId))) {
+      e.preventDefault();
+      const item = all.find(entry => entry.op.id === target.dataset.opId);
+      if (item) edit(item);
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
       const next = e.key === 'ArrowDown' ? at + 1 : Math.max(0, at) - 1;
       buttons[(next + buttons.length) % buttons.length].focus();
     } else if (search && e.key === 'Enter') {
       e.preventDefault();
       buttons[0].focus();
-      buttons[0].click();
+      select(buttons[0].dataset.opId!);
     } else if (!search && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
       e.preventDefault();
       const sign = e.key === 'ArrowLeft' ? -1 : 1;
@@ -148,7 +193,8 @@ export function OpCreatePreview({ menu, draft, platform, onPlatform, organize, o
     const classes = ['op-entry', (disabled || hidden) && 'op-muted',
       drag?.source.id === op.id && 'op-moving', drag?.target?.before === op.id && 'op-drop-before'];
     return <button key={op.id} type="button" className={classes.filter(Boolean).join(' ')}
-      title={detail} aria-label={'Select ' + op.type} aria-pressed={chosen === item}
+      title={detail + (connected ? ' · Double-click for details' : '')} aria-label={'Select ' + op.type} aria-pressed={chosen === item}
+      aria-keyshortcuts="F2" onDoubleClick={() => edit(item)}
       data-op-id={op.id} tabIndex={active === item ? 0 : -1}
       onPointerEnter={() => setHover(op.id)} onPointerLeave={() => setHover('')}
       onFocus={() => setHover(op.id)} onBlur={() => setHover('')}
@@ -192,9 +238,19 @@ export function OpCreatePreview({ menu, draft, platform, onPlatform, organize, o
           'No operators yet. Add an operator to preview it here.'}</p>}
     </div>
     <div className="op-help">
-      <strong>{current ? (current.label || current.op.type) + ' ' + family : family}</strong>
-      <span>{current ? [current.hidden || current.disabled, current.op.summary || current.op.type].filter(Boolean).join(' · ') :
-        draft.info.summary || 'Point to an operator to see its summary.'}</span>
+      <div className="op-summary">
+        <strong>{current ? (current.label || current.op.type) + ' ' + family : family}</strong>
+        <span>{current ? [current.hidden || current.disabled, current.op.summary || current.op.type].filter(Boolean).join(' · ') :
+          draft.info.summary || 'Point to an operator to see its summary.'}</span>
+      </div>
+      {chosen && <div className="op-selection">
+        <button type="button" className="op-edit" disabled={!connected} title={'Open ' + chosen.op.type + ' · F2'}
+          onClick={() => edit(chosen)}>{chosen.op.locked ? 'View operator' : 'Edit operator'}</button>
+        <button type="button" disabled={!connected} onClick={() => studio.send({ type: 'locate', id: chosen.op.id })}>
+          {chosen.op.source === 'embedded' ? 'Show in TouchDesigner' : 'Show the file'}
+        </button>
+        <button type="button" className="op-done" onClick={() => { select(''); setHover(''); }}>Done</button>
+      </div>}
     </div>
   </section>
   {onRule && chosen && <div className="op-controls op-organize">
@@ -205,7 +261,6 @@ export function OpCreatePreview({ menu, draft, platform, onPlatform, organize, o
       <button className="link" type="button" onClick={() => onRule(chosen.key, typeRule)}>Edit rule for {chosen.key}</button>}
     {chosen.key.toLowerCase() !== chosen.name.toLowerCase() &&
       <span className="note">Platform rules use the internal name <code>{chosen.name}</code>.</span>}
-    <button type="button" className="link push" onClick={() => select('')}>Done</button>
   </div>}
   {organize && <div className="op-organize">
     <div className="op-controls">
@@ -217,8 +272,8 @@ export function OpCreatePreview({ menu, draft, platform, onPlatform, organize, o
       {menu.issue ? null : chosen ? <>
         <strong className="mono" title={chosen.op.type}>{chosen.op.type}</strong>
         {chosen.op.group ? <span className="note">
-          {onDetails ? <>Group set in <button type="button" className="link" onClick={() => onDetails(chosen.op.id)}>Operator Details</button>.</>
-            : 'Group set in Operator Details. Save or discard changes to open it.'}
+          Group set in <button type="button" className="link" disabled={!connected}
+            onClick={() => edit(chosen)}>Operator Details</button>.
         </span> : <GroupPicker key={chosen.op.id} item={chosen}
           names={named.filter(col => !col.automatic || chosen.category).map(col => col.name)}
           onChoose={group => move(chosen, group)} />}
@@ -228,7 +283,6 @@ export function OpCreatePreview({ menu, draft, platform, onPlatform, organize, o
           <button className="btn" type="button" disabled={!arrange || position === siblings.length - 1} title="Move down in manual order"
             aria-label={'Move ' + chosen.op.type + ' down'} onClick={() => move(chosen, chosen.group, position + 1)}>↓</button>
         </div>}
-        <button type="button" className="link push" onClick={() => select('')}>Done</button>
       </> : <span className="note">{named.length ? 'Drag headers or operators, or select an operator to change its group.' :
         'Select an operator to start a new group or add a group below.'}</span>}
     </div>
@@ -240,6 +294,8 @@ export function OpCreatePreview({ menu, draft, platform, onPlatform, organize, o
     {!searching && !menu.issue && sort !== 'custom' && named.some(col => col.items.length > 1) &&
       <p className="note">Moving a row switches sorting to Order in Groups for the whole family.</p>}
   </div>}
+  {editor && <PreviewEditor studio={studio} menu={menu} familyDirty={familyDirty} session={editor}
+    onStep={id => { select(id); setEditor({ ...editor, id }); }} onClose={closeEditor} />}
   </>;
 }
 

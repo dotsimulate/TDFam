@@ -150,11 +150,13 @@ export function OperatorPage({ studio, operator: o, onBack, onStep, tab: chosen,
           {preview ? '← Back to preview' : '← All operators'}
         </button>
         <Status studio={studio} />
-        {preview && <span className="dim">{preview.position} of {preview.count}</span>}
-        {(!preview || preview.count > 1) && <>
-          <button className="btn" onClick={() => onStep(-1)} disabled={preview?.saving}>Previous</button>
-          <button className="btn" onClick={() => onStep(1)} disabled={preview?.saving}>Next</button>
-        </>}
+        <div className="operator-steps">
+          {preview && <span className="dim">{preview.position} of {preview.count}</span>}
+          {(!preview || preview.count > 1) && <>
+            <button className="btn" onClick={() => onStep(-1)} disabled={preview?.saving}>Previous</button>
+            <button className="btn" onClick={() => onStep(1)} disabled={preview?.saving}>Next</button>
+          </>}
+        </div>
       </div>
       <div className="title">
         <h2>{o.label || o.derivedLabel}</h2>

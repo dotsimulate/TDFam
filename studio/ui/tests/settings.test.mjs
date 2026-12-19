@@ -8,8 +8,9 @@ const { chipGap } = exportsOf('useMemberDrag.ts');
 
 function setup() {
   const sent = [];
-  const studio = { snap: { path: '/Wave/owner', families: ['Wave', 'Other'] }, link: 'open',
-    send: msg => !!sent.push(msg), clearNotice() {} };
+  const studio = { snap: { path: '/Wave/owner', families: ['Wave', 'Other'], groups: [] }, link: 'open', answers: 0,
+    send: msg => !!sent.push(msg), edit: edits => sent.push({ type: 'edit', edits }),
+    clearNotice() {}, setComparison() {}, setMarked() {} };
   const live = {
     stamp: 'before', locked: ['Colorr'], info: '/Wave/TDXFam_Info',
     values: { Family: 'Wave', Version: '0.1.0', Colorr: 0.3, Colorg: 0.2, Colorb: 0.7,
@@ -32,7 +33,8 @@ function preview() {
   const { studio, live, view } = ctx;
   studio.snap.operators = ['simple', 'low', 'high', 'extra'].map(type => ({ id: 'embedded:' + type, type,
     label: type[0].toUpperCase() + type.slice(1), group: type === 'extra' ? 'Fixed' : '',
-    summary: 'About ' + type, words: type === 'low' ? 'bass' : '' }));
+    summary: 'About ' + type, words: type === 'low' ? 'bass' : '', link: '', source: 'embedded',
+    details: [], problems: [], locked: '', help: null }));
   view.update({ studio, live });
   view.click('Groups');
   return ctx;
@@ -372,17 +374,107 @@ test('create a group from an operator and undo consecutive moves without losing 
   view.close();
 });
 
-test('manifest groups link to operator details only while it is safe to leave settings', () => {
-  const { view, studio, live, field } = preview();
-  const opened = [];
-  view.update({ studio, live, onDetails: id => opened.push(id) });
+test('operator edits from the preview keep the family draft, selected row, platform and undo history', () => {
+  const { view, studio, live, field, sent } = preview();
+  view.click('Mac');
+  act(() => field({ 'aria-label': 'Move Filters left' }).props.onClick());
   view.click('Extra');
   view.click('Operator Details');
-  assert.deepEqual(opened, ['embedded:extra']);
-  act(() => field({ 'aria-label': 'Move Filters left' }).props.onClick());
-  assert.equal(view.button('Operator Details'), undefined);
+  assert.deepEqual(sent, [{ type: 'open', id: 'embedded:extra' }]);
+  assert.equal(field({ 'aria-label': 'Group' }).props.value, 'Fixed');
+  view.click('← Back to preview');
+  view.click('Low');
+  view.click('Edit operator');
+  assert.match(textOf(view.root), /family settings are still a draft/);
+  const label = () => field({ 'aria-label': 'Label' });
+  act(() => label().props.onChange({ target: { value: 'Low Pass' } }));
+  act(() => label().props.onBlur());
+  assert.deepEqual(sent.at(-1), { type: 'edit', edits: [{
+    id: 'embedded:low', field: 'label', expected: 'Low', value: 'Low Pass',
+  }] });
+  studio.snap.operators = studio.snap.operators.map(o => o.type === 'low' ? { ...o, label: 'Low Pass' } : o);
+  studio.answers++;
+  view.update({ studio, live });
+  view.click('← Back to preview');
+  assert.equal(field({ 'aria-label': 'Group 1' }).props.value, 'Filters');
+  assert.equal(view.button('Low Pass').props['aria-pressed'], true);
+  assert.equal(view.button('Mac').props['aria-pressed'], true);
+  assert.equal(sent.some(m => m.type === 'savesettings'), false);
   view.click('Undo move');
-  assert.ok(view.button('Operator Details'));
+  assert.equal(field({ 'aria-label': 'Group 1' }).props.value, 'Basic');
+  assert.ok(view.button('Low Pass'));
+  assert.ok(view.button('Save family settings').props.disabled);
+  view.close();
+});
+
+test('preview editing follows stable IDs across search, duplicate labels, hidden operators and file sources', () => {
+  const { view, studio, live, sent, field, type } = preview();
+  studio.snap.operators[1].source = 'folder';
+  studio.snap.operators[1].id = 'folder:low';
+  studio.snap.operators[1].label = 'Simple';
+  live.config.tables.os_incompatible.low = { exclude: 1 };
+  view.update({ studio, live });
+  view.click('Labels');
+  view.click('1 hidden');
+  const input = { 'aria-label': 'Search OP Create' };
+  type(input, 'bass');
+  act(() => field({ 'aria-label': 'Select low' }).props.onDoubleClick());
+  assert.equal(view.button('Next'), undefined);
+  assert.deepEqual(sent.at(-1), { type: 'open', id: 'folder:low' });
+  view.click('← Back to preview');
+  assert.equal(field(input).props.value, 'bass');
+  view.click('Show the file');
+  assert.deepEqual(sent.at(-1), { type: 'locate', id: 'folder:low' });
+  view.click('Edit operator');
+  studio.snap.operators[1].words = '';
+  view.update({ studio, live });
+  view.click('← Back to preview');
+  assert.equal(field(input).props.value, '');
+  assert.equal(field({ 'aria-label': 'Select low' }).props['aria-pressed'], true);
+  assert.equal(view.button('Labels').props['aria-selected'], true);
+  view.click('Done');
+  assert.equal(view.button('Edit operator'), undefined);
+  view.close();
+});
+
+test('a late edit reply reveals the returning operator unless the user has entered a new search', () => {
+  for (const next of ['', 'simple']) {
+    const { view, studio, live, field, type } = preview();
+    const search = { 'aria-label': 'Search OP Create' };
+    type(search, 'bass');
+    view.click('Low');
+    view.click('Edit operator');
+    type({ 'aria-label': 'Search words' }, 'vocal');
+    act(() => field({ 'aria-label': 'Search words' }).props.onBlur());
+    view.click('← Back to preview');
+    assert.equal(field(search).props.value, 'bass');
+    if (next) type(search, next);
+    studio.snap.operators = studio.snap.operators.map(o => o.type === 'low' ? { ...o, words: 'vocal' } : o);
+    studio.answers++;
+    view.update({ studio, live });
+    assert.equal(field(search).props.value, next);
+    if (!next) assert.equal(view.button('Low').props['aria-pressed'], true);
+    else assert.equal(view.button('Low'), undefined);
+    view.close();
+  }
+});
+
+test('selection on any tab supports source lookup, read-only details and disconnected previews', () => {
+  const { view, studio, live, sent } = preview();
+  view.click('Menu');
+  view.click('OP Create preview');
+  view.click('Simple');
+  view.click('Show in TouchDesigner');
+  assert.deepEqual(sent, [{ type: 'locate', id: 'embedded:simple' }]);
+  studio.snap.operators[0].locked = 'Invalid manifest';
+  view.update({ studio, live });
+  view.click('View operator');
+  assert.ok(view.root.findByProps({ 'aria-label': 'Label' }).props.disabled);
+  view.click('← Back to preview');
+  studio.link = 'lost';
+  view.update({ studio, live });
+  assert.ok(view.button('View operator').props.disabled);
+  assert.ok(view.button('Show in TouchDesigner').props.disabled);
   assert.ok(view.button('Save family settings').props.disabled);
   view.close();
 });
