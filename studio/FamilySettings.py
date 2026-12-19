@@ -12,15 +12,38 @@ INFO_HELP = ('Holds family_info, settings, group_mapping, label_replacements and
              'When empty the family uses the DATs inside it.')
 POSITIONS = {'family_info': (0, 0), 'settings': (200, 0), 'group_mapping': (400, 0),
              'label_replacements': (200, -200), 'os_incompatible': (400, -200)}
-# Stock v1.0.1 TDX template. Never replace custom code to upgrade a template.
-STOCK_CONFIG = 'ba76538fb097dccd387d9979df1fcc46957fe5382f1731282aaa732eeb026601'
-STOCK_WATCH = 'dfbe51bee373cb3d6550c011a80968ccf75cc8b30945a15e8ae3b37198077ba4'
+# Stock v1.0.1 TDX template. Keep custom code (including its comments) intact.
+STOCK_CONFIG = 'f516f16aa1908c8dc2e3b56372527993b08798b691ca7663d9dd2eb5e17c01b0'
+STOCK_WATCH = '92e1367300dbb78d34235a3652a5293b95d9e2da740dc645c401d11d4da4a23b'
+STOCK_MANAGERS = (
+	('OpManager', 'd4b65f082ecbd0a2a551597276c0a35a3be1a3f1b4afdaed7092416ff2bf4232'),
+	('ShortcutManager', '10f2877769ce68c7d40be876a484475588e1f12cd6d7a0e98953db391dbb5476'),
+)
 
 
 def _hash(dat: DAT) -> str:
-	lines = dat.text.split("Info Header End'''")[-1].splitlines()
-	body = '\n'.join(line.rstrip() for line in lines if line.strip() and not line.lstrip().startswith('#'))
+	body = dat.text.split("Info Header End'''")[-1].strip().replace('\r', '')
 	return hashlib.sha256(body.encode()).hexdigest()
+
+
+def prepare_template(studio: COMP, staged: COMP, refused: type) -> None:
+	"""Only on a non-cooking template copy, never on a user's family or the active registry."""
+	registry = staged.op('TDXFamRegistry')
+	if registry.par['Version'] is None or registry.par.Version.eval() != '1.0.1':
+		return
+	# In 1.0.1 external state rules can fail to serialize and callback objects can be
+	# mistaken for parameter names. Carry the fixes into clean receiving projects too.
+	sources = [('TDXFamRegistry/' + name, 'Family' + name, stock) for name, stock in STOCK_MANAGERS]
+	sources.extend((('src/config_system', 'FamilyConfig', STOCK_CONFIG),
+	                ('config_datexec_dat', 'FamilyWatch', STOCK_WATCH)))
+	for path, name, stock in sources:
+		dat = staged.op(path)
+		if not dat or not dat.isDAT or _hash(dat) != stock or dat.par.file.eval():
+			continue
+		module = studio.op(name)
+		if not module or not module.text.strip():
+			raise refused('Run scripts/migrations/studio_authoring.py to install ' + name + '.')
+		dat.text = module.text
 
 
 def check_info(family: COMP, config: DAT, watch: DAT, refused: type) -> COMP | None:

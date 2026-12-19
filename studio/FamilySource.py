@@ -300,6 +300,10 @@ class FamilySource:
 			template.par.enableexternaltox = 0
 			template.par.externaltox = ''
 			self.layout.detach_template(template)
+			settings = self.studio.op('FamilySettings')
+			if settings is None:
+				raise self.refused('Run scripts/migrations/studio_authoring.py before making a new family.')
+			settings.module.prepare_template(self.studio, template, self.refused)
 			yield template
 		finally:
 			holder.destroy()
@@ -333,8 +337,6 @@ class FamilySource:
 				masters.allowCooking = 0
 				family.par.Opcomp = masters
 			settings = self.studio.op('FamilySettings')
-			if settings is None:
-				raise self.refused('Run scripts/migrations/studio_authoring.py before making a new family.')
 			info = settings.module.attach_info(self.studio, family, (400, 0), self.refused)
 			settings.module.annotate(holder, 'family_package', 'Family package', holder.children)
 			spot = self.free_spot(network, holder.nodeWidth, holder.nodeHeight, 0, 0)

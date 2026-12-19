@@ -102,6 +102,12 @@ from the configured repository. The template must bundle `TDXFamRegistry`.
 **Review package** shows the destination. **Create and install** selects the
 package in its original network so working copies stay outside the release.
 
+For the stock 1.0.1 template, Studio updates the config reader, watcher
+and handling of external state rules and shortcut callbacks in the **new
+copy** during creation or migration. The original template file and active
+registry stay untouched. An older registry already running in a receiving
+project still needs the corresponding runtime fixes.
+
 ### Editing a family
 
 Choose **Settings** to change the name, version, color, operator sources,

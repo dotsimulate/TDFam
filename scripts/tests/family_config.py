@@ -37,6 +37,40 @@ class Family:
         self.op = self.children.get
 
 
+def test_template():
+    """Only stock, self-contained DATs in a new 1.0.1 copy receive the compatibility fixes."""
+    api = runpy.run_path('studio/FamilySettings.py')
+    prepare = api['prepare_template']
+    version = '1.0.1'
+
+    class Params:
+        def __getitem__(self, key):
+            return getattr(self, key, None)
+
+    def script(text, link=''):
+        return NS(text=text, isDAT=True, par=NS(file=NS(eval=lambda: link)))
+
+    registry = NS(par=Params())
+    registry.par.Version = NS(eval=lambda: version)
+    original = script('old code')
+    digest = api['_hash'](original)
+    prepare.__globals__['STOCK_MANAGERS'] = [('OpManager', digest), ('ShortcutManager', digest)]
+    modules = {'TDXFamRegistry': registry, 'TDXFamRegistry/OpManager': original,
+               'TDXFamRegistry/ShortcutManager': script('old code\n# custom')}
+    staged = NS(op=modules.get)
+    studio = NS(op=lambda name: script('fixed ' + name))
+    prepare(studio, staged, ValueError)
+    assert original.text == 'fixed FamilyOpManager'
+    assert modules['TDXFamRegistry/ShortcutManager'].text.endswith('# custom')
+    linked = modules['TDXFamRegistry/OpManager'] = script('old code', 'project.py')
+    prepare(studio, staged, ValueError)
+    assert linked.text == 'old code'
+    version = '1.0.2'
+    newer = modules['TDXFamRegistry/OpManager'] = script('old code')
+    prepare(studio, staged, ValueError)
+    assert newer.text == 'old code'
+
+
 def test_config():
     api = runpy.run_path('install_scripts/src/config_system.py')
     for sibling in (None, Family(api)):
@@ -91,5 +125,6 @@ def test_config():
 
 
 if __name__ == '__main__':
+    test_template()
     test_config()
-    print('Passed internal and sibling config, callback edits, JSON, legacy tables and rollback')
+    print('Passed stock template guards, internal and sibling config, callback edits, JSON, legacy tables and rollback')

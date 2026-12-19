@@ -9,7 +9,8 @@ family or upgrades a distributed TDFam/TDXFam. Safe to run again.
 
 DRY_RUN = False
 SEARCH_ROOT = '/'
-MODULE_NAMES = ('FamilyLayout', 'FamilyMigrate', 'FamilySettings', 'FamilyConfig', 'FamilyWatch')
+MODULE_NAMES = ('FamilyLayout', 'FamilyMigrate', 'FamilySettings', 'FamilyConfig', 'FamilyWatch',
+                'FamilyOpManager', 'FamilyShortcutManager')
 
 
 def migrate_studio_authoring(dry_run: bool = DRY_RUN) -> dict:
