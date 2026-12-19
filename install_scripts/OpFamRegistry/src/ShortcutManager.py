@@ -75,7 +75,8 @@ class ShortcutManager:
 				_action = self.shortcutDict[shortcutName].get((_famName, _opType), None)
 				if _action is None:
 					continue
-				if isinstance(_action, dict):
+				# TDStoreTools wraps callback objects when they enter shortcutDict.
+				if isinstance(_action, (dict, DependDict)):
 					self._execCallback(_op, _action, shortcutName, _famName, _opType)
 				else:
 					self._execParToggle(_op, _action)

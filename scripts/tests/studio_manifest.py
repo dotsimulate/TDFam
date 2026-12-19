@@ -1,10 +1,13 @@
 """Run from the root without TouchDesigner. Verify the registry's per-key precedence and undo."""
+from collections import UserDict, UserList
 from contextlib import nullcontext
 import json
 from pathlib import Path
 import runpy
+import sys
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace as NS
+from unittest.mock import patch
 
 
 def test_manifest():
@@ -69,6 +72,29 @@ def test_manifest():
         assert Manifest(store, key).document == m.document
 
 
+def test_registry():
+    # TD wraps nested sidecar data in dependency objects, including shortcut callbacks.
+    helpers = dict.fromkeys(('REGISTRY_NAME', 'LEGACY_REGISTRY_NAME', 'sanitize_name',
+                             'ensure_manifest_tags', 'apply_family_color', 'resolve_op_type'))
+    modules = dict(RegistryHelpers=NS(**helpers), TDStoreTools=NS(DependDict=UserDict, DependSet=set))
+    with patch.dict(sys.modules, modules):
+        manager = runpy.run_path('install_scripts/OpFamRegistry/src/OpManager.py')['OpManager'](None, None)
+        shortcut = runpy.run_path('install_scripts/OpFamRegistry/src/ShortcutManager.py')['ShortcutManager']
+    dats = {key: NS(text='{}') for key in ('StateRetain', 'Shortcuts', 'ParRetain')}
+    manifest = NS(op=dats.get)
+    state = UserDict({'.': UserDict({'storage': UserList(['config'])})})
+    action = UserDict({'callback': 'onTest'})
+    assert manager._validate_StateRetain(None, None, manifest, state) == {'.': {'storage': ['config']}}
+    assert json.loads(dats['StateRetain'].text) == {'.': {'storage': ['config']}}
+    assert manager._validate_Shortcuts(None, None, manifest, UserDict({'ctrl.r': action})) == {'ctrl.r': {'callback': 'onTest'}}
+    events = []
+    probe = NS(shortcutDict={'ctrl.r': {('Wave', 'test'): action}}, currentOps=['copy'],
+               _getFamOpType=lambda _: ('Wave', 'test'), _execCallback=lambda *args: events.append(args))
+    shortcut.onShortcut(probe, 'ctrl.r')
+    assert events == [('copy', action, 'ctrl.r', 'Wave', 'test')]
+
+
 if __name__ == '__main__':
     test_manifest()
+    test_registry()
     print('Passed embedded, sidecar and shared manifest editing, override precedence, stale saves and undo')

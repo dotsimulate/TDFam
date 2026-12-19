@@ -297,7 +297,8 @@ class OpManager:
 			for k, v in external_shortcuts.items():
 				if k not in _dict:
 					_dict[k] = v
-			_Shortcuts.text = json.dumps(self._unwrap_for_json(_dict), indent=4)
+			_dict = self._unwrap_for_json(_dict)
+			_Shortcuts.text = json.dumps(_dict, indent=4)
 		return _dict
 
 	def _validate_StateRetain(self, family_owner, _op, manifest, external_stateretain=None):
@@ -312,6 +313,7 @@ class OpManager:
 			for k, v in external_stateretain.items():
 				if k not in _dict:
 					_dict[k] = v
+			_dict = self._unwrap_for_json(_dict)
 			_StateRetain.text = json.dumps(_dict, indent=4)
 		return _dict
 
@@ -327,7 +329,8 @@ class OpManager:
 			for k, v in external_parretain.items():
 				if k not in _dict:
 					_dict[k] = v
-			_ParRetain.text = json.dumps(self._unwrap_for_json(_dict), indent=4)
+			_dict = self._unwrap_for_json(_dict)
+			_ParRetain.text = json.dumps(_dict, indent=4)
 		return _dict
 
 	def deployManifests(self, family_owner):
