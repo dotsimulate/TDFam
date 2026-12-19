@@ -10,7 +10,7 @@ family or upgrades a distributed TDFam/TDXFam. Safe to run again.
 DRY_RUN = False
 SEARCH_ROOT = '/'
 MODULE_NAMES = ('FamilyLayout', 'FamilyMigrate', 'FamilySettings', 'FamilyConfig', 'FamilyWatch',
-                'FamilyOpManager', 'FamilyShortcutManager')
+                'FamilyOpManager', 'FamilyShortcutManager', 'OperatorRename')
 UPDATED_STUDIO = ('FamilySource', 'FamilyRelease', 'ReleaseRules', 'OperatorFile', 'OperatorStore',
                   'OperatorPromote', 'StudioExt', 'page')
 

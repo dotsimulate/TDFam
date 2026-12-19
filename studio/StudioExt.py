@@ -619,6 +619,39 @@ class StudioExt:
 	def _networkPane(self):
 		return next((p for p in ui.panes if p.type == PaneType.NETWORKEDITOR), None)
 
+	def RenameOperator(self, old, new, expected=None, family=None, row_id=None):
+		"""Review a type rename. Pass the returned stamp as expected to commit that exact review."""
+		store = self._store(family)
+		module = self.ownerComp.op('OperatorRename')
+		if not module:
+			raise self._module.EditRefused('Run scripts/migrations/studio_rename.py to install type renaming.')
+		job = module.module.OperatorRename(
+			store, self._promoter(store), self.ownerComp.op('FamilyConfig').module,
+			row_id or store.RowOf(old), old, new, confirm=expected is not None)
+		if expected is None:
+			return job.plan
+		if expected != job.plan['stamp']:
+			raise self._module.EditRefused('The operator or its references changed. Review the rename again.')
+		result = self._applyRename(job, True)
+		self._remember(job)
+		return result
+
+	def _applyRename(self, job, forward):
+		# Let a settings draft follow exactly this change, without accepting unrelated callback edits.
+		try:
+			stamp = self.ownerComp.op('FamilySettings').module.describe(
+				job.store, self.ownerComp.op('FamilyConfig').module)['stamp']
+		except (ValueError, TypeError, IndexError):
+			stamp = None
+		event = job.applyRename(forward)
+		snap = self._snapshot()
+		if snap['path'] == job.store.family.path:
+			if event['oldId'] in self._droppedPars:
+				self._droppedPars[event['id']] = self._droppedPars.pop(event['oldId'])
+			snap['renamed'] = dict(event, settingsBefore=stamp)
+		self._broadcast(snap)
+		return event
+
 	def _mastersChanged(self):
 		self._lastChanges = None      # they can belong to a master that is gone
 		self._broadcast(self._snapshot())
@@ -872,6 +905,20 @@ class StudioExt:
 	def _onOpenMessage(self, client, message):
 		self._send(client, self._describeParameters(message['id']))
 		self._sendCopies(client, message['id'])
+
+	def _onRenameMessage(self, client, message):
+		store = self._store()
+		if message.get('path') != store.family.path or not message.get('id'):
+			raise self._module.EditRefused('The selected family changed. Reopen this operator.')
+		confirm = message.get('confirmed') is True
+		result = self.RenameOperator(message.get('from'), message.get('to'),
+		                             (message.get('stamp') or '') if confirm else None,
+		                             store.family, message['id'])
+		if confirm:
+			self._send(client, {'type': 'result', 'ok': True, 'undo': True, 'request': message.get('request'),
+			                    'text': 'Renamed %s to %s.' % (result['from'], result['to'])})
+		else:
+			self._send(client, dict(result, type='renameplan', request=message.get('request')))
 
 	def _onManifestMessage(self, client, message):
 		store = self._store()
@@ -1243,12 +1290,17 @@ class StudioExt:
 			# Something else was done since then, so undo only this edit
 			self.restoreChanges(changes, True)
 
+	def _remember(self, changes):
+		ui.undo.startBlock(UNDO_NAME)
+		try:
+			ui.undo.addCallback(on_undo, {'studio': self.ownerComp, 'changes': changes})
+		finally:
+			ui.undo.endBlock()
+		self._lastChanges = changes
+
 	def _recordEdits(self, changes, parameter_ids=()):
 		if changes:
-			ui.undo.startBlock(UNDO_NAME)
-			ui.undo.addCallback(on_undo, {'studio': self.ownerComp, 'changes': changes})
-			ui.undo.endBlock()
-			self._lastChanges = changes
+			self._remember(changes)
 			self._familyChanged(parameter_ids)
 
 	def _onEditMessage(self, client, message):
@@ -1262,6 +1314,14 @@ class StudioExt:
 			'text': 'Saved %s.' % name if changes else 'Nothing to save.'})
 
 	def restoreChanges(self, changes, is_undo):
+		if hasattr(changes, 'applyRename'):
+			try:
+				event = self._applyRename(changes, not is_undo)
+				text = 'Renamed %s to %s.' % (event['from'], event['to'])
+			except self._module.EditRefused as exc:
+				text = 'Could not restore the type. %s' % exc
+			self._broadcast({'type': 'notice', 'text': text})
+			return
 		skipped = self._module.restore(changes, is_undo)
 		self._familyChanged()
 		text = 'Undone.' if is_undo else 'Redone.'
@@ -1321,6 +1381,7 @@ class StudioExt:
 			snap['problem'], snap['fix'] = str(e), e.fix
 			return snap
 		settings, config = self.ownerComp.op('FamilySettings'), self.ownerComp.op('FamilyConfig')
+		snap['canRename'] = bool(settings and config and self.ownerComp.op('OperatorRename'))
 		if settings and config:
 			snap['callbacks'] = settings.module.callbacks(store.family)
 			try:

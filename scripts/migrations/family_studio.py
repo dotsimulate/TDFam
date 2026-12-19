@@ -93,6 +93,7 @@ MODULES = (
 	('FamilyWatch', textDAT, 'install_scripts/config_datexec.py', 'python', 1000, -600),
 	('FamilyOpManager', textDAT, 'install_scripts/OpFamRegistry/src/OpManager.py', 'python', 1200, 0),
 	('FamilyShortcutManager', textDAT, 'install_scripts/OpFamRegistry/src/ShortcutManager.py', 'python', 1200, -200),
+	('OperatorRename', textDAT, 'studio/OperatorRename.py', 'python', 1200, -400),
 )
 
 # name, style, label, default, help
