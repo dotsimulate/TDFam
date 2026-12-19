@@ -54,6 +54,9 @@
 .op-organize { margin: -4px 0 12px; }
 .op-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }
 .op-pair { display: inline-flex; gap: 6px; align-items: center; max-width: 100%; }
+.op-pair:has(input) { flex-wrap: wrap; }
+.op-pair .field { width: 150px; min-width: 0; }
+.op-pair .warning { font-size: 13px; }
 .op-controls .select { max-width: min(220px, 100%); }
 .op-controls strong { color: var(--foreground); margin-left: 6px; max-width: 22ch; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
 .op-controls .btn { padding: 4px 10px; }

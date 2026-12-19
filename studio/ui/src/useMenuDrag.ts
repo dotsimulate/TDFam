@@ -63,7 +63,8 @@ export function useMenuDrag(enabled: boolean, menu: Menu, custom: boolean,
     }
     const item = menu.items.find(i => i.op.id === from.source);
     if (!item || (item.op.group && item.group !== name)) return;
-    if (!name || (!custom && item.group !== name)) return { name };
+    const automatic = menu.columns.find(c => c.name === name)?.automatic;
+    if (!name || ((!custom || automatic) && item.group !== name)) return { name };
     const entries = Array.from(col.querySelectorAll<HTMLElement>('[data-op-id]'))
       .filter(el => el.dataset.opId !== from.source);
     const before = entries.findIndex(el => {

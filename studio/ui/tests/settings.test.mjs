@@ -75,7 +75,10 @@ test('OP Create follows unsaved family, group, label and platform settings and n
 test('arranging columns and operators changes only the draft until Save and preserves the other tables', () => {
   const { view, sent, live, field } = preview();
   const press = name => act(() => field({ 'aria-label': name }).props.onClick());
-  const assign = (name, value) => act(() => field({ 'aria-label': 'Group for ' + name }).props.onChange(value));
+  const assign = (name, value) => {
+    const select = field({ 'aria-label': 'Group for ' + name });
+    act(() => select.props.onChange(select.props.choices.find(c => c.label === value).value));
+  };
   const types = i => field({ 'aria-label': 'Operator types ' + i }).props.value;
   press('Move Filters left');
   assert.equal(types(1), 'low');
@@ -106,7 +109,7 @@ test('hidden operators stay accessible, a manual move can be discarded and a sta
   assert.equal(view.button('High'), undefined);
   view.click('1 hidden');
   view.click('High');
-  act(() => field({ 'aria-label': 'Group for high' }).props.onChange('Basic'));
+  act(() => field({ 'aria-label': 'Group for high' }).props.onChange('0'));
   assert.equal(field({ 'aria-label': 'Operator types 1' }).props.value, 'simple, high');
   view.click('Discard changes');
   assert.equal(field({ 'aria-label': 'Operator types 1' }).props.value, 'simple');
@@ -118,6 +121,46 @@ test('hidden operators stay accessible, a manual move can be discarded and a sta
   view.click('Reload');
   assert.equal(field({ 'aria-label': 'Group 1' }).props.value, 'Basic');
   assert.equal(sent.length, 0);
+  view.close();
+});
+
+test('create a group from an operator and undo consecutive moves without losing earlier form edits', () => {
+  const { view, sent, field, type } = preview();
+  view.click('Menu');
+  type({ id: 'summary' }, 'Saved separately');
+  view.click('Groups');
+  view.click('High');
+  act(() => field({ 'aria-label': 'Group for high' }).props.onChange('new'));
+  type({ 'aria-label': 'New group name' }, 'Filters');
+  assert.ok(view.button('Create').props.disabled);
+  type({ 'aria-label': 'New group name' }, 'Motion');
+  view.click('Create');
+  assert.equal(field({ 'aria-label': 'Operator types 3' }).props.value, 'high');
+  act(() => field({ 'aria-label': 'Move Motion left' }).props.onClick());
+  assert.equal(field({ 'aria-label': 'Group 2' }).props.value, 'Motion');
+  view.click('Undo move');
+  assert.equal(field({ 'aria-label': 'Group 3' }).props.value, 'Motion');
+  view.click('Undo move');
+  assert.equal(view.button('Undo move'), undefined);
+  assert.equal(view.root.findAllByProps({ 'aria-label': 'Group 3' }).length, 0);
+  view.click('Save family settings');
+  assert.equal(sent[0].config.family_info.summary, 'Saved separately');
+  assert.deepEqual(Object.keys(sent[0].config.tables.group_mapping), ['Basic', 'Filters']);
+  view.close();
+});
+
+test('manifest groups link to operator details only while it is safe to leave settings', () => {
+  const { view, studio, live, field } = preview();
+  const opened = [];
+  view.update({ studio, live, onDetails: id => opened.push(id) });
+  view.click('Extra');
+  view.click('Operator Details');
+  assert.deepEqual(opened, ['embedded:extra']);
+  act(() => field({ 'aria-label': 'Move Filters left' }).props.onClick());
+  assert.equal(view.button('Operator Details'), undefined);
+  view.click('Undo move');
+  assert.ok(view.button('Operator Details'));
+  assert.ok(view.button('Save family settings').props.disabled);
   view.close();
 });
 

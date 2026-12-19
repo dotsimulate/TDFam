@@ -70,17 +70,32 @@ function imported(current: FamilyConfig, input: Record<string, unknown>): Family
   return result as FamilyConfig;
 }
 
-export function FamilySettings({ studio, live }: { studio: Studio; live: Settings }) {
+export function FamilySettings({ studio, live, onDetails }: { studio: Studio; live: Settings; onDetails?: (id: string) => void }) {
   const edit = useDraft(studio, live, form);
   const { value: data, base } = edit;
   const [tab, setTab] = useState<typeof tabs[number]>('Family');
   const [preview, setPreview] = useState<boolean>();
+  const [moves, setMoves] = useState<{ before: Form | null; after: Form }[]>([]);
   const showPreview = preview ?? (tab === 'Groups' || tab === 'Labels' || tab === 'Compatibility');
   const [move, setMove] = useState<Settings | null>(null);
   const [json, setJson] = useState<{ config: FamilyConfig; base: Settings; form: Form } | null>(null);
   const { values, settings, info } = data;
   const locked = (...names: (keyof FamilyValues)[]) => names.some(key => base.locked.includes(key));
   const change = (patch: Partial<Form>) => edit.change({ ...data, ...patch });
+  // Only consecutive preview gestures are undoable here. A raw edit, reload,
+  // JSON import or successful save replaces the draft and invalidates the stack.
+  const canUndo = moves.length > 0 && moves[moves.length - 1].after === data;
+  const arrange = (patch: Partial<Form>) => {
+    const after = { ...data, ...patch };
+    setMoves([...(canUndo ? moves.slice(-19) : []), { before: edit.dirty ? data : null, after }]);
+    edit.change(after);
+  };
+  const undo = () => {
+    const { before } = moves[moves.length - 1];
+    setMoves(moves.slice(0, -1));
+    if (before) edit.change(before);
+    else edit.reset();
+  };
   const set = (patch: Partial<FamilyValues>) => change({ values: { ...values, ...patch } });
   const setInfo = (patch: Partial<FamilyConfig['family_info']>) => change({ info: { ...info, ...patch } });
   const setting = (key: string, value: string) => change({ settings: { ...settings, [key]: value } });
@@ -120,7 +135,7 @@ export function FamilySettings({ studio, live }: { studio: Studio; live: Setting
     <fieldset disabled={edit.busy}>
       {showPreview && <OpCreatePreview draft={data} operators={studio.snap?.operators ?? []}
         platform={studio.snap?.platform ?? 'windows'} organize={tab === 'Groups'} onOrganize={() => setTab('Groups')}
-        onChange={change}
+        onChange={arrange} onUndo={canUndo ? undo : undefined} onDetails={edit.dirty ? undefined : onDetails}
         sourcesChanged={values.Opcomp !== base.values.Opcomp || values.Opfolder !== base.values.Opfolder} />}
       {tab === 'Family' && <>
         {live.moveTo && <div className="bar">

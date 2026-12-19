@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { buildMenu, matches, menuSort, moveColumn, moveItem, type Layout, type MenuItem, type Platform } from './opCreate';
 import { Select } from './Select';
 import { useMenuDrag } from './useMenuDrag';
@@ -12,6 +12,8 @@ interface Props {
   organize: boolean;
   onOrganize: () => void;
   onChange: (patch: Partial<Layout>) => void;
+  onUndo?: () => void;
+  onDetails?: (id: string) => void;
   sourcesChanged: boolean;
 }
 
@@ -25,7 +27,7 @@ function familyColors(values: FamilyValues) {
 
 /** Based on website-redesign's OP Create dialog. Stay on this family, even when searching.
  * Everything here uses the unsaved settings and the currently installed operators. */
-export function OpCreatePreview({ operators, draft, platform: initial, organize, onOrganize, onChange, sourcesChanged }: Props) {
+export function OpCreatePreview({ operators, draft, platform: initial, organize, onOrganize, onChange, onUndo, onDetails, sourcesChanged }: Props) {
   const [platform, setPlatform] = useState(initial);
   const [query, setQuery] = useState('');
   const [showHidden, setShowHidden] = useState(false);
@@ -34,9 +36,9 @@ export function OpCreatePreview({ operators, draft, platform: initial, organize,
   const field = useRef<HTMLInputElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const family = draft.values.Family.trim() || 'Family';
-  const menu = buildMenu(operators, draft, platform);
+  const menu = useMemo(() => buildMenu(operators, draft, platform), [operators, draft, platform]);
   const searching = !!query.trim();
-  const columns = menu.columns.map(col => ({ ...col, items: col.items.filter(item => matches(item, query, family)) }))
+  const columns = menu.columns.map(col => searching ? { ...col, items: col.items.filter(item => matches(item, query, family)) } : col)
     .filter(col => col.items.length || (organize && col.configured && !searching));
   const visible = columns.flatMap(col => col.items);
   const hidden = showHidden ? menu.hidden.filter(item => matches(item, query, family)) : [];
@@ -46,8 +48,8 @@ export function OpCreatePreview({ operators, draft, platform: initial, organize,
   const active = chosen ?? all[0];
   const sort = draft.settings.sort_within_group ?? 'alphabetical';
   const named = menu.columns.filter(col => col.name);
-  const siblings = chosen && !chosen.hidden && chosen.group
-    ? named.find(col => col.name === chosen.group)?.items ?? [] : [];
+  const selectedColumn = chosen && !chosen.hidden && chosen.group ? named.find(col => col.name === chosen.group) : undefined;
+  const siblings = selectedColumn?.items ?? [];
   const position = chosen ? siblings.indexOf(chosen) : -1;
   const arrange = organize && !menu.issue && !searching;
 
@@ -170,11 +172,12 @@ export function OpCreatePreview({ operators, draft, platform: initial, organize,
     <div className="op-strip">
       <strong title={family}>{family}</strong>
       {sourcesChanged && <span>Showing current sources until you save.</span>}
+      {organize && onUndo && <button className="link push" type="button" onClick={onUndo}>Undo move</button>}
       {!organize && <button className="link push" type="button" onClick={onOrganize}>Arrange groups</button>}
     </div>
     <div className="op-results" ref={panel} data-arrange={arrange} data-dragging={!!drag} {...events}>
       {columns.map(col => <div key={col.name} className={'op-column ' + indicator(col.name)} data-group={col.name}>
-        {col.name && header(col.name)}
+        {col.name ? header(col.name) : organize && !!named.length && <div className="op-group">Ungrouped</div>}
         {col.items.map(entry)}
         {!col.items.length && <div className="op-vacant">{arrange ? 'Drop here' : 'Empty group'}</div>}
       </div>)}
@@ -200,13 +203,12 @@ export function OpCreatePreview({ operators, draft, platform: initial, organize,
       </div>
       {menu.issue ? <span className="warning">{menu.issue}</span> : chosen ? <>
         <strong className="mono" title={chosen.op.type}>{chosen.op.type}</strong>
-        {chosen.op.group ? <span className="note">Group set in Operator Details.</span> : <div className="op-pair">
-          <span className="dim">Group</span>
-          <Select aria-label={'Group for ' + chosen.op.type} value={chosen.mapped}
-            choices={[{ value: '', label: chosen.category ? 'Automatic · ' + chosen.category : 'Automatic' },
-              ...named.map(col => ({ value: col.name, label: col.name }))]}
-            onChange={group => move(chosen, group)} />
-        </div>}
+        {chosen.op.group ? <span className="note">
+          {onDetails ? <>Group set in <button type="button" className="link" onClick={() => onDetails(chosen.op.id)}>Operator Details</button>.</>
+            : 'Group set in Operator Details. Save or discard changes to open it.'}
+        </span> : <GroupPicker key={chosen.op.id} item={chosen}
+          names={named.filter(col => !col.automatic || chosen.category).map(col => col.name)}
+          onChoose={group => move(chosen, group)} />}
         {position >= 0 && siblings.length > 1 && <div className="op-pair">
           <button className="btn" type="button" disabled={!arrange || position === 0} title="Move up in manual order"
             aria-label={'Move ' + chosen.op.type + ' up'} onClick={() => move(chosen, chosen.group, position - 1)}>↑</button>
@@ -214,11 +216,44 @@ export function OpCreatePreview({ operators, draft, platform: initial, organize,
             aria-label={'Move ' + chosen.op.type + ' down'} onClick={() => move(chosen, chosen.group, position + 1)}>↓</button>
         </div>}
         <button type="button" className="link push" onClick={() => select('')}>Done</button>
-      </> : <span className="note">Drag headers or operators, or select an operator to change its group.</span>}
+      </> : <span className="note">{named.length ? 'Drag headers or operators, or select an operator to change its group.' :
+        'Select an operator to start a new group or add a group below.'}</span>}
     </div>
     {searching && <p className="note">Clear the search to reorder operators or groups.</p>}
+    {selectedColumn?.automatic && siblings.length > 1 &&
+      <p className="note">Reordering this column saves “{selectedColumn.name}” as a named group.</p>}
+    {chosen && sort === 'custom' && chosen.key.toLowerCase() !== chosen.name.toLowerCase() &&
+      <p className="note">TouchDesigner uses <code>{chosen.key}</code> for grouping and <code>{chosen.name}</code> for sorting.</p>}
     {!searching && !menu.issue && sort !== 'custom' && named.some(col => col.items.length > 1) &&
       <p className="note">Moving a row switches sorting to Order in Groups for the whole family.</p>}
   </div>}
   </>;
+}
+
+function GroupPicker({ item, names, onChoose }: { item: MenuItem; names: string[]; onChoose: (name: string) => void }) {
+  const [creating, setCreating] = useState(false);
+  const [name, setName] = useState('');
+  const trimmed = name.trim();
+  const duplicate = names.includes(trimmed);
+  // Use indices for the picker so an author's group can have any name, even "Automatic".
+  if (!creating) return <div className="op-pair">
+    <span className="dim">Group</span>
+    <Select aria-label={'Group for ' + item.op.type} value={String(names.indexOf(item.mapped))}
+      choices={[{ value: '-1', label: item.category ? 'Automatic · ' + item.category : 'Automatic' },
+        ...names.map((label, index) => ({ value: String(index), label })), { value: 'new', label: 'New group…' }]}
+      onChange={key => key === 'new' ? setCreating(true) : onChoose(names[Number(key)] ?? '')} />
+  </div>;
+  const close = () => { setCreating(false); setName(''); };
+  const create = () => { if (trimmed && !duplicate) { onChoose(trimmed); close(); } };
+  return <div className="op-pair">
+    <input className="field" placeholder="New group" aria-label="New group name" autoFocus value={name}
+      onChange={e => setName(e.target.value)} onKeyDown={e => {
+        if (e.nativeEvent.isComposing) return;
+        if (e.key === 'Enter') { e.preventDefault(); create(); }
+        if (e.key === 'Escape') { e.preventDefault(); close(); }
+      }} />
+    <button className="btn" type="button" disabled={!trimmed || duplicate} onClick={create}>Create</button>
+    <button className="link" type="button" onClick={close}>Cancel</button>
+    {duplicate && <span className="warning" role="alert">Group already exists.</span>}
+  </div>;
 }

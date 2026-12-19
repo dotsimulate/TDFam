@@ -62,6 +62,16 @@ test('moving an operator removes duplicate membership and preserves unrelated, h
   assert.equal(byType(buildMenu(ops, { ...data, ...free }, 'windows'), 'd').group, 'Other');
 });
 
+test('dropping into the automatic column releases just the moved item and keeps other ungrouped entries automatic', () => {
+  const ops = ['left', 'middle', 'right', 'last'].map(t => op(t, t));
+  const data = { ...draft, groups: [['First', 'left, middle']], settings: { sort_within_group: 'custom', ungrouped_label: 'Loose' } };
+  const preview = buildMenu(ops, data, 'windows');
+  const moved = moveItem(data, preview, byType(preview, 'left'), 'Loose', 1);
+  assert.deepEqual(moved.groups, [['First', 'middle']]);
+  const relabel = buildMenu(ops, { ...data, ...moved, settings: { ungrouped_label: 'More' } }, 'windows');
+  assert.deepEqual(types(relabel), [['First', ['middle']], ['More', ['last', 'left', 'right']]]);
+});
+
 test('manual order uses op_name for rank and op_type for membership, including at the first position', () => {
   const preview = buildMenu(rows, layout, 'windows');
   const moved = moveItem(layout, preview, byType(preview, 'noisy'), 'Audio', 0);

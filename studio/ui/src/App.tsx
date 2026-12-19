@@ -165,7 +165,8 @@ export function App() {
             <Status studio={studio} />
           </div>
         : releasing ? <Release key={snap.path} studio={studio} />
-        : settings ? (snap.settings ? <FamilySettings key={snap.path} studio={studio} live={snap.settings} />
+        : settings ? (snap.settings ? <FamilySettings key={snap.path} studio={studio} live={snap.settings}
+            onDetails={id => { setTab('details'); open(id); }} />
           : <p className="warning">{snap.settingsProblem || 'Update Studio with scripts/migrations/studio_authoring.py.'}</p>)
         : current ? <OperatorPage studio={studio} operator={current} onBack={() => open(null)} onStep={step}
             tab={tab} setTab={setTab} />

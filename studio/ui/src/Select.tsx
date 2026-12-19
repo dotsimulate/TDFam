@@ -30,8 +30,9 @@ export function Select(p: SelectProps) {
 
   useLayoutEffect(() => {
     const menu = list.current;
-    const entry = open && menu?.children[open.index] as HTMLElement | undefined;
-    if (!menu || !entry) return;
+    if (!menu || !open) return;
+    const entry = menu.children[open.index] as HTMLElement | undefined;
+    if (!entry) return;
     const end = entry.offsetTop + entry.offsetHeight;
     if (entry.offsetTop < menu.scrollTop) menu.scrollTop = entry.offsetTop;
     else if (end > menu.scrollTop + menu.clientHeight) menu.scrollTop = end - menu.clientHeight;

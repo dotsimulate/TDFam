@@ -126,5 +126,5 @@ export function useDraft<T extends { stamp: string }, D>(studio: Studio, live: T
       <Status studio={studio} />
     </div>
   </div>;
-  return { value: draft?.value ?? convert(base), base, change, submit, actions, busy, dirty: !!draft, setError };
+  return { value: draft?.value ?? convert(base), base, change, reset, submit, actions, busy, dirty: !!draft, setError };
 }

@@ -27,6 +27,7 @@ export interface MenuItem {
 export interface Column {
   name: string;
   configured: boolean;
+  automatic: boolean;
   items: MenuItem[];
 }
 
@@ -73,7 +74,7 @@ export function buildMenu(operators: Operator[], draft: Layout, platform: Platfo
   // TD only applies "show ungrouped" if some operator actually has a group.
   const grouped = items.some(item => !!item.group);
   const columns = new Map<string, Column>();
-  for (const name of ranks.keys()) columns.set(name, { name, configured: true, items: [] });
+  for (const name of ranks.keys()) columns.set(name, { name, configured: true, automatic: false, items: [] });
   const hidden: MenuItem[] = [];
   items.sort((a, b) => compare(a.group || 'ZZZ', b.group || 'ZZZ') || compare(a.name, b.name));
   for (const item of items) {
@@ -82,8 +83,10 @@ export function buildMenu(operators: Operator[], draft: Layout, platform: Platfo
       item.group = settings.ungrouped_label ?? 'Other';
     }
     if (item.hidden) { hidden.push(item); continue; }
-    if (!columns.has(item.group)) columns.set(item.group, { name: item.group, configured: false, items: [] });
-    columns.get(item.group)!.items.push(item);
+    const column = columns.get(item.group) ?? { name: item.group, configured: false, automatic: true, items: [] };
+    if (item.op.group || item.category || item.mapped) column.automatic = false;
+    column.items.push(item);
+    columns.set(item.group, column);
   }
   for (const col of columns.values()) {
     const order = ranks.get(col.name);
@@ -131,12 +134,18 @@ function orderKeys(item: MenuItem, menu: Menu) {
 /** No group means clear the mapping and let the folder or ungrouped setting decide.
  * A position is an insertion index AFTER removing the moving item. */
 export function moveItem(draft: Layout, menu: Menu, item: MenuItem, group: string, position?: number) {
+  const target = menu.columns.find(col => col.name === group);
+  // Dropping back into "Other" clears the mapping. Don't pin the other
+  // ungrouped operators to today's label or interfere with Show ungrouped.
+  if (target?.automatic && item.group !== group) {
+    if (!item.category) group = '';
+    position = undefined;
+  }
   if (position === undefined && !group && !item.mapped) return;
   const changing = position === undefined ? group !== item.mapped : group !== item.group;
   if (menu.issue || (item.op.group && (changing || position === undefined)) ||
       (!changing && position === undefined) || (!group && position !== undefined)) return;
-  const target = menu.columns.find(col => col.name === group);
-  if (group && !target) return;
+  if (group && (!group.trim() || (!target && position !== undefined))) return;
   if (target && position !== undefined && target.items.indexOf(item) === position) return;
   const moving = new Set(orderKeys(item, menu).map(normal));
   const rows: GroupRows = draft.groups.map(([name, text]) => {
@@ -146,11 +155,11 @@ export function moveItem(draft: Layout, menu: Menu, item: MenuItem, group: strin
     return [name, keys.length === kept.length ? text : kept.join(', ')];
   });
   const settings = { ...draft.settings };
-  if (!group || !target) return { groups: rows, settings };
-  if (!target.configured) rows.push([group, '']);
+  if (!group) return { groups: rows, settings };
+  if (!target?.configured) rows.push([group, '']);
   const i = rows.findIndex(([name]) => name === group);
   const saved = splitTypes(rows[i][1]);
-  if (position === undefined) {
+  if (position === undefined || !target) {
     saved.push(...(settings.sort_within_group === 'custom' ? orderKeys(item, menu) : [item.key]));
     rows[i] = [group, saved.join(', ')];
   } else {
