@@ -276,12 +276,16 @@ class OperatorRename:
 			if cached or self.row_id.startswith('folder:'):
 				raise self.refused('The operator folder is missing. Refresh the family before renaming.')
 			return
-		documents, entries, shared = {}, [], {}
+		documents, unreadable, entries, shared = {}, {}, [], {}
 
 		def document(path):
-			if path not in documents and path.is_file():
-				raw = path.read_bytes()
-				documents[path] = (raw, parse_manifest(raw.decode('utf-8-sig'), path.name))
+			if path not in documents and path not in unreadable and path.is_file():
+				try:
+					raw = path.read_bytes()
+					documents[path] = (raw, parse_manifest(raw.decode('utf-8-sig'), path.name))
+				except (OSError, UnicodeError, self.refused) as exc:
+					# FileManager skips invalid metadata. Only block if it belongs to a source we touch.
+					unreadable[path] = str(exc)
 			return documents.get(path, (None, {}))[1]
 
 		for directory in [root] + sorted(d for d in root.iterdir() if d.is_dir()):
@@ -294,7 +298,9 @@ class OperatorRename:
 				for pool in pools:
 					data = data or document(pool).get(key)
 				if data and (not isinstance(data, dict) or not isinstance(data.get('OpInfo', {}), dict)):
-					raise self.refused('Check the OpInfo object for %s.' % path.name)
+					if key in (old, self.new):
+						raise self.refused('Check the OpInfo object for %s.' % path.name)
+					continue
 				info = (data or {}).get('OpInfo') or {}
 				kind = _key(info.get('op_type') or key)
 				if key == self.new or kind == self.new:
@@ -320,6 +326,9 @@ class OperatorRename:
 						raise self.refused('%s already has a key for %s.' % (pool, self.new))
 					if key in index:
 						shared.setdefault(pool, set()).add(key)
+				for manifest in [sidecar] + pools:
+					if manifest in unreadable:
+						raise self.refused('Check %s before renaming. %s' % (manifest, unreadable[manifest]))
 				entries.append((path, target))
 
 		if cached and Path(project.folder, cached['path']).absolute() not in {p for p, _ in entries}:
@@ -368,8 +377,9 @@ class OperatorRename:
 		edit = _File(source, target, raw, replacement)
 		self.plan['files'].append({'path': source.as_posix(), 'target': target.as_posix()})
 		self.inputs.append(edit.before)
-		if edit.before != edit.after:
-			self.changes.append(edit)
+		# An aliased .tox can keep its filename and bytes while its sidecar changes.
+		# Include its digest in the undo checks without rewriting the file.
+		self.changes.append(edit)
 
 	def _manifest(self, data, path):
 		if not isinstance(data, dict):
@@ -393,7 +403,8 @@ class OperatorRename:
 		edits = self.changes if forward else list(reversed(self.changes))
 		written = []
 		try:
-			if not self.store.family.valid or any(change.read() != getattr(change, before) for change in edits):
+			if (not self.store.family.valid or self.store.ext.Properties.get('family_name', self.store.name) != self.store.name
+					or any(change.read() != getattr(change, before) for change in edits)):
 				raise self.refused('The operator, a file or a reference changed. Review the rename again.')
 			if any(_key(r['type']) == _key(new) for r in self.store.Operators()):
 				raise self.refused('%s is already in use.' % new)
@@ -414,7 +425,9 @@ class OperatorRename:
 			self._refresh()
 			rows = self.store.Operators()
 			matches = [r for r in rows if r['type'] == new]
-			if len(matches) != 1 or any(_key(r['type']) == _key(old) for r in rows):
+			if (len(matches) != 1 or any(_key(r['type']) == _key(old) for r in rows)
+					or not self.store.files.get_operator_source(self.store.name, new.lower())
+					or self.store.files.get_operator_source(self.store.name, old.lower())):
 				raise self.refused('The family did not resolve %s correctly after the rename.' % new)
 			if forward:
 				self.new_id = matches[0]['id']

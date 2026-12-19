@@ -638,6 +638,8 @@ class StudioExt:
 
 	def _applyRename(self, job, forward):
 		# Let a settings draft follow exactly this change, without accepting unrelated callback edits.
+		if not job.store.family.valid:
+			raise self._module.EditRefused('This family is no longer in the project.')
 		try:
 			stamp = self.ownerComp.op('FamilySettings').module.describe(
 				job.store, self.ownerComp.op('FamilyConfig').module)['stamp']
@@ -1319,7 +1321,8 @@ class StudioExt:
 				event = self._applyRename(changes, not is_undo)
 				text = 'Renamed %s to %s.' % (event['from'], event['to'])
 			except self._module.EditRefused as exc:
-				text = 'Could not restore the type. %s' % exc
+				self._broadcast({'type': 'notice', 'ok': False, 'text': 'Could not restore the type. %s' % exc})
+				return
 			self._broadcast({'type': 'notice', 'text': text})
 			return
 		skipped = self._module.restore(changes, is_undo)

@@ -70,6 +70,7 @@ class RenameTests(TestCase):
                         helpers=NS(resolve_op_type=lambda c, *_: (
                             next((t[6:-1] for t in c.tags if t.startswith('<TYPE:')), c.kind()), 'manifest')),
                         registry=self.registry, compare=NS(LINK='linked'), _masters=lambda: [self.master],
+                        files=NS(get_operator_source=lambda _, key: self.master if key == self.master.kind() else None),
                         _type_of=lambda m: m.kind(), _folder_entries=lambda: {},
                         _file_name=lambda p: re.split('_v[0-9]', Path(p).stem)[0],
                         operator_file=NS(PREVIOUS='.previous', LoadedFile=lambda *_: nullcontext(
@@ -203,6 +204,37 @@ class RenameTests(TestCase):
         self.assertEqual(self.placed.kind(), 'tone')
         self.assertEqual(self.registry.ShortcutManager.shortcutDict['alt.t'][('Fam', 'tone')], 'onTap')
         self.assertEqual(len(calls), 2)
+
+    def test_unrelated_broken_sidecar_and_changed_alias(self):
+        source = self.root / 'instrument.tox'
+        source.write_bytes(b'unchanged')
+        sidecar = source.with_suffix('.json')
+        sidecar.write_text('{"OpInfo":{"op_type":"tone"}}')
+        (self.root / 'other.tox').write_bytes(b'other')
+        (self.root / 'other.json').write_text('{')
+        job = self.plan(confirm=True)
+        job.applyRename(True)
+        self.assertEqual(json.loads(sidecar.read_text())['OpInfo']['op_type'], 'synth')
+        self.assertEqual(source.read_bytes(), b'unchanged')
+        source.write_bytes(b'updated externally')
+        with self.assertRaisesRegex(EditRefused, 'changed'):
+            job.applyRename(False)
+        self.assertEqual(json.loads(sidecar.read_text())['OpInfo']['op_type'], 'synth')
+        self.assertEqual((self.root / 'other.json').read_text(), '{')
+
+    def test_corrupt_target_or_broken_registry_cannot_commit(self):
+        self.sources()
+        sidecar = self.root / 'tone_v2.0.0.json'
+        sidecar.write_text('{')
+        with self.assertRaisesRegex(EditRefused, 'tone_v2.0.0.json'):
+            self.plan()
+        sidecar.write_text('{"OpInfo":{"op_type":"tone"}}')
+        before = self.files()
+        self.store.files.get_operator_source = lambda *_: None
+        with self.assertRaisesRegex(EditRefused, 'resolve'):
+            self.plan(confirm=True).applyRename(True)
+        self.assertEqual(self.files(), before)
+        self.assertEqual(self.master.kind(), 'tone')
 
 
 if __name__ == '__main__':
