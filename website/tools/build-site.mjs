@@ -5,12 +5,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createMarkdown, renameProduct, parseFrontmatter, rewriteDocLinks } from './markdown.mjs';
 import * as pages from './pages.mjs';
+import { glow } from '../static/js/color.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const REPO = path.join(ROOT, '..');
 const DIST = path.join(ROOT, 'dist');
 const DRAFTS = process.argv.includes('--drafts');
-const NEUTRAL = '#8a8f98';
+const NEUTRAL = '#b8b8b8';
 const problems = [];
 const read = (...p) => fs.readFileSync(path.join(...p), 'utf8');
 
@@ -24,13 +25,20 @@ function loadFamily(slug) {
     if (family[key] === undefined) problems.push(`families/${slug}: family.json has no "${key}"`);
   }
   // null means the author hasn't told us the color on their tab.
+  family.tabColor = family.color ?? null;
   family.color ??= NEUTRAL;
   if (!/^#[0-9a-f]{6}$/i.test(family.color)) problems.push(`families/${slug}: color must be #rrggbb or null`);
+  // Tab colors are made to sit behind white text. This is the one to draw with.
+  else family.glow = glow(family.color);
   if (!Object.keys(family.links || {}).length) problems.push(`families/${slug}: needs at least one link`);
   for (const item of family.media || []) {
-    if (!item.alt) problems.push(`families/${slug}: media without alt text`);
+    if (!['image', 'video', 'youtube'].includes(item.type)) problems.push(`families/${slug}: unknown media type`);
+    if (item.type === 'youtube' ? !item.id : !item.src) problems.push(`families/${slug}: missing media source`);
+    if (item.type === 'video' && !item.poster) problems.push(`families/${slug}: video needs a poster`);
+    if (!item.alt?.trim()) problems.push(`families/${slug}: media without alt text`);
     for (const file of [item.src, item.poster].filter(Boolean)) {
-      if (!fs.existsSync(path.join(dir, file))) problems.push(`families/${slug}: missing media ${file}`);
+      if (path.basename(file) !== file || file === '.' || file === '..') problems.push(`families/${slug}: put media beside family.json`);
+      else if (!fs.statSync(path.join(dir, file), { throwIfNoEntry: false })?.isFile()) problems.push(`families/${slug}: missing media ${file}`);
     }
   }
   const listed = (family.groups || []).reduce((n, g) => n + g.ops.length, 0);
@@ -73,22 +81,23 @@ for (const family of families) {
   write(`/families/${family.slug}/`, pages.familyPage(ctx, family));
   for (const item of family.media) for (const file of [item.src, item.poster].filter(Boolean)) {
     const from = path.join(family.dir, file);
-    if (fs.existsSync(from)) fs.copyFileSync(from, path.join(DIST, 'families', family.slug, file));
+    if (path.basename(file) === file && fs.statSync(from, { throwIfNoEntry: false })?.isFile()) fs.copyFileSync(from, path.join(DIST, 'families', family.slug, file));
   }
 }
 write('/build/', pages.build(ctx));
 write('/docs/', pages.docsIndex(ctx));
 for (const doc of docs) write(`/docs/${doc.slug}/`, pages.docPage(ctx, doc));
-write('/propose/', pages.propose(ctx));
+write('/get-listed/', pages.listing(ctx));
 write('/404.html', pages.notFound(ctx));
+fs.writeFileSync(path.join(DIST, 'find.json'), JSON.stringify(pages.findIndex(ctx)));
 
 // ---- check internal links, anchors, and leftovers of the old name
 for (const [url, html] of written) {
-  for (const [, href] of html.matchAll(/(?:href|src|poster)="(\/[^"]*|#[^"]*)"/g)) {
+  for (const [, href] of html.matchAll(/(?:href|src|poster|data-still|data-video)="(\/[^"]*|#[^"]*)"/g)) {
     const [target, hash] = href.split('#');
-    const pageUrl = target || url;
+    const pageUrl = target.split('?')[0] || url;
     const page = written.get(pageUrl);
-    if (!page && !fs.existsSync(path.join(DIST, pageUrl))) problems.push(`${url}: broken link ${href}`);
+    if (!page && !fs.existsSync(path.join(DIST, decodeURIComponent(pageUrl)))) problems.push(`${url}: broken link ${href}`);
     else if (page && hash && !page.includes(`id="${hash}"`)) problems.push(`${url}: no such heading ${href}`);
   }
   const text = html.replace(/https?:\/\/[^\s"<)]+/g, '').replace('was called TDFam up to', '');

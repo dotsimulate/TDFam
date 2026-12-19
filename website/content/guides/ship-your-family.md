@@ -33,9 +33,11 @@ Please add a visible credit in your docs, readme or About panel:
 
 ## Get listed
 
-[Propose your family](/propose/) for the index. Have these ready:
+[List your family](/get-listed/) on this site. It gets its own page, a tab in the OP Create dialog on the front page, and a place in search. The listing is sent as a GitHub issue, so you need a GitHub account. Have these ready:
 
+- the family's name, the short name on its tab, and its color
 - a one-line description
 - a link to where people get it
-- a link to its documentation
-- an image or a short video of it in use
+- links to its documentation and support pages, if it has them
+- images or a short video of it in use
+- its operator names, if you want them in search

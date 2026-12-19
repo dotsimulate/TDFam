@@ -48,4 +48,4 @@ Turn on `Install`, then press `Tab` in a network. Your family has its own tab, a
 
 - [Describe your operators](/docs/operator-manifests/) so people can find them.
 - [Add callbacks](/docs/callbacks-and-api/#callbacks) to run your own code when an operator is placed, stubbed or updated.
-- [Ship it](/docs/ship-your-family/), then [propose it for the index](/propose/).
+- [Ship it](/docs/ship-your-family/), then [list it on this site](/get-listed/).

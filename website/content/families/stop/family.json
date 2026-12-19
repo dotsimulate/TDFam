@@ -6,7 +6,7 @@
     "url": "https://www.patreon.com/spiraldiver"
   },
   "tagline": "Strudel live coding as operators: wire up a pattern and play it.",
-  "color": null,
+  "color": "#591a1a",
   "requires": {
     "td": null,
     "os": null

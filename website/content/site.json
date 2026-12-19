@@ -1,7 +1,7 @@
 {
   "name": "TDXFam",
   "tagline": "Operator families for TouchDesigner",
-  "description": "Find operator families made by the TouchDesigner community, and build your own with TDXFam: a tab in the OP Create dialog, manifests, stubs and in-place updates.",
+  "description": "Find operator families made by the TouchDesigner community, and build your own with TDXFam: a tab in the OP Create dialog, manifests, stubs and updates.",
   "url": "",
   "repo": "https://github.com/dotsimulate/TDFam",
   "repo_label": "dotsimulate/TDXFam",

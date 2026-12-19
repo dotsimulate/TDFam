@@ -6,7 +6,7 @@
     "url": "https://www.patreon.com/prismaticvisuals"
   },
   "tagline": "Real-time 2D lighting from textures, with global illumination.",
-  "color": null,
+  "color": "#00805d",
   "requires": {
     "td": null,
     "os": "Windows, macOS"

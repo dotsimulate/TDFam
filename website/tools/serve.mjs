@@ -1,9 +1,8 @@
-// Local preview of dist/, with api/propose.js mounted so the form can be tried.
+// Local preview of dist/.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import propose from '../api/propose.js';
 
 const DIST = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist');
 const PORT = Number(process.env.PORT || 4330);
@@ -11,13 +10,6 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 
 
 http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
-  if (url.pathname === '/api/propose') {
-    let raw = ''; for await (const chunk of req) raw += chunk;
-    try { req.body = JSON.parse(raw || '{}'); } catch { req.body = {}; }
-    res.status = (code) => { res.statusCode = code; return res; };
-    res.json = (data) => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(data)); };
-    return propose(req, res);
-  }
   let file = path.normalize(path.join(DIST, decodeURIComponent(url.pathname)));
   if (!file.startsWith(DIST)) { res.statusCode = 403; return res.end(); }
   if (fs.existsSync(file) && fs.statSync(file).isDirectory()) file = path.join(file, 'index.html');

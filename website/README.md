@@ -17,22 +17,45 @@ The build fails on a broken internal link or anchor, missing media, media withou
 | What | Where |
 |---|---|
 | Family pages | `content/families/<slug>/`: `family.json`, `about.md` and its media |
+| OP Create preview | Only the families, without TouchDesigner's built-in tabs. Each family gets a tab in its color; its operators come from the nonempty groups in `family.json`. A family with no listed operators shows a note instead. The dialog is drawn on the home page by `static/js/op-create.js`. |
+| Categories | A family's `tags`. A tag shared by two or more families becomes a filter on `/families/` and a checkbox on the listing form; the rest are still searchable. |
 | Docs menu, repo link | `content/site.json` |
 | Guides | `content/guides/*.md` |
 | Reference docs | the repo's own `../docs/*.md`, read at build time |
 | Page structure and copy | `tools/pages.mjs` |
 | Look | `static/site.css` |
-| Behaviour | `static/site.js` |
-| Proposal form endpoint | `api/propose.js` (a Vercel function) |
+| Behaviour and navigation | `static/site.js` and `static/js/` |
+| Elastic lettering | `static/js/glyphs.js` draws the letters, `static/js/elastic.js` redraws them to fit their box |
+| Listing form | `/get-listed/`: page in `tools/pages.mjs`, script `static/js/listing.js`, the issue and its `family.json` draft in `static/js/listing-data.js` |
+| Accent color | `static/js/accent.js`, and the script `accentScript` puts in each page's head |
 
 ## Add a family
 
 1. Make `content/families/<slug>/` with a `family.json` (copy an existing one) and an `about.md`.
-2. Put images and video beside them and list them under `media`, each with `alt` text. YouTube videos take an `id` and load only when clicked.
+2. Keep `"media": []` until the creator supplies work to display. The family's node then shows its tab code in elastic letters, framed in its tab color. Use the family's actual tab code for `tab` and the author's preferred name and link for `creator`.
 
 Families are listed alphabetically. Set `color` to the one on the family's tab, or `null` if you don't know it.
 
 `"draft": true` with a `draft_reason` keeps a family out of the public build.
+
+## Add creator media
+
+The link under each family's details opens the listing form, filled in from the family's page. Creators can send links, credits and corrections for review. Submissions never publish automatically.
+
+Save the approved files beside that family's `family.json`. List them in the creator's preferred order. For example, the existing TDXGTB folder contains these files.
+
+```json
+{
+  "media": [
+    { "type": "image", "src": "hub.jpg", "alt": "The hub of the TDXGTB demo world", "caption": "Demo world hub" },
+    { "type": "video", "src": "hero.mp4", "poster": "hero.jpg", "alt": "Gameplay from Grand Theft Banana" }
+  ]
+}
+```
+
+The first local image, or the poster of the first local video, fills the family's node on the home page, the list of families and the family page. It is cropped to the node's viewer. The gallery shows every item in full, including the cover. Put any requested photo credits in `caption`. Each item needs descriptive `alt` text.
+
+Videos need a still `poster`, which is what the node shows. A `youtube` item takes an `id` and `alt`, appears only in the gallery and loads on click. Run `npm run build` after changing files. Check the node on `/` and the full page at `/families/<slug>/`.
 
 ## The TDXFam rename
 
@@ -40,12 +63,18 @@ The site says TDXFam everywhere. The repo docs still say TDFam, so the build ren
 
 Publish the site only after the first TDXFam release. Until then the guides name a file, `TDXFam_create.tox`, that nobody can download.
 
-## The proposal form
+## The listing form
 
-Set `PROPOSAL_WEBHOOK_URL` in the Vercel project. A Discord channel webhook works as is. Without it, or if sending fails, the form says so and offers to open a prefilled GitHub issue, without the email address. There is a honeypot field but no rate limit.
+`/get-listed/` is one page in three steps: the family, where to get it, and send. It asks for what `family.json` needs: name, tab, tab color, a line, links, access, requirements, media links and, optionally, operator names (`Group:` on its own line starts a group). The color field takes a hex code or the three 0 to 1 values of a Color parameter. A preview of the family's tab and node follows what is typed, and the page takes on that color. What is typed is kept in the browser's local storage until Start over. `?family=<slug>` fills the form from that family's page and sends it as an update.
+
+There is no server part. Send opens a new GitHub issue on the creator's own account, titled `Listing: <name>` or `Listing update: <name>`, with a summary table, the about text, media links and a `family.json` draft for `content/families/<slug>/`. The first line of the body is a `<!-- tdxfam-listing new|update <slug> -->` marker, for automation. A listing too long for a link (about 7,600 characters) is copied to the clipboard and the issue opens with a note to paste it. Creators need a GitHub account.
+
+## Color
+
+The greys are TouchDesigner's. The one accent, `--a`, is always a family's tab color, lifted to read on black. Each visit starts on a family that has operators listed, a family page wears its own color, and picking a tab in OP Create hands that tab's color to the rest of the visit. Grey and black tabs leave the accent as it is. Code in the docs uses TouchDesigner's operator colors.
 
 ## Before launch
 
 - Vercel: set the project root to `website` and allow files outside it, because the build reads `../docs`.
-- Ask the authors for their tab color (L2D, STOP, FOP, AML, MOPs, SARV), images they are happy to see here, and a check of their text. The list came from functionstore.tools/community; TDXGTB and SARV were added to it.
+- Ask the authors for their tab color (AML, MOPs, SARV), images they are happy to see here, and a check of their text. The list came from functionstore.tools/community; TDXGTB and SARV were added to it.
 - FNS lists the 26 operators the FNSTools site counts. The preview channel is left out.

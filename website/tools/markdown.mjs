@@ -29,7 +29,12 @@ export function createMarkdown() {
     highlight: (code, lang) => (lang && hljs.getLanguage(lang) ? hljs.highlight(code, { language: lang }).value : ''),
   });
   md.linkify.set({ fuzzyLink: false, fuzzyEmail: false }); // "manifest.json" is not a website
-  md.renderer.rules.table_open = () => '<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>';
+  // Wide tables scroll on their own. Each one is a landmark, so each needs its own name.
+  md.renderer.rules.table_open = (tokens, i) => {
+    const before = tokens.slice(0, i), n = before.filter((t) => t.type === 'table_open').length + 1;
+    const heading = before[before.findLastIndex((t) => t.type === 'heading_open') + 1]?.content.replace(/[`*_[\]]/g, '');
+    return `<div class="table-scroll" tabindex="0" role="region" aria-label="${md.utils.escapeHtml(`Table ${n}${heading ? `, ${heading}` : ''}`)}"><table>`;
+  };
   md.renderer.rules.table_close = () => '</table></div>';
   return {
     render(source) {

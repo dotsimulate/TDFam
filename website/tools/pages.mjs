@@ -1,215 +1,322 @@
 // Every page of the site. Structure and copy only; looks live in static/site.css.
+import { wordPath } from '../static/js/glyphs.js';
+import { vivid } from '../static/js/color.js';
+
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const ext = (url, label, cls = '') => `<a${cls ? ` class="${cls}"` : ''} href="${esc(url)}" rel="noopener">${label}</a>`;
+// Anything off the site opens in a new tab.
+const ext = (url, label, cls = '') => `<a${cls ? ` class="${cls}"` : ''} href="${esc(url)}" target="_blank" rel="noopener">${label}</a>`;
 const each = (list, fn) => list.map(fn).join('');
-// Choose the higher WCAG contrast ratio for labels on author colours.
-function tint(f) {
-  const channels = f.color.slice(1).match(/../g).map(hex => parseInt(hex, 16) / 255);
-  const [r, g, b] = channels.map(c => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4);
-  const luminance = .2126 * r + .7152 * g + .0722 * b;
-  // Near-black family colours get a lighter edge, or they vanish into the page.
-  return `style="--family:${esc(f.color)};--ink:${luminance > .179 ? '#000' : '#fff'};--edge:${luminance < .04 ? '#85898e' : esc(f.color)}"`;
-}
-
-// Line art behind a video's play button and inside the node drawing. Never used
-// in place of a family's own images: it would read as a screenshot of its output.
-function study(f) {
-  const wave = f.tags.includes('audio');
-  const lines = Array.from({ length: 60 }, (_, i) => {
-    const t = i / 59;
-    if (wave) return `<path d="M-5 ${40+i} C80 ${-170+380*t} 110 ${300-400*t} 185 70 S270 ${200-300*t} 330 ${130-i}"/>`;
-    return `<ellipse rx="108" ry="43" transform="translate(${50+220*t} ${90+26*Math.sin(t*6.28)}) rotate(${195*t})"/>`;
-  });
-  return `<svg class="study" viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true" fill="none" stroke="currentColor" stroke-width=".8">${lines.join('')}</svg>`;
-}
+const opId = (o) => `op-${o.label.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '')}`;
+const sentence = (s) => (s ? `${s[0].toUpperCase()}${s.slice(1)}${/[.!?]$/.test(s) ? '' : '.'}` : '');
+const NUMBERS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve'];
+const number = (n) => NUMBERS[n] || String(n);
 const opCount = (f) => f.op_count_note || (f.count ? `${f.count} operators` : '');
+// Tags are written as they read in a sentence ("audio"); as a button they start with a capital.
+const tagLabel = (t) => `${t[0].toUpperCase()}${t.slice(1)}`;
+/** A tag is a category once two families share it. The finder covers the rest. */
+function categories(families) {
+  const every = families.flatMap((f) => f.tags);
+  return [...new Set(every.filter((t, i) => every.indexOf(t) !== i))].sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' }));
+}
+const ARROW = '<svg class="arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7"/></svg>';
 
-function layout({ site, title, description, url, body, bodyClass = '' }) {
-  const nav = [['/families/', 'Families'], ['/build/', 'Build your own'], ['/docs/', 'Docs'], ['/propose/', 'Propose a family']];
-  const full = url === '/' ? `${site.name}: ${site.tagline}` : `${title} · ${site.name}`;
+/**
+ * A name in the elastic lettering. stretch: it fills whatever box it is given,
+ * and the browser redraws it there so the corners stay true (js/elastic.js).
+ */
+function letters(text, w, h, { weight = 0.2, stretch = false, cls = 'letters' } = {}) {
+  const { d, s } = wordPath(text, w, h, { weight });
+  const size = stretch ? ` data-elastic="${esc(text)}" data-weight="${weight}" preserveAspectRatio="none"` : ` width="${w}" height="${h}"`;
+  return `<svg class="${cls}" viewBox="0 0 ${w} ${h}"${size} aria-hidden="true" focusable="false"><path d="${d}" fill="none" stroke="currentColor" stroke-width="${s}" pathLength="1"${stretch ? ' vector-effect="non-scaling-stroke"' : ''}/></svg>`;
+}
+
+/** Everything the first screen needs, asked for at once instead of one import at a time. */
+const MODULES = ['/site.js', ...['finder', 'match', 'elastic', 'glyphs', 'page', 'spring'].map((m) => `/js/${m}.js`)];
+
+// Only local media goes in a node's viewer. Remote players stay in the gallery.
+const cover = (f) => f.media.find((m) => m.type === 'image' || m.type === 'video');
+const still = (f) => {
+  const film = cover(f);
+  return film && `/families/${f.slug}/${encodeURIComponent(film.type === 'video' ? film.poster : film.src)}`;
+};
+
+// ---- the node: how a family shows up in a network, and on this site
+
+// Families that haven't told us their color get a quiet frame.
+const NEUTRAL_EDGE = '#6e6f75';
+
+const FLAGS = `<span class="node-flags" aria-hidden="true">${each([
+  '<circle cx="6" cy="6" r="3.6"/><circle cx="6" cy="6" r="1.2" fill="currentColor" stroke="none"/>',
+  '<path d="M2.5 9.5 5 4.5l2 3.2L9.5 2.5"/>',
+  '<path d="M3.2 3.2l5.6 5.6M8.8 3.2 3.2 8.8"/>',
+  '<rect x="3" y="5.6" width="6" height="4.4" rx=".8"/><path d="M4.4 5.6V4.3a1.6 1.6 0 0 1 3.2 0v1.3"/>',
+], (p) => `<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.3">${p}</svg>`)}</span>`;
+
+/**
+ * A family as a COMP in a network: its tab color around the viewer, its letters
+ * (or its own picture) inside, its name underneath.
+ */
+function node(f, { tag = 'div', href = '', name = f.name, code = f.tab, empty = false } = {}) {
+  const pic = !empty && still(f);
+  const view = pic ? `<img src="${pic}" alt="" loading="lazy" decoding="async">` : letters(code, 160, 70, { weight: 0.2, stretch: true, cls: 'node-letters' });
+  const inner = `<span class="node-top"></span><span class="node-body">${FLAGS}<span class="node-view${pic ? ' has-still' : ''}">${view}</span><span class="node-outs" aria-hidden="true"><i></i><i></i></span></span><span class="node-bar"><span class="node-name">${esc(name)}</span><span class="node-plus" aria-hidden="true"></span></span>`;
+  const el = href ? 'a' : tag;
+  return `<${el} class="node${empty ? ' is-empty' : ''}"${href ? ` href="${href}"` : ''} style="--c:${f.glow};--tc:${f.tabColor || NEUTRAL_EDGE}"${pic ? ` data-still="${pic}"` : ''}>${inner}</${el}>`;
+}
+
+function card(f) {
+  return `<li class="card" data-slug="${f.slug}" style="--c:${f.glow}"><a href="/families/${f.slug}/">
+  ${node(f, { tag: 'span' })}
+  <span class="card-line"><strong>${esc(f.name)}</strong>${f.draft ? ' <span class="draft">Draft</span>' : ''} ${esc(f.tagline)}</span>
+  <span class="card-by">${esc(f.creator.name)}<span>${esc([opCount(f), f.access.label].filter(Boolean).join(' · '))}</span></span>
+</a></li>`;
+}
+
+const YOURS = { slug: 'yours', name: 'your_family', tab: '+', glow: '#8d8d8d', tabColor: '#4a4a4a', media: [] };
+const yoursCard = () => `<li class="card card-yours"><a href="/get-listed/">
+  ${node(YOURS, { tag: 'span', empty: true })}
+  <span class="card-line"><strong>Yours</strong> Built a family with TDXFam? List it here.</span>
+</a></li>`;
+
+// ---- the frame every page shares
+
+const MENU = [['/families/', 'Families'], ['/build/', 'Build'], ['/docs/', 'Docs'], ['/get-listed/', 'Get listed']];
+
+/**
+ * The accent, set before first paint. A page that belongs to a family wears its
+ * colour; anywhere else keeps the one from earlier in the visit, or picks a
+ * family that has operators to show. js/accent.js changes it after that.
+ */
+function accentScript(families = [], own) {
+  const pool = families.filter((f) => f.tabColor && vivid(f.glow) && f.groups.some((g) => g.ops.length)).map((f) => ({ c: f.glow, id: f.slug }));
+  const js = `(function(d,k,p,o){var a;try{a=JSON.parse(sessionStorage.getItem(k))}catch(e){}if(o)a=o;else if(!a||!/^#[0-9a-f]{6}$/i.test(a.c))a=p[Math.floor(Math.random()*p.length)];if(!a)return;d.style.setProperty('--a',a.c);try{sessionStorage.setItem(k,JSON.stringify(a))}catch(e){}})(document.documentElement,'tdxfam-accent',${JSON.stringify(pool)},${own ? JSON.stringify(own) : 'null'})`;
+  return `<script>${js.replace(/</g, '\\u003c')}</script>`;
+}
+
+function layout({ site, families, title, description, url, page, body, accent }) {
+  const full = url === '/' ? `${site.name}: ${site.tagline}` : `${title}, ${site.name}`;
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+${accentScript(families, accent)}
 <title>${esc(full)}</title>
 <meta name="description" content="${esc(description || site.description)}">
 <meta property="og:title" content="${esc(full)}">
 <meta property="og:description" content="${esc(description || site.description)}">
+<meta property="og:type" content="website">${site.url ? `\n<meta property="og:image" content="${esc(site.url)}/share.jpg">\n<meta name="twitter:card" content="summary_large_image">` : ''}
+<meta name="theme-color" content="#111214">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/familjen-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/site.css">
-<script src="/site.js" defer></script>
+${each(MODULES, (m) => `<link rel="modulepreload" href="${m}">`)}
+<script type="module" src="/site.js"></script>
 </head>
-<body class="${bodyClass}">
+<body data-page="${page}">
 <a class="skip" href="#main">Skip to content</a>
-<header class="site-header">
-  <a class="brand" href="/"><img src="/favicon.svg" width="30" height="30" alt="">${site.name}</a>
-  <nav class="site-nav" aria-label="Main">${each(nav, ([href, label]) => `<a href="${href}"${url.startsWith(href) ? ' aria-current="page"' : ''}>${label}</a>`)}${ext(site.repo, 'GitHub')}</nav>
-</header>
-<main id="main">
-${body}
-</main>
-<footer class="site-footer">
-  <p>${site.name} is open source under Apache-2.0, by ${ext('https://dotsimulate.com', 'Lyell Hintz / dotsimulate')} and ${ext('https://www.functionstore.xyz/link-in-bio', 'Dan Molnar / function.str')}. It was called TDFam up to version 1.0.1.</p>
-  <p>TouchDesigner is a product of Derivative Inc. ${site.name} is not affiliated with or endorsed by Derivative. Families belong to their authors.</p>
-</footer>
+<header class="bar"><div class="bar-in">
+  <a class="mark" href="/" aria-label="${site.name}, home">${letters('TDXFAM', 132, 19, { weight: 0.21 })}</a>
+  <div class="find" role="search" data-find>
+    <button class="find-toggle" type="button" aria-label="Find an operator"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M8.5 14a5.5 5.5 0 1 0 0-11 5.5 5.5 0 0 0 0 11ZM12.6 12.6 17.5 17.5" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+    <input class="find-input" type="search" role="combobox" aria-label="Find an operator, a family or a guide" aria-expanded="false" aria-controls="find-list" aria-autocomplete="list" placeholder="Find an operator" autocomplete="off" spellcheck="false">
+    <kbd class="find-key" aria-hidden="true">/</kbd>
+    <div class="find-panel" hidden><ul id="find-list" role="listbox" aria-label="Results"></ul><p class="find-none" role="status"></p></div>
+  </div>
+  <nav class="menu" aria-label="Main">${each(MENU, ([href, label]) => `<a href="${href}"${url.startsWith(href) ? ' aria-current="page"' : ''}>${label}</a>`)}${ext(site.repo, 'GitHub<span aria-hidden="true"> ↗</span>', 'menu-out')}</nav>
+</div></header>
+<main id="main" tabindex="-1">${body}</main>
+<footer class="foot"><div class="foot-in">
+  <p>${site.name} is free and open source under Apache-2.0, by ${ext('https://dotsimulate.com', 'Lyell Hintz / dotsimulate')} and ${ext('https://www.functionstore.xyz/link-in-bio', 'Dan Molnar / function.str')}. It was called TDFam up to version 1.0.1.</p>
+  <p>Families belong to their authors. TouchDesigner is a product of Derivative Inc., who are not affiliated with ${site.name}.</p>
+  <nav class="foot-links" aria-label="More">${ext(site.repo, 'GitHub')} <a href="/get-listed/">List your family</a> <a href="/docs/">Docs</a></nav>
+</div></footer>
 </body>
 </html>
 `;
 }
 
-// ---- shared pieces
+// ---- pieces
 
-function mediaItem(f, item, { eager = false } = {}) {
+function mediaItem(f, item) {
   const base = `/families/${f.slug}/`;
   const caption = item.caption ? `<figcaption>${esc(item.caption)}</figcaption>` : '';
-  if (item.type === 'video') return `<figure class="media media-video"><video src="${base}${item.src}" poster="${base}${item.poster}" muted loop playsinline controls preload="none" aria-label="${esc(item.alt)}"></video>${caption}</figure>`;
+  if (item.type === 'video') return `<figure class="media"><video src="${base}${encodeURIComponent(item.src)}" poster="${base}${encodeURIComponent(item.poster)}" muted loop playsinline controls preload="none" aria-label="${esc(item.alt)}"></video>${caption}</figure>`;
   // A plain link until clicked: nothing is loaded from YouTube before that.
-  if (item.type === 'youtube') return `<figure class="media media-youtube"><a class="yt" href="https://www.youtube.com/watch?v=${esc(item.id)}" data-youtube="${esc(item.id)}" rel="noopener">${study(f)}<span class="play" aria-hidden="true"></span><span class="yt-label">Play video: ${esc(item.caption || item.alt)}</span><span class="yt-note">Loads from YouTube</span></a>${caption}</figure>`;
-  return `<figure class="media media-image"><img src="${base}${item.src}" alt="${esc(item.alt)}"${eager ? '' : ' loading="lazy"'}>${caption}</figure>`;
+  if (item.type === 'youtube') return `<figure class="media media-youtube"><a class="yt" href="https://www.youtube.com/watch?v=${esc(item.id)}" data-youtube="${esc(item.id)}" target="_blank" rel="noopener">${letters(item.caption || 'PLAY', 640, 360, { weight: 0.16, stretch: true })}<span class="yt-label">Play ${esc(item.caption || item.alt)}</span><span class="yt-note">Loads from YouTube when you press it</span></a></figure>`;
+  return `<figure class="media"><a class="shot" href="${base}${encodeURIComponent(item.src)}" data-shot data-caption="${esc(item.caption || item.alt)}"><img src="${base}${encodeURIComponent(item.src)}" alt="${esc(item.alt)}" loading="lazy"></a>${caption}</figure>`;
 }
 
-function familyPreview(f) {
-  const item = f.media.find((m) => m.type !== 'youtube');
-  if (!item) return '';
-  return `<div class="preview"><img src="/families/${f.slug}/${item.poster || item.src}" alt="" loading="lazy"></div>`;
-}
-
-function familyRow(f) {
-  const words = [f.name, f.tab, f.creator.name, f.tagline, ...f.tags, ...f.groups.flatMap((g) => [g.name, ...g.ops.map((o) => o.label)])];
-  return `<li class="family-row" ${tint(f)} data-family data-tags="${esc(f.tags.join('|').toLowerCase())}" data-search="${esc(words.join(' ').toLowerCase())}">
+function row(f) {
+  return `<li class="row" data-row data-slug="${f.slug}" data-tags="${esc(f.tags.join('|').toLowerCase())}">
   <a href="/families/${f.slug}/">
-    <span class="rail" aria-hidden="true">${esc(f.tab)}</span>
-    <div class="family-row-text">
-      <h3>${esc(f.name)}${f.draft ? ' <span class="draft">Draft</span>' : ''}</h3>
-      <p class="tagline">${esc(f.tagline)}</p>
-      <p class="meta"><span>${esc(f.creator.name)}</span> ${opCount(f) ? `<span>${esc(opCount(f))}</span> ` : ''}<span>${esc(f.access.label)}</span></p>
-      ${familyPreview(f)}
-    </div>
+    ${node(f, { tag: 'span', name: f.tab })}
+    <span class="row-text"><strong>${esc(f.name)}</strong>${f.draft ? ' <span class="draft">Draft</span>' : ''}<span class="row-line">${esc(f.tagline)}</span></span>
+    <span class="row-facts"><span>${esc(f.creator.name)}</span>${opCount(f) ? `<span>${esc(opCount(f))}</span>` : ''}<span>${esc(f.access.label)}</span></span>
+    ${ARROW}
   </a>
 </li>`;
 }
 
-// The OP Create dialog, redrawn from the index data. Tabs and search work.
-function opMenu(families) {
-  const shown = families.filter((f) => f.groups.some((g) => g.ops.length));
-  return `<div class="opmenu" data-opmenu>
-  <div class="opmenu-bar">
-    <div class="opmenu-tabs" role="tablist" aria-label="Families">${each(shown, (f, i) => `<button type="button" role="tab" id="omt-${f.slug}" aria-controls="omp-${f.slug}" aria-selected="${i === 0}"${i ? ' tabindex="-1"' : ''} ${tint(f)}>${esc(f.tab)}</button>`)}</div>
-    <label class="opmenu-search"><span class="visually-hidden">Search operators</span> <input type="search" data-opmenu-search placeholder="Search operators" autocomplete="off"></label>
+// ---- OP Create, drawn like the one in TouchDesigner, holding only the families
+
+function opCreate({ families }) {
+  const tabs = families.map((f) => {
+    const groups = f.groups.filter((g) => g.ops.length).map((g) => ({
+      name: g.name, ops: g.ops.map((o) => ({ label: o.label, summary: o.summary, id: opId(o) })),
+    }));
+    return {
+      tab: f.tab, color: f.tabColor || '#4d4d4d', glow: f.glow, slug: f.slug, name: f.name, creator: f.creator.name, tagline: f.tagline, groups,
+      note: groups.length ? '' : `${f.name} by ${f.creator.name}${opCount(f) ? ` has ${opCount(f)}` : ''}. Its operators aren't listed on this site yet.`,
+    };
+  });
+  if (!tabs.length) return '';
+  return `<div class="net" data-create>
+  <div class="op-create" role="group" aria-labelledby="create-title">
+    <div class="op-title">
+      <h2 id="create-title">OP Create Dialog</h2>
+      <a href="/docs/install-a-family/" aria-label="How to install a family" title="How to install a family">?</a>
+    </div>
+    <div class="op-tools">
+      <input type="search" placeholder="Search" aria-label="Search operators" autocomplete="off" spellcheck="false" enterkeyhint="search">
+      <span data-owner></span>
+    </div>
+    <div role="tablist" aria-label="Operator families" class="op-tabs">
+      ${each(tabs, (t, i) => `<button type="button" id="create-tab-${i}" role="tab" aria-controls="create-ops" aria-selected="false" tabindex="-1" style="--key:${t.color}">${esc(t.tab)}</button>`)}
+    </div>
+    <div class="op-results" role="tabpanel" id="create-ops" tabindex="-1"></div>
+    <div class="op-help">
+      <div class="op-symbol" aria-hidden="true"></div>
+      <div><p data-title></p><p data-summary></p></div>
+    </div>
+    <span role="status" class="hide"></span>
   </div>
-  ${each(shown, (f, i) => `<div class="opmenu-panel" role="tabpanel" id="omp-${f.slug}" aria-labelledby="omt-${f.slug}"${i ? ' hidden' : ''} ${tint(f)}>
-    ${each(f.groups.filter((g) => g.ops.length), (g) => `<div class="opmenu-group"><h3>${esc(g.name)}</h3><ul>${each(g.ops, (o) => `<li><button type="button" class="opmenu-op" data-op data-summary="${esc(o.summary || 'See the docs for this operator.')}">${esc(o.label)}</button></li>`)}</ul></div>`)}
-  </div>`)}
-  <p class="opmenu-help" data-opmenu-help aria-live="polite">Pick an operator to see its summary.</p>
+  <noscript><p class="fine">The dialog above needs JavaScript. The <a href="/families/">list of families</a> has every listed operator.</p></noscript>
+  <script type="application/json">${JSON.stringify({ tabs }).replace(/</g, '\\u003c')}</script>
 </div>`;
 }
-
-const tabs = (id, label, items) => `<div class="tabs" data-tabs>
-  <div class="tabs-list" role="tablist" aria-label="${esc(label)}">${each(items, (t, i) => `<button type="button" role="tab" id="${id}-t${i}" aria-controls="${id}-p${i}" aria-selected="${i === 0}"${i ? ' tabindex="-1"' : ''}>${t.label}</button>`)}</div>
-  ${each(items, (t, i) => `<div class="tabs-panel" role="tabpanel" id="${id}-p${i}" aria-labelledby="${id}-t${i}"${i ? ' hidden' : ''}>${t.html}</div>`)}
-</div>`;
 
 // ---- pages
 
-export function home({ site, families }) {
-  return layout({ site, url: '/', title: site.name, bodyClass: 'page-home', body: `
-<div class="opening"><section class="hero">
-  <h1>Operator families for TouchDesigner</h1>
-  <p class="lead">A family is a set of custom operators with its own tab in the OP Create dialog. Find one to use, or build your own with ${site.name}.</p>
-  <p class="actions"><a class="button primary" href="/families/">Browse families</a> <a class="button" href="/build/">Build your own</a></p>
+export function home(ctx) {
+  const { site, families } = ctx;
+  return layout({ ...ctx, url: '/', title: site.name, page: 'home', body: `
+<section class="hero wrap" aria-labelledby="hero-title">
+  <div class="hero-words">
+    <h1 id="hero-title">Operator <span class="tint">families</span> for TouchDesigner.</h1>
+    <div class="hero-side">
+      <p>A family is a set of custom operators with its own tab in the OP Create dialog. Find one to use, or build your own with ${site.name}.</p>
+      <p class="actions"><a class="button primary" href="/families/">Browse families</a> <a class="button" href="/build/">Build your own</a></p>
+    </div>
+  </div>
+  ${opCreate(ctx)}
 </section>
 
-<section class="section-menu" aria-labelledby="menu-title">
-  ${opMenu(families)}
-  <div class="menu-caption"><h2 id="menu-title">Press Tab, and they're there</h2>
-  <p>Installed families sit beside TOP, CHOP and the rest. This is a drawing of the dialog with real operators in it: try the tabs and the search.</p></div>
-</section></div>
-
-<section class="section-index" aria-labelledby="index-title">
-  <h2 id="index-title">Families in the index</h2>
-  <ul class="family-list">${each(families, familyRow)}</ul>
+<section class="fams wrap" aria-labelledby="fams-title">
+  <div class="head">
+    <div class="say"><h2 id="fams-title">${number(families.length)} ${families.length === 1 ? 'family' : 'families'} by the community.</h2> <p>Open one to see what is inside, what it needs and where to get it.</p></div>
+    <a class="more" href="/families/">All families ${ARROW}</a>
+  </div>
+  <ul class="cards">${each(families, card)}${yoursCard()}</ul>
 </section>
 
-<section class="section-use" aria-labelledby="use-title">
-  <h2 id="use-title">Using a family</h2>
-  <dl class="facts">
-    <div><dt>Install it</dt><dd>Drag the family's component into your project, and its tab appears. <a href="/docs/install-a-family/">Install a family</a></dd></div>
+<section class="use wrap" aria-labelledby="use-title">
+  <div class="say"><h2 id="use-title">Using a family.</h2></div>
+  <dl class="four">
+    <div><dt>Install it</dt><dd>Drag the family's component into your project, and its tab appears.<a class="more" href="/docs/install-a-family/">Install a family ${ARROW}</a></dd></div>
     <div><dt>Mix several</dt><dd>Families from different authors work in the same project and share one registry.</dd></div>
-    <div><dt>Update in place</dt><dd>Move placed operators to a new version and keep your values and wires. <a href="/docs/stubs-and-updates/#update-placed-operators">Update operators</a></dd></div>
-    <div><dt>Share the project</dt><dd>Turn operators into stubs before you send a file, so paid or private ones stay with you. <a href="/docs/stubs-and-updates/">Use stubs</a></dd></div>
+    <div><dt>Update in place</dt><dd>Move placed operators to a new version and keep your values and wires.<a class="more" href="/docs/stubs-and-updates/#update-placed-operators">Update operators ${ARROW}</a></dd></div>
+    <div><dt>Share the project</dt><dd>Turn operators into stubs before you send a file, so paid or private ones stay with you.<a class="more" href="/docs/stubs-and-updates/#share-a-project-with-stubs">Use stubs ${ARROW}</a></dd></div>
   </dl>
 </section>
 
-<section class="section-build" aria-labelledby="build-title">
-  <h2 id="build-title">Have a folder of .tox files you keep reusing?</h2>
-  <p>That is most of a family already. Point ${site.name} at the folder, give it a name and a color, and turn on Install. It is free and open source, and your operators keep whatever license you choose.</p>
-  <p class="actions"><a class="button primary" href="/docs/first-family/">Build your first family</a> <a class="button" href="/build/">See how it works</a></p>
-</section>
+<section class="make wrap" aria-labelledby="make-title"><div class="make-in">
+  <div class="make-words">
+    <div class="say"><h2 id="make-title">Have a folder of .tox files you keep reusing?</h2></div>
+    <p>That is most of a family already. Point ${site.name} at the folder, give it a name and a color, and turn on Install. It is free and open source, and your operators keep whatever license you choose.</p>
+    <p class="actions"><a class="button primary" href="/docs/first-family/">Build your first family</a> <a class="button" href="/build/">See how it works</a></p>
+  </div>
+  <ol class="steps">
+    <li><b>Drop in <code>TDXFam_create.tox</code></b><span>One component makes one family.</span></li>
+    <li><b>Name it and pick a color</b><span>That is the tab people will see.</span></li>
+    <li><b>Point <code>Opfolder</code> at your folder</b><span>Subfolders become groups in the menu.</span></li>
+    <li><b>Turn on <code>Install</code> and press Tab</b><span>Your family is in the dialog.</span></li>
+  </ol>
+</div></section>
 
-<section class="section-propose" aria-labelledby="propose-title">
-  <h2 id="propose-title">Made a family?</h2>
-  <p>Get it listed here, with its own page and links to your site, docs and Patreon.</p>
-  <p class="actions"><a class="button" href="/propose/">Propose your family</a></p>
+<section class="ask wrap" aria-labelledby="ask-title">
+  <div class="say"><h2 id="ask-title">Made a family?</h2> <p>Get it listed here, with its own page, its tab in the dialog above and links to your site, docs and Patreon.</p></div>
+  <p class="actions"><a class="button primary" href="/get-listed/">List your family</a></p>
 </section>` });
 }
 
-export function familyIndex({ site, families }) {
-  const tags = [...new Set(families.flatMap((f) => f.tags))];
-  return layout({ site, url: '/families/', title: 'Families', description: 'Operator families for TouchDesigner built with TDXFam.', bodyClass: 'page-families', body: `
-<header class="page-head">
+export function familyIndex(ctx) {
+  const { site, families } = ctx;
+  const tags = categories(families);
+  return layout({ ...ctx, url: '/families/', title: 'Families', description: 'Operator families for TouchDesigner built with TDXFam.', page: 'families',
+    body: `
+<header class="page-head wrap">
   <h1>Families</h1>
   <p class="lead">Operator families built with ${site.name}. Each page shows what is inside, what it needs and where to get it.</p>
 </header>
-<form class="filters" data-family-filter role="search">
-  <label>Search families and operators <input type="search" name="q" autocomplete="off"></label>
-  <label>Kind <select name="tag"><option value="">All</option>${each(tags, (t) => `<option value="${esc(t.toLowerCase())}">${esc(t)}</option>`)}</select></label>
-  <p data-filter-count aria-live="polite">${families.length} families</p>
+<form class="sift wrap" data-sift>
+  <fieldset class="sift-tags"><legend class="hide">Category</legend>${each(['', ...tags], (t) => `<label><input type="radio" name="tag" value="${esc(t.toLowerCase())}"${t ? '' : ' checked'}><span>${esc(t ? tagLabel(t) : 'All')}</span></label>`)}</fieldset>
+  <p class="sift-count" data-sift-count role="status">${families.length} families</p>
 </form>
-<h2 class="visually-hidden">Results</h2>
-<ul class="family-list">${each(families, familyRow)}</ul>
-<p class="empty" data-filter-empty hidden>No family matches that. <button type="button" class="button" data-filter-reset>Clear the search</button></p>
-<aside class="callout"><p>Not listed? <a href="/propose/">Propose your family</a>.</p></aside>` });
+<ul class="rows wrap">${each(families, row)}</ul>
+<p class="callout wrap">Not listed? <a href="/get-listed/">List your family</a>.</p>` });
 }
 
-export function familyPage({ site, families }, f) {
+export function familyPage(ctx, f) {
+  const { families } = ctx;
   const next = families[(families.indexOf(f) + 1) % families.length];
-  const links = [['website', 'Website'], ['docs', 'Documentation'], ['patreon', 'Patreon'], ['source', 'Source code'], ['video', 'Watch a video']].filter(([k]) => f.links[k]);
-  const [lead, ...rest] = f.media;
+  const links = [['website', 'Website'], ['patreon', 'Patreon'], ['store', 'Shop'], ['docs', 'Documentation'], ['source', 'Source code'], ['video', 'Video']].filter(([k]) => f.links[k]);
+  const own = cover(f);
   const noOps = f.groups.every((g) => !g.ops.length);
-  return layout({ site, url: `/families/${f.slug}/`, title: f.name, description: f.tagline, bodyClass: 'page-family', body: `
-<article class="family" ${tint(f)}>
-  <nav class="crumbs" aria-label="Breadcrumb"><a href="/families/">Families</a> / <span>${esc(f.name)}</span></nav>
-  ${f.draft ? `<p class="draft-note">Draft, not in the public build. ${esc(f.draft_reason)}</p>` : ''}
-  <header class="family-head">
-    <p class="family-tab" aria-hidden="true">${esc(f.tab)}</p>
-    <h1>${esc(f.name)}</h1>
-    <p class="lead">${esc(f.tagline)}</p>
-    <p class="by">By ${ext(f.creator.url, esc(f.creator.name))}</p>
-    <p class="actions">${links.map(([k, label], i) => ext(f.links[k], label, i ? 'button' : 'button primary')).join(' ')}</p>
+  const total = f.groups.reduce((n, g) => n + g.ops.length, 0);
+  const bare = f.groups.every((g) => g.ops.every((o) => !o.summary));
+  const facts = [
+    ['Tab', esc(f.tab)],
+    ['Getting it', esc(f.access.note)],
+    ['Needs', f.requires.td && esc(f.requires.td)],
+    ['Runs on', f.requires.os && esc(f.requires.os)],
+    ['Contents', opCount(f) && esc(opCount(f)) + (noOps && f.groups.length ? ` in ${f.groups.map((g) => esc(g.name)).join(', ').replace(/, ([^,]*)$/, ' and $1')}` : '')],
+    ['Built as', f.source_note && esc(sentence(f.source_note).replace(/\.$/, ''))],
+  ].filter(([, v]) => v);
+  return layout({ ...ctx, url: `/families/${f.slug}/`, title: f.name, description: f.tagline, page: 'family',
+    accent: f.tabColor && vivid(f.glow) ? { c: f.glow, id: f.slug } : null,
+    body: `
+<article class="family" style="--c:${f.glow}">
+  <nav class="crumbs wrap" aria-label="Breadcrumb"><a href="/families/">Families</a> <span aria-hidden="true">/</span> <span>${esc(f.name)}</span></nav>
+  ${f.draft ? `<p class="draft-note wrap">Draft, not in the public build. ${esc(f.draft_reason)}</p>` : ''}
+  <header class="fam-head wrap">
+    <figure class="fam-node">${node(f)}${own?.caption ? `<figcaption>${esc(own.caption)}</figcaption>` : ''}</figure>
+    <div class="fam-words">
+      <h1>${esc(f.name)}</h1>
+      <p class="credit">by ${ext(f.creator.url, esc(f.creator.name))}</p>
+      <p class="lead">${esc(f.tagline)}</p>
+      <p class="actions">${links.map(([k, label], i) => ext(f.links[k], label, i ? 'button' : 'button primary')).join(' ')}</p>
+    </div>
   </header>
-  ${lead ? `<div class="family-lead">${mediaItem(f, lead, { eager: true })}</div>` : `<p class="media-missing">No images yet. Is this your family? <a href="/propose/">Send us some</a>.</p>`}
-  <div class="family-body">
-    <section class="family-about prose" aria-labelledby="about"><h2 id="about">About</h2>${f.about}</section>
-    <section class="family-facts" aria-labelledby="facts"><h2 id="facts">At a glance</h2>
-      <dl>
-        <dt>Tab in OP Create</dt><dd>${esc(f.tab)}</dd>
-        ${opCount(f) ? `<dt>Contents</dt><dd>${esc(opCount(f))}</dd>` : ''}
-        ${f.requires.td ? `<dt>Needs</dt><dd>${esc(f.requires.td)}</dd>` : ''}
-        ${f.requires.os ? `<dt>Runs on</dt><dd>${esc(f.requires.os)}</dd>` : ''}
-        <dt>Getting it</dt><dd>${esc(f.access.note)}</dd>
-        ${f.source_note ? `<dt>How it's built</dt><dd>${esc(f.source_note[0].toUpperCase() + f.source_note.slice(1))}</dd>` : ''}
-      </dl>
+  <div class="family-top wrap">
+    <section class="family-about prose" aria-labelledby="about"><h2 class="hide" id="about">About ${esc(f.name)}</h2>${f.about}</section>
+    <section class="family-facts" aria-labelledby="facts"><h2 class="hide" id="facts">At a glance</h2>
+      <dl>${each(facts, ([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`)}</dl>
+      <p class="fine contribute">Is this your family? <a href="/get-listed/?family=${f.slug}">Update this page or send ${own ? 'new work' : 'photos and video'}</a></p>
     </section>
   </div>
-  ${rest.length ? `<section class="family-gallery" aria-labelledby="gallery"><h2 id="gallery">More from ${esc(f.name)}</h2><div class="gallery">${each(rest, (m) => mediaItem(f, m))}</div></section>` : ''}
-  <section class="family-ops" aria-labelledby="operators"><h2 id="operators">Operators</h2>
-    ${f.op_list_note ? `<p>${esc(f.op_list_note)}</p>` : ''}
-    ${noOps
-      ? `<p>${f.groups.length ? `Grouped into ${f.groups.map((g) => esc(g.name)).join(', ')}. ` : ''}${f.links.docs ? `${ext(f.links.docs, 'See the documentation')} for each operator.` : `${ext(f.links.website || f.links.patreon, "See the author's page")} for what's inside.`}</p>`
-      : each(f.groups, (g) => `<section class="op-group"><h3>${esc(g.name)} <span class="count">${g.ops.length}</span></h3><dl>${each(g.ops, (o) => `<div class="op"><dt>${o.url ? ext(o.url, esc(o.label)) : esc(o.label)}</dt>${o.summary ? `<dd>${esc(o.summary)}</dd>` : ''}</div>`)}</dl></section>`)}
-  </section>
-  <nav class="family-next" aria-label="More"><a href="/families/${next.slug}/" ${tint(next)}>Next family: ${esc(next.name)}</a> <a href="/docs/install-a-family/">How to install a family</a></nav>
+  ${f.media.length ? `<section class="family-media wrap" aria-labelledby="media"><div class="say"><h2 id="media">${own ? `From ${esc(f.name)}.` : 'Watch it.'}</h2></div><div class="gallery" data-count="${f.media.length}">${each(f.media, (m) => mediaItem(f, m))}</div></section>` : ''}
+  ${noOps ? '' : `<section class="family-ops wrap" aria-labelledby="operators"><div class="say"><h2 id="operators">${f.op_list_note ? 'Some of its operators.' : `${total} operators.`}</h2>${f.op_list_note ? ` <p>${esc(f.op_list_note)}</p>` : ''}</div>
+    ${total > 24 ? `<label class="ops-find"><span class="hide">Filter operators</span><input type="search" data-ops-filter placeholder="Filter ${total} operators" autocomplete="off"></label>` : ''}
+    <div class="ops${bare ? ' ops-bare' : ''}" data-ops>${each(f.groups, (g) => `<section class="ops-group"><h3>${esc(g.name)}</h3><dl>${each(g.ops, (o) => `<div class="op" id="${opId(o)}"><dt>${o.url ? ext(o.url, esc(o.label)) : esc(o.label)}</dt>${o.summary ? `<dd>${esc(o.summary)}</dd>` : ''}</div>`)}</dl></section>`)}</div>
+  </section>`}
+  <nav class="next wrap" aria-label="Family navigation">
+    <a href="/families/${next.slug}/" style="--c:${next.glow}">
+      <span>Next family</span>
+      <span class="next-name"><strong>${esc(next.name)}</strong> by ${esc(next.creator.name)}</span>
+      ${ARROW}
+    </a>
+  </nav>
 </article>` });
 }
 
@@ -219,100 +326,78 @@ const MANIFEST = [
   ['summary', '"Band-limited procedural noise source."', 'The help text in the dialog.'],
   ['search_words', '["random", "grain"]', 'Extra words that find it in search.'],
   ['doc_url', '"https://example.com/docs/noise_gen"', 'Where Documentation goes in the right-click menu.'],
-  ['op_type', '"noise_gen"', 'What the operator is. Stubs and updates look it up by this.'],
+  ['op_type', '"noise_gen"', 'What the operator is. Stubs and updates look it up by this, so it never changes.'],
   ['op_version', '"1.2.0"', 'Compared between sources, so the newest one is used.'],
 ];
 
-export function build({ site }) {
-  const node = (state, name) => `<div class="node-figure" data-state="${state}" aria-hidden="true"><span class="node-in"></span><span class="node">${study({tags: ["audio"]})}${name}</span><span class="node-out"></span></div>`;
-  return layout({ site, url: '/build/', title: 'Build your own', description: 'Turn your .tox files into a TouchDesigner operator family with its own tab, manifests, stubs and updates.', bodyClass: 'page-build', body: `
-<header class="page-head">
-  <h1>Build your own operator family</h1>
-  <p class="lead">${site.name} is one component you drop in a project. It puts your operators in the OP Create dialog and looks after them once they are placed.</p>
+export function build(ctx) {
+  const { site } = ctx;
+  return layout({ ...ctx, url: '/build/', title: 'Build your own', description: 'Turn your .tox files into a TouchDesigner operator family with its own tab, manifests, stubs and updates.', page: 'build',
+    body: `
+<header class="page-head wrap">
+  <h1>Build your own</h1>
+  <p class="lead">Turn the .tox files you keep reusing into a family: your own tab in the OP Create dialog, with search, stubs and updates.</p>
   <p class="actions"><a class="button primary" href="/docs/first-family/">Build your first family</a> ${ext(`${site.repo}/releases/latest`, 'Download the latest release', 'button')}</p>
 </header>
 
-<section aria-labelledby="start">
-  <h2 id="start">Five steps to a tab of your own</h2>
-  <ol class="steps">
-    <li>Drop <code>TDXFam_create.tox</code> into a project.</li>
-    <li>Set the family name, color and version.</li>
-    <li>Point <code>Opfolder</code> at your <code>.tox</code> files, or put COMPs in <code>Opcomp</code>.</li>
-    <li>Pulse <code>Ensuremanifests</code>.</li>
-    <li>Turn on <code>Install</code>, and press Tab.</li>
+<section class="wrap" aria-labelledby="start">
+  <div class="say"><h2 id="start">In TouchDesigner.</h2> <p>Four steps from a folder to a tab.</p></div>
+  <ol class="steps steps-wide">
+    <li><b>Drop in <code>TDXFam_create.tox</code></b><span>One component makes one family, and the shared registry is already inside it.</span></li>
+    <li><b>Name it</b><span>On the Family page, set the name on your tab, its color and a version.</span></li>
+    <li><b>Point it at your operators</b><span>Set <code>Opfolder</code> to a folder of .tox files, or put COMPs in <code>Opcomp</code>.</span></li>
+    <li><b>Turn on <code>Install</code></b><span>Press Tab in a network. Your family has its own tab.</span></li>
   </ol>
-  <p><a href="/docs/first-family/">Follow the full walkthrough</a></p>
 </section>
 
-<section aria-labelledby="sources">
-  <h2 id="sources">Keep operators where you work on them</h2>
-  <p>Use a folder, embed them, or do both. When an operator is in both places, the higher version is used.</p>
-  ${tabs('src', 'Operator sources', [
-    { label: 'Folder of .tox files', html: `<pre><code>my_operators/
-  Generators/                group in the menu
-    noise_gen_v1.2.0.tox
-    noise_gen_v1.2.0.json    optional manifest
-  Filters/
-    blur_v0.3.0.tox</code></pre><p>Each operator is its own file, so you can version and replace them one at a time.</p>` },
-    { label: 'Embedded COMPs', html: `<pre><code>TDXFam_create
-  custom_operators/          set as Opcomp
-    noise_gen
-    blur</code></pre><p>Everything is in one <code>.tox</code>, so people install your family by dragging in a single file.</p>` },
-  ])}
+<section class="split wrap" aria-labelledby="where">
+  <div class="say"><h2 id="where">Files, COMPs or both.</h2></div>
+  <p>With a folder, each operator is its own file, so you can replace them one at a time. Embedded, everything is one .tox, so people install your family by dragging in a single file. If an operator is in both places, the higher version is used.</p>
 </section>
 
-<section aria-labelledby="manifest">
-  <h2 id="manifest">One manifest describes each operator</h2>
-  <p>Write down what an operator is once. The menu, search, stubs and updates all read it.</p>
-  <dl class="manifest-explainer">${each(MANIFEST, ([key, value, note]) => `<div><dt><code><b>"${key}"</b>: ${esc(value)}</code></dt><dd>${note}</dd></div>`)}</dl>
-  <p><a href="/docs/operator-manifests/">Write a manifest</a>, or see <a href="/docs/manifest-reference/">every field</a>.</p>
+<section class="manifest wrap" aria-labelledby="manifest">
+  <div class="say"><h2 id="manifest">Describe each operator once.</h2> <p>The menu, search, stubs and updates all read the same manifest.</p></div>
+  <div class="manifest-in">
+    <table>
+      <thead><tr><th scope="col">Field</th><th scope="col">Example</th><th scope="col">What it does</th></tr></thead>
+      <tbody>${each(MANIFEST, ([key, value, note]) => `<tr><th scope="row"><code>${key}</code></th><td><code>${esc(value)}</code></td><td>${note}</td></tr>`)}</tbody>
+    </table>
+  </div>
+  <p class="actions"><a class="button" href="/docs/operator-manifests/">Write a manifest</a> <a class="button" href="/docs/manifest-reference/">Every field</a></p>
 </section>
 
-<section aria-labelledby="life">
-  <h2 id="life">Look after operators once they're placed</h2>
-  <p>A plain .tox is on its own once someone drops it in. Operators placed from a family can be stubbed, restored and updated.</p>
-  ${tabs('life', 'Operator lifecycle', [
-    { label: 'Placed', html: `${node('placed', 'noise_gen1')}<p>The full operator, tagged with its family and carrying its manifest.</p>` },
-    { label: 'Stubbed', html: `${node('stub', 'noise_gen1')}<p>A placeholder. Position, wires, parameter values and the state you chose are kept. The operator's insides are gone, so the project can be shared.</p>` },
-    { label: 'Replaced', html: `${node('placed', 'noise_gen1')}<p>With the family installed, the stub becomes the full operator again and gets its wires and values back.</p>` },
-    { label: 'Updated', html: `${node('updated', 'noise_gen1')}<p>The new version takes the old one's place. Your <code>ParRetain</code> and <code>StateRetain</code> rules decide what carries over.</p>` },
-  ])}
-  <p><a href="/docs/stubs-and-updates/">Stubs and updates</a></p>
-</section>
-
-<section aria-labelledby="callbacks">
-  <h2 id="callbacks">Add your own behavior</h2>
-  <p>Callbacks run when an operator is placed, stubbed, replaced or updated. This one turns on the viewer of everything placed from your tab:</p>
-  <pre><code>def onPostPlaceOp(info):
+<section class="split wrap" aria-labelledby="callbacks">
+  <div>
+    <div class="say"><h2 id="callbacks">Add your own behavior.</h2> <p>Callbacks run when an operator is placed, stubbed, replaced or updated. This one turns on the viewer of everything placed from your tab.</p></div>
+    <pre><code>def onPostPlaceOp(info):
     info['clone'].viewer = True</code></pre>
-  <p>You can also script the same actions with methods such as <code>PlaceOp</code>, <code>FindOps</code>, <code>StubOp</code> and <code>UpdateOp</code>. See <a href="/docs/callbacks-and-api/">Callbacks and API</a>.</p>
-</section>
-
-<section class="questions" aria-labelledby="questions">
-  <h2 id="questions">Questions</h2>
-  <details><summary>Can I sell a family?</summary><p>Yes. ${site.name} is Apache-2.0, and your operators can use any license. Keep the ${site.name} license and NOTICE file in what you ship. <a href="/docs/licensing/">Licensing and attribution</a></p></details>
-  <details><summary>What happens when people install several families?</summary><p>They share one registry. Each family brings a copy, and the newest compatible one is used.</p></details>
-  <details><summary>Can it hold C++ operators?</summary><p>Yes, with some work of your own. MCX places its compiled CHOPs from a family tab. <a href="/families/mcx/">See MCX</a></p></details>
-  <details><summary>Which TouchDesigner versions does it support?</summary><p>2023 and newer.</p></details>
-</section>
-
-<aside class="callout"><h2>Finished one?</h2><p>Add it to the index so people can find it.</p><p class="actions"><a class="button primary" href="/propose/">Propose your family</a></p></aside>` });
+    <p class="actions"><a class="button" href="/docs/callbacks-and-api/">Callbacks and API</a></p>
+  </div>
+  <div class="questions">
+    <div class="say"><h2>Questions.</h2></div>
+    <details><summary>Can I sell a family?</summary><p>Yes. ${site.name} is Apache-2.0, and your operators can use any license. Keep the ${site.name} license and NOTICE file in what you ship. <a href="/docs/licensing/">Licensing and attribution</a></p></details>
+    <details><summary>What if people install several families?</summary><p>They share one registry. Each family brings a copy, and the newest compatible one is used.</p></details>
+    <details><summary>Can it hold C++ operators?</summary><p>Yes, with some work of your own. MCX places its compiled CHOPs from a family tab. <a href="/families/mcx/">See MCX</a></p></details>
+    <details><summary>Which TouchDesigner versions does it support?</summary><p>2023 and newer.</p></details>
+    <details><summary>How do people find mine?</summary><p>Once it is out, <a href="/get-listed/">list it here</a>. It gets its own page, a tab in the dialog on the front page, and a place in search.</p></details>
+  </div>
+</section>` });
 }
 
-const docsNav = ({ site, docs }, current) => `<nav class="docs-nav" aria-label="Docs">${each(site.docs, (s) => `<p class="docs-nav-title">${s.title}</p><ul>${each(s.pages, (p) => {
+const docsNav = ({ site, docs }, current) => `<nav class="docs-nav" aria-label="Docs"><div>${each(site.docs, (s) => `<p>${s.title}</p><ul>${each(s.pages, (p) => {
   const d = docs.find((x) => x.slug === p.slug);
   return `<li><a href="/docs/${d.slug}/"${d.slug === current ? ' aria-current="page"' : ''}>${esc(d.title)}</a></li>`;
-})}</ul>`)}</nav>`;
+})}</ul>`)}</div></nav>`;
 
 export function docsIndex(ctx) {
   const { site, docs } = ctx;
-  return layout({ site, url: '/docs/', title: 'Docs', description: 'Guides and reference for using and building TDXFam operator families.', bodyClass: 'page-docs', body: `
-<div class="docs">${docsNav(ctx)}
+  return layout({ ...ctx, url: '/docs/', title: 'Docs', description: 'Guides and reference for using and building TDXFam operator families.', page: 'docs', body: `
+<div class="docs docs-index">${docsNav(ctx)}
 <div class="docs-main"><h1>Docs</h1>
-${each(site.docs, (s) => `<section class="docs-section"><h2>${s.title}</h2><dl>${each(s.pages, (p) => {
+${each(site.docs, (s) => `<section class="docs-list"><h2>${s.title}</h2><ul>${each(s.pages, (p) => {
     const d = docs.find((x) => x.slug === p.slug);
-    return `<div><dt><a href="/docs/${d.slug}/">${esc(d.title)}</a></dt><dd>${esc(d.summary)}</dd></div>`;
-  })}</dl></section>`)}
+    return `<li><a href="/docs/${d.slug}/"><strong>${esc(d.title)}</strong> <span>${esc(d.summary)}</span></a></li>`;
+  })}</ul></section>`)}
 </div></div>` });
 }
 
@@ -320,50 +405,138 @@ export function docPage(ctx, doc) {
   const { site, docs } = ctx, i = docs.indexOf(doc), prev = docs[i - 1], next = docs[i + 1];
   const toc = doc.headings.filter((h) => h.level === 2 || h.level === 3);
   const source = `${site.repo}/blob/main/${doc.repo_file || `website/content/${doc.file}`}`;
-  return layout({ site, url: `/docs/${doc.slug}/`, title: doc.title, description: doc.summary, bodyClass: 'page-docs', body: `
+  return layout({ ...ctx, url: `/docs/${doc.slug}/`, title: doc.title, description: doc.summary, page: 'docs', body: `
 <div class="docs">${docsNav(ctx, doc.slug)}
-<article class="docs-main prose"><p class="docs-section-name">${esc(doc.section)}</p><h1>${esc(doc.title)}</h1><p class="lead">${esc(doc.summary)}</p>
+<article class="docs-main prose"><p class="docs-kicker">${esc(doc.section)}</p><h1>${esc(doc.title)}</h1><p class="lead">${esc(doc.summary)}</p>
 ${doc.html}
-<nav class="docs-pager" aria-label="Previous and next">${prev ? `<a rel="prev" href="/docs/${prev.slug}/">Previous: ${esc(prev.title)}</a>` : ''}${next ? `<a rel="next" href="/docs/${next.slug}/">Next: ${esc(next.title)}</a>` : ''}</nav>
-<p class="docs-edit">${ext(source, 'See this page on GitHub')}</p></article>
-${toc.length > 2 ? `<nav class="docs-toc" aria-label="On this page"><p>On this page</p><ul>${each(toc, (h) => `<li class="toc-${h.level}"><a href="#${h.id}">${esc(h.text)}</a></li>`)}</ul></nav>` : ''}
+${doc.slug === 'stubs-and-updates' ? `<section class="stub-example" hidden>
+  <h2>Try a stub and an update</h2>
+  <p class="fine">This browser illustration uses a sample operator. Change its controls and compare the two operations.</p>
+  <div class="patch" data-patch></div>
+</section>` : ''}
+<nav class="docs-pager" aria-label="Previous and next">${prev ? `<a rel="prev" href="/docs/${prev.slug}/"><span>Previous</span> ${esc(prev.title)}</a>` : ''}${next ? `<a rel="next" href="/docs/${next.slug}/"><span>Next</span> ${esc(next.title)}</a>` : ''}</nav>
+<p class="fine">${ext(source, 'See this page on GitHub')}</p></article>
+${toc.length > 2 ? `<nav class="docs-toc" aria-label="On this page" data-toc><p>On this page</p><ul>${each(toc, (h) => `<li class="toc-${h.level}"><a href="#${h.id}">${esc(h.text)}</a></li>`)}</ul></nav>` : ''}
 </div>` });
 }
 
-export function propose({ site }) {
-  const field = (name, label, { hint = '', required = false, type = 'text', max, area = false } = {}) => {
-    const attrs = `id="f-${name}" name="${name}" maxlength="${max}" aria-describedby="${hint ? `h-${name} ` : ''}e-${name}"${required ? ' required' : ''}`;
-    return `<div class="field"><label for="f-${name}">${label}${required ? '' : ' <span class="optional">(optional)</span>'}</label>${hint ? `<p class="hint" id="h-${name}">${hint}</p>` : ''}${area ? `<textarea ${attrs} rows="4"></textarea>` : `<input ${attrs} type="${type}">`}<p class="error" id="e-${name}" hidden></p></div>`;
+// A listing asks for what family.json needs, in three steps on one page, and is
+// sent as a GitHub issue with a family.json draft in it (js/listing-data.js).
+const ACCESS = { free: 'Free', paid: 'Paid', mixed: 'Free and paid', contact: 'On request' };
+
+export function listing(ctx) {
+  const { site, families } = ctx;
+  const kinds = categories(families), isKind = (t) => kinds.includes(t);
+  // Hints sit under their input, so inputs side by side line up whatever the hint's length.
+  const field = (name, label, { hint = '', required = false, type = 'text', max, area = false, rows = 3, placeholder = '', cls = '' } = {}) => {
+    const attrs = `id="f-${name}" name="${name}" maxlength="${max}" aria-describedby="${hint ? `h-${name} ` : ''}e-${name}"${required ? ' required' : ''}${placeholder ? ` placeholder="${esc(placeholder)}"` : ''}${cls ? ` class="${cls}"` : ''}`;
+    const input = area ? `<textarea ${attrs} rows="${rows}"></textarea>` : `<input ${attrs} type="${type}"${type === 'url' ? ' inputmode="url"' : ''}>`;
+    return `<div class="field"><label for="f-${name}">${label}${required ? '' : ' <span class="optional">optional</span>'}</label>${input}${hint ? `<p class="hint" id="h-${name}">${hint}</p>` : ''}<p class="error" id="e-${name}" hidden></p></div>`;
   };
-  return layout({ site, url: '/propose/', title: 'Propose a family', description: 'Propose your TouchDesigner operator family for the TDXFam index.', bodyClass: 'page-propose', body: `
-<header class="page-head"><h1>Propose your family</h1>
-<p class="lead">Tell us about it and we'll write back by email. Families can be free or paid, as long as they are built with ${site.name} and people can get them.</p></header>
-<form class="propose" data-propose data-endpoint="/api/propose" data-issues="${esc(site.repo)}/issues/new" novalidate>
-  <fieldset><legend>The family</legend>
-    ${field('family', 'Family name', { required: true, max: 60 })}
-    ${field('tagline', 'What it does, in one line', { required: true, max: 160, hint: 'For example: Game components for vehicles, physics and quests.' })}
-    ${field('about', 'Anything else people should know', { area: true, max: 1500 })}
-    ${field('requires', 'TouchDesigner version and OS', { max: 120, hint: 'For example: 2025 or newer, Windows and macOS.' })}
-    <div class="field"><label for="f-access">How people get it</label><select id="f-access" name="access"><option>Free</option><option>Paid</option><option>Free and paid</option><option>On request</option></select></div>
-  </fieldset>
-  <fieldset><legend>Links</legend>
-    ${field('website', 'Website or download page', { required: true, type: 'url', max: 300 })}
-    ${field('docs', 'Documentation', { type: 'url', max: 300 })}
-    ${field('support', 'Patreon or store', { type: 'url', max: 300 })}
-    ${field('media', 'Images and videos', { area: true, max: 600, hint: 'Links to a few images or a short video we may show on the family page.' })}
-  </fieldset>
-  <fieldset><legend>You</legend>
-    ${field('creator', 'Name to credit', { required: true, max: 80 })}
-    ${field('email', 'Email', { required: true, type: 'email', max: 160, hint: 'Only used to write back about this proposal. Never shown on the site.' })}
-  </fieldset>
-  <div class="field check"><input type="checkbox" id="f-built_with" name="built_with" required aria-describedby="e-built_with"><label for="f-built_with">This family is built with ${site.name}, and I made it or speak for the people who did.</label><p class="error" id="e-built_with" hidden></p></div>
-  <div class="trap" aria-hidden="true"><label>Company <input name="company" tabindex="-1" autocomplete="off"></label></div>
-  <p class="actions"><button class="button primary" type="submit">Send proposal</button></p>
+  const link = (name, label, hint = '') => field(name, label, { type: 'url', max: 300, placeholder: 'https://', hint });
+  const choices = (name, legend, options, type = 'radio', { label = (o) => o, extra = '', hint = '' } = {}) => `<fieldset class="field choices"${hint ? ` aria-describedby="h-${name}"` : ''}><legend>${legend} <span class="optional">optional</span></legend><div>${each(options, (o) => `<label><input type="${type}" name="${name}" value="${esc(o)}"><span>${esc(label(o))}</span></label>`)}${extra}</div>${hint ? `<p class="hint" id="h-${name}">${hint}</p>` : ''}</fieldset>`;
+  const known = families.map((f) => ({
+    slug: f.slug, title: f.name, family: f.name !== f.tab ? f.name : '', tab: f.tab, color: f.tabColor || '', tagline: f.tagline,
+    tags: f.tags.filter(isKind), tags_other: f.tags.filter((t) => !isKind(t)).join(', '),
+    creator: f.creator.name, creator_url: f.creator.url || '', website: f.links.website || '', docs: f.links.docs || '',
+    support: f.links.patreon || f.links.store || '', source: f.links.source || '', video: f.links.video || '',
+    access: ACCESS[f.access.type] || '', td: f.requires.td || '', os: f.requires.os || '',
+  }));
+  const sample = { slug: 'yours', name: 'your_family', tab: 'ABC', glow: '#9a9ba1', tabColor: null, media: [] };
+  const STEPS = [['family', 'The family'], ['links', 'Links'], ['send', 'Send']];
+  const nav = (i) => `<div class="step-nav">${i ? '<button type="button" class="button" data-back>Back</button>' : ''}${i < STEPS.length - 1 ? `<button type="button" class="button primary" data-next>Next: ${STEPS[i + 1][1]}</button>` : `<button class="button primary" type="submit" data-send>Send on GitHub ${ARROW}</button>`}</div>`;
+  const panel = (i, inner) => `<section class="step" role="tabpanel" id="step-${STEPS[i][0]}" aria-labelledby="tab-${STEPS[i][0]}"${i ? ' hidden' : ''}>${inner}${nav(i)}</section>`;
+  return layout({ ...ctx, url: '/get-listed/', title: 'List your family', description: 'Get your TDXFam operator family listed: its own page, its tab in the OP Create dialog, and a place in search.', page: 'listing',
+    body: `
+<header class="page-head wrap list-head">
+  <h1 data-list-title>List your family</h1>
+  <p class="lead" data-list-lead>Built with ${site.name}, free or paid? It gets its own page, a tab in the OP Create dialog on the front page, and a place in search.</p>
+</header>
+
+<div class="listing wrap">
+<form class="list-form" data-listing data-issues="${esc(site.repo)}/issues/new" novalidate>
+  <input type="hidden" name="update">
+  <div class="step-tabs" role="tablist" aria-label="Steps">${each(STEPS, ([id, label], i) => `<button type="button" role="tab" id="tab-${id}" aria-controls="step-${id}" aria-selected="${i === 0}"${i ? ' tabindex="-1"' : ''}><span class="num">${i + 1}</span> ${label}</button>`)}</div>
+
+  ${panel(0, `
+    <div class="pair pair-tab">
+      <div class="field"><label for="f-tab">Tab</label><input id="f-tab" name="tab" maxlength="10" required placeholder="NLAB" class="mono" aria-describedby="h-tab e-tab" type="text" autocomplete="off" spellcheck="false"><p class="error" id="e-tab" hidden></p></div>
+      <div class="field"><label for="f-color">Tab color</label>
+        <div class="color-in"><input type="color" id="f-color-pick" value="#4d4d4d" aria-label="Choose the tab color" tabindex="-1"><input type="text" id="f-color" name="color" class="mono" maxlength="40" required placeholder="#7fd1ff or 0.5 0.82 1" aria-describedby="h-tab e-color" autocomplete="off" spellcheck="false"></div>
+        <p class="error" id="e-color" hidden></p></div>
+      <p class="hint pair-hint" id="h-tab">Both are on your component's Family page: the Family parameter, and its Color as a hex code or three 0–1 values.</p>
+    </div>
+    ${field('family', 'Longer name', { max: 60, placeholder: 'Noise Lab', hint: 'Only if people know it by more than the tab, like LOPs for the LOP tab.' })}
+    ${field('tagline', 'What it does, in one line', { required: true, max: 160, placeholder: 'Procedural noise generators and filters for TOPs.' })}
+    ${choices('tags', 'Categories', kinds, 'checkbox', {
+    label: tagLabel,
+    extra: '<input type="text" id="f-tags_other" name="tags_other" class="tags-other" maxlength="120" placeholder="Others, separated by commas" aria-label="Other categories" autocomplete="off">',
+    hint: 'A category becomes a filter on the Families page once two families share it.',
+  })}
+    <div class="pair">
+      ${field('about', 'About it', { area: true, rows: 5, max: 1500, hint: 'A paragraph or two for your page.' })}
+      ${field('ops', 'Operator names', { area: true, rows: 5, max: 4000, cls: 'mono', placeholder: 'Generators:\nNoise Gen\nColor Ramp\nFilters:\nBlur', hint: '<span data-ops-hint>One per line. A line ending in a colon starts a group.</span>' })}
+    </div>`)}
+
+  ${panel(1, `
+    ${field('website', 'Download or store link', { required: true, type: 'url', max: 300, placeholder: 'https://', hint: 'Where someone goes to get your family.' })}
+    ${choices('access', 'How people get it', Object.values(ACCESS))}
+    <div class="pair even">${link('docs', 'Docs link')}${link('support', 'Patreon or shop link')}</div>
+    <div class="pair even">${link('source', 'Source code link')}${link('video', 'Video link')}</div>
+    <div class="pair even">
+      ${field('td', 'TouchDesigner version', { max: 80, placeholder: '2025.32820 or newer' })}
+      ${choices('os', 'Runs on', ['Windows', 'macOS'], 'checkbox')}
+    </div>
+    ${field('media', 'Links to pictures or video', { area: true, max: 600, placeholder: 'https://', hint: 'The first one becomes the picture on your node. Add any credits.' })}`)}
+
+  ${panel(2, `
+    <div class="pair even">
+      ${field('creator', 'Name to credit', { required: true, max: 80 })}
+      ${link('creator_url', 'Your site or profile')}
+    </div>
+    <div class="field check"><input type="checkbox" id="f-built_with" name="built_with" required aria-describedby="e-built_with"><label for="f-built_with">This family is built with ${site.name}, and I made it or speak for the people who did.</label><p class="error" id="e-built_with" hidden></p></div>
+    <ol class="list-next">
+      <li><b>Send</b> opens a new issue on GitHub with everything filled in, including a <code>family.json</code> draft. Submit it there. You need a GitHub account.</li>
+      <li>We check every listing and reply on the issue. Nothing is published automatically.</li>
+      <li>Once it's up, your page links back here to send changes the same way.</li>
+    </ol>
+`)}
   <div class="form-status" data-form-status role="status"></div>
+  <p class="draft-line"><span data-saved>Saved in this browser as you type.</span> <button type="button" class="linkish" data-start-over>Start over</button></p>
   <noscript><p>This form needs JavaScript. You can ${ext(`${site.repo}/issues/new`, 'open a GitHub issue')} instead.</p></noscript>
-</form>` });
+</form>
+
+<aside class="list-side" aria-label="Preview of your listing">
+  <div class="list-preview" data-preview>
+    <p class="list-label">Your tab in OP Create</p>
+    <div class="mini-tabs" aria-hidden="true"><span style="--key:#935c80">DAT</span><span class="is-yours" data-preview-tab style="--key:#4d4d4d">ABC</span><span style="--key:#35604f">Custom</span></div>
+    <p class="list-label">Your node</p>
+    <div class="card list-card">
+      ${node(sample, { tag: 'div', empty: true })}
+      <span class="card-line"><strong data-preview-name>Your family</strong> <span data-preview-line>What it does, in one line.</span></span>
+      <span class="card-by"><span data-preview-by>Your name</span><span data-preview-access></span></span>
+    </div>
+  </div>
+</aside>
+</div>
+<script type="application/json" data-known>${JSON.stringify(known).replace(/</g, '\\u003c')}</script>` });
 }
 
-export function notFound({ site }) {
-  return layout({ site, url: '/404.html', title: 'Page not found', body: `<header class="page-head"><h1>Page not found</h1><p class="lead">There is nothing at this address.</p><p class="actions"><a class="button primary" href="/families/">Browse families</a> <a class="button" href="/docs/">Read the docs</a></p></header>` });
+export function notFound(ctx) {
+  return layout({ ...ctx, url: '/404.html', title: 'Page not found', page: 'lost', body: `
+<header class="page-head wrap lost">
+  ${node({ slug: 'lost', name: 'null1', tab: '404', glow: '#8d8d8d', tabColor: '#4a4a4a', media: [] }, { empty: true })}
+  <div><h1>Nothing at this address.</h1>
+  <p class="lead">It may have moved, or the link was mistyped.</p>
+  <p class="actions"><a class="button primary" href="/families/">See the families</a> <a class="button" href="/docs/">Read the docs</a></p></div>
+</header>` });
+}
+
+/** What the finder searches: families, every named operator, and the guides. */
+export function findIndex({ families, docs }) {
+  return {
+    families: families.map((f) => [f.slug, f.name, f.tab, f.glow, f.tagline, [f.creator.name, ...f.tags].join(' ')]),
+    ops: families.flatMap((f, i) => f.groups.flatMap((g) => g.ops.map((o) => [o.label, i, o.summary || g.name, opId(o)]))),
+    docs: docs.flatMap((d) => [[d.title, `/docs/${d.slug}/`, d.summary], ...d.headings.filter((h) => h.level === 2).map((h) => [h.text, `/docs/${d.slug}/#${h.id}`, d.title])]),
+  };
 }
