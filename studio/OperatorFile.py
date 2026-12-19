@@ -127,6 +127,23 @@ class LoadedFile:
 			self.holder.destroy()
 
 
+class PackedChange:
+	"""Track bytes for Undo, including the previous-file slot if one already existed."""
+
+	def __init__(self, path, after):
+		self.path, self.after = path, after
+		self.before = self.read()
+
+	def read(self):
+		return read_bytes(self.path) if os.path.isfile(self.path) else None
+
+	def write(self, data):
+		if data is None:
+			os.remove(self.path)
+		else:
+			write_bytes(self.path, data)
+
+
 class OperatorFile:
 
 	def __init__(self, store, path):
@@ -184,6 +201,22 @@ class OperatorFile:
 # endregion
 
 # region Saving
+
+	def WriteRules(self, before, rules, changes):
+		"""Only called for a confirmed edit of existing keys inside the .tox."""
+		with LoadedFile(before, self.name, self.refused) as master:
+			for section, values in rules.items():
+				dat = master.op('FamManifest/' + section)
+				if dat and json.loads(dat.text.strip() or '{}') != values:
+					dat.text = json.dumps(values, indent=4, ensure_ascii=False)
+			data = bytes(master.saveByteArray())
+			self._verify(data, master)
+		target = PackedChange(self.path, data)
+		if target.before != before:
+			raise self.refused('%s changed during this edit. Reload before saving.' % self.name)
+		for change in (PackedChange(self.path + PREVIOUS, before), target):
+			changes.append(change)
+			change.write(change.after)
 
 	def Save(self, promoter, copy, differences, take, leave, version=''):
 		"""

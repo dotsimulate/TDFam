@@ -592,6 +592,177 @@ class OperatorStore:
 # endregion
 
 
+RULES = ('Shortcuts', 'StateRetain')
+
+
+def validate_rules(document):
+	"""Validate the shape the registry consumes, leaving extra per-action and per-path data intact."""
+	def mapping(value, title):
+		if not isinstance(value, dict) or any(not isinstance(k, str) or not k.strip() for k in value):
+			raise EditRefused('%s needs an object with nonempty names.' % title)
+		return value
+
+	def patterns(value, title):
+		if not isinstance(value, list) or not all(isinstance(s, str) and s.strip() for s in value):
+			raise EditRefused('%s needs a list of names or patterns.' % title)
+
+	if not isinstance(document, dict) or set(document) != set(RULES):
+		raise EditRefused('Include both Shortcuts and StateRetain.')
+	for key, action in mapping(document['Shortcuts'], 'Shortcuts').items():
+		target = action.get('callback') if isinstance(action, dict) else action
+		if not isinstance(target, str) or not target.strip():
+			raise EditRefused('Give %s a parameter or callback.' % key)
+	for path, entry in mapping(document['StateRetain'], 'StateRetain').items():
+		mapping(entry, path)
+		for kind in ('storage', 'dats'):
+			if kind in entry:
+				patterns(entry[kind], '%s %s' % (path, kind))
+		for name, rules in mapping(entry.get('extensions', {}), '%s extensions' % path).items():
+			patterns(rules, name)
+
+
+def manifest_rules(master):
+	if not master.isCOMP:
+		raise EditRefused('Only a COMP can hold a manifest.')
+	result = {}
+	for name in RULES:
+		dat = master.op('FamManifest/' + name)
+		result[name] = parse_manifest(dat.text, name) if dat else {}
+	return result
+
+
+class Manifest:
+	"""The two editable rule sets. Resolve .tox overrides only when this tab opens."""
+
+	def __init__(self, store, row_id):
+		self.store, self.row_id = store, row_id
+		self.file = self.target = self.master = None
+		self.external, self.packed = {}, {}
+		self.warning = ''
+		if row_id.startswith('folder:'):
+			entry = store._existing_entry(row_id)
+			self.target = store._folder_target(entry)
+			self.external = self.target.load()
+			self.file = store.operator_file.OperatorFile(store, entry['path'])
+			self.binary = store.operator_file.read_bytes(self.file.path)
+			with store.operator_file.LoadedFile(self.binary, self.file.name, store.refused) as master:
+				self.internal = manifest_rules(master)
+				self.op_type = store._type_of(master) if master.op('FamManifest/OpInfo') else ''
+			self.op_type = self.op_type or (self.external.get('OpInfo') or {}).get('op_type') or store._file_name(entry['path'])
+			self.packed = {name: list(entries) for name, entries in self.internal.items() if entries}
+			if self.packed:
+				self.warning = self.file.Describe()['warning']
+			identity = [self.file.path, hashlib.sha256(self.binary).hexdigest(), self.target.path, self.target.key]
+		else:
+			self.master = store._existing_master(row_id)
+			self.internal = manifest_rules(self.master)
+			self.op_type = store._type_of(self.master)
+			identity = [self.master.id, self.master.path]
+		self.document = {}
+		for name in RULES:
+			defaults = self.external.get(name, {})
+			if not isinstance(defaults, dict):
+				raise EditRefused('%s in %s needs a JSON object.' % (name, self.target.path))
+			self.document[name] = {**defaults, **self.internal[name]}
+		validate_rules(self.document)
+		key = [store.family.id, store.name, identity, self.op_type, self.document]
+		self.stamp = hashlib.sha256(json.dumps(key, ensure_ascii=False).encode()).hexdigest()
+
+	def describe(self):
+		return dict(id=self.row_id, stamp=self.stamp, document=self.document, packed=self.packed,
+		            warning=self.warning, location=self.target.describe() if self.target else 'in FamManifest')
+
+	def _file_edits(self, document, confirmed, changes):
+		# Keep existing internal keys in the file. New keys live in the JSON.
+		manifest = dict(self.external)
+		inside = {}
+		for name in RULES:
+			before, after = self.document[name], document[name]
+			inside[name] = {k: after[k] for k in self.internal[name] if k in after}
+			if before == after:
+				continue
+			defaults = dict(self.external.get(name, {}))
+			for key in before.keys() - after.keys():
+				defaults.pop(key, None)  # deleting an override must not uncover a default
+			defaults.update({k: v for k, v in after.items() if k not in inside[name]})
+			if defaults or name in manifest:
+				manifest[name] = defaults
+		if inside != self.internal:
+			if not confirmed:
+				raise EditRefused('Confirm rewriting the rules stored inside %s.' % self.file.name)
+			self.file.WriteRules(self.binary, inside, changes)
+		if self.target.load() != self.external:
+			raise EditRefused('The JSON changed during this edit. Reload before saving.')
+		self.target.save(manifest, changes)
+
+	def _dat_edits(self, document, changes):
+		self.store._target(self.row_id)  # legacy masters may still need a FamManifest
+		manifest = self.master.op('FamManifest')
+		for name, data in document.items():
+			if self.document[name] == data:
+				continue
+			dat = manifest.op(name)
+			if not dat:
+				dat = manifest.create(textDAT, name)
+				dat.nodeX, dat.nodeY = 0, (min((c.nodeY for c in manifest.children if c != dat), default=0) // 200 - 1) * 200
+				dat.par.language = 'json'
+				dat.text = '{}'
+			RulesTarget(dat, self.master.name, name).save(data, changes)
+
+	def save(self, document, expected, confirmed=False):
+		if self.stamp != expected:
+			raise EditRefused('The manifest changed in TouchDesigner or on disk. Reload before saving.')
+		validate_rules(document)
+		changes = []
+		if document == self.document:
+			return changes
+		try:
+			if self.file:
+				self._file_edits(document, confirmed, changes)
+			else:
+				self._dat_edits(document, changes)
+			if self.document['Shortcuts'] != document['Shortcuts']:
+				refresh_shortcuts(self.store, self.op_type, document['Shortcuts'], changes)
+		except Exception as exc:
+			restore(changes, True)
+			raise EditRefused('Could not save the manifest. %s' % exc) from exc
+		return changes
+
+
+def refresh_shortcuts(store, op_type, actions, changes):
+	"""Registered shortcuts otherwise keep the first binding until the family is reinstalled."""
+	manager = getattr(store.registry, 'ShortcutManager', None)
+	if not hasattr(getattr(manager, 'shortcutDict', None), 'getRaw'):
+		return
+	change = ShortcutChange(store.registry, (store.name, op_type), actions)
+	if change.before != actions:
+		changes.append(change)
+		change.write(actions)
+
+
+class ShortcutChange:
+	def __init__(self, registry, key, actions):
+		self.registry, self.key, self.after = registry, key, actions
+		self.before = self.read()
+
+	def read(self):
+		if not self.registry.valid:
+			return None
+		raw = self.registry.ShortcutManager.shortcutDict.getRaw()
+		return {key: values[self.key] for key, values in raw.items() if self.key in values}
+
+	def write(self, actions):
+		manager = self.registry.ShortcutManager
+		current = manager.shortcutDict
+		data = {key: dict(values) for key, values in current.getRaw().items()}
+		for values in data.values():
+			values.pop(self.key, None)
+		for shortcut, action in actions.items():
+			data.setdefault(shortcut, {})[self.key] = action
+		manager.shortcutDict = type(current)({k: v for k, v in data.items() if v})
+		manager._persist()
+
+
 class DatTarget:
 	"""The OpInfo DAT of an embedded master."""
 
@@ -610,14 +781,15 @@ class DatTarget:
 
 
 class RulesTarget:
-	"""The ParRetain DAT of an embedded master. Without one there are no rules."""
+	"""One JSON rule DAT of an embedded master. Without one there are no rules."""
 
-	def __init__(self, dat, name):
+	def __init__(self, dat, name, section='ParRetain'):
 		self.dat = dat
 		self.name = name
+		self.section = section
 
 	def load(self):
-		return parse_manifest(self.dat.text, 'ParRetain of %s' % self.name) if self.dat else {}
+		return parse_manifest(self.dat.text, '%s of %s' % (self.section, self.name)) if self.dat else {}
 
 	def save(self, rules, changes):
 		if self.load() != rules:
@@ -641,7 +813,10 @@ class FileTarget:
 		if not os.path.isfile(self.path):
 			return {}
 		data = parse_manifest(read_text(self.path), os.path.basename(self.path))
-		return (data.get(self.key) or {}) if self.key else data
+		entry = (data.get(self.key) or {}) if self.key else data
+		if not isinstance(entry, dict) or not isinstance(entry.get('OpInfo', {}), dict):
+			raise EditRefused('Check the manifest entry in %s. Expected a JSON object.' % self.path)
+		return entry
 
 	def save(self, manifest, changes):
 		if self.load() == manifest:
@@ -653,8 +828,8 @@ class FileTarget:
 			if self.key:
 				data = parse_manifest(before, self.path)
 				data[self.key] = manifest
-		elif any(manifest['OpInfo'].values()):
-			data = {'OpInfo': dict(self.starter, **manifest['OpInfo'])}
+		elif any(manifest.get('OpInfo', {}).values()) or any(manifest.get(name) for name in RULES):
+			data = dict(manifest, OpInfo=dict(self.starter, **manifest.get('OpInfo', {})))
 		else:
 			return
 		changes.append(FileChange(self.path, before, json.dumps(data, indent=4)))

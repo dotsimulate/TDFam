@@ -49,6 +49,25 @@ export interface Parameter {
   fixed: string;
 }
 
+export type Shortcut = string | { callback: string };
+export interface StateRules {
+  storage?: string[];
+  dats?: string[];
+  extensions?: Record<string, string[]>;
+}
+export interface RulesDocument {
+  Shortcuts: Record<string, Shortcut>;
+  StateRetain: Record<string, StateRules>;
+}
+export interface Manifest {
+  id: string;
+  stamp: string;
+  document: RulesDocument;
+  location: string;
+  packed: Partial<Record<keyof RulesDocument, string[]>>;
+  warning: string;
+}
+
 export interface Parameters {
   custom: Parameter[];
   /** built-in parameters and parameters inside, if they have a rule or were dropped on the studio */
@@ -326,6 +345,7 @@ export function useStudio() {
   const [link, setLink] = useState<Link>('connecting');
   const [snap, setSnap] = useState<Snap | null>(null);
   const [parameters, setParameters] = useState<{ id: string; found: Parameters | null } | null>(null);
+  const [manifest, setManifest] = useState<Manifest | { id: string; problem: string } | null>(null);
   const [copies, setCopies] = useState<{ id: string; paths: string[] | null; link: CopyLink | null } | null>(null);
   const [release, setRelease] = useState<{ folder: string; hooks: string; records: ReleaseRecord[]; package: string; file: string; external: string } | null>(null);
   const [plan, setPlan] = useState<Plan | null>(null);
@@ -377,6 +397,7 @@ export function useStudio() {
             setCandidate(null);
             setComparison(null);
             setParameters(null);
+            setManifest(null);
             setCopies(null);
             setRemoval(null);
             setDropped(null);
@@ -390,6 +411,8 @@ export function useStudio() {
           setLink('open');
         } else if (type === 'parameters') {
           setParameters({ id: message.id, found: message.parameters });
+        } else if (type === 'manifest') {
+          if (message.path === familyPath.current) setManifest(message);
         } else if (type === 'copies') {
           setCopies({ id: message.id, paths: message.paths, link: message.link });
         } else if (type === 'removal') {
@@ -477,7 +500,7 @@ export function useStudio() {
 
   const clearNotice = useCallback(() => setNotice(null), []);
 
-  return { link, snap, source, familyPlan, migrationPlan, selections, answeredRequest, parameters, copies, release, plan, comparison, setComparison, candidate, setCandidate, removal, setRemoval, dropped, setDropped, marked, setMarked, notice, clearNotice, answers, send, edit };
+  return { link, snap, source, familyPlan, migrationPlan, selections, answeredRequest, parameters, manifest, copies, release, plan, comparison, setComparison, candidate, setCandidate, removal, setRemoval, dropped, setDropped, marked, setMarked, notice, clearNotice, answers, send, edit };
 }
 
 export type Studio = ReturnType<typeof useStudio>;

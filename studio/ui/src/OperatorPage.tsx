@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Cell } from './Cell';
 import { Copies } from './Copies';
 import { FileLamp } from './FileLamp';
+import { OperatorManifest } from './OperatorManifest';
 import { Select } from './Select';
 import { Status } from './Status';
 import type { Field, Kept, Operator, Parameter, Studio } from './studio';
@@ -21,7 +22,7 @@ export const KEPT: Record<Kept, string> = {
 
 const keyOf = (p: Parameter) => `${p.child}:${p.name}`;
 
-export type Tab = 'details' | 'copies' | 'parameters' | 'others';
+export type Tab = 'details' | 'copies' | 'parameters' | 'others' | 'manifest';
 
 interface Props {
   studio: Studio;
@@ -109,9 +110,15 @@ export function OperatorPage({ studio, operator: o, onBack, onStep, tab: chosen,
     ['details', 'Details', !o.locked && !o.summary ? 1 : undefined, 'No summary'],
     ['copies', 'Copies', paths?.length, 'Placed copies in this project'],
     ['parameters', 'Parameters', missingHelp || undefined, `${missingHelp} without help`],
+    ['manifest', 'Shortcuts & state', undefined],
     ...(found ? [['others', 'Built-in and inside', exceptions || undefined, 'Exceptions to what is kept'] as [Tab, string, number | undefined, string]] : []),
   ];
   const tab = tabs.some(([id]) => id === chosen) ? chosen : 'details';
+  const path = studio.snap!.path;
+  const manifest = studio.manifest?.id === o.id ? studio.manifest : null;
+  useEffect(() => {
+    if (link === 'open' && tab === 'manifest') send({ type: 'manifest', id: o.id, path });
+  }, [tab, path, o.id, link, send, answers]);
   const warn = (id: Tab) => id === 'details' || id === 'parameters';
 
   // Arrow keys move between tabs, as in any tab list
@@ -167,6 +174,12 @@ export function OperatorPage({ studio, operator: o, onBack, onStep, tab: chosen,
         {field('link', 'Documentation', 'Web address that Documentation in the operator menu opens')}
       </div>
       {!o.locked && <p className="note">Saved {o.storedIn}.{o.file && <> The operator is <span className="mono">{o.file}</span>.</>}</p>}
+      </div>
+
+      <div {...panel('manifest')}>
+        {!manifest ? <p className="dim">Reading the manifest…</p>
+          : 'problem' in manifest ? <p className="error">{manifest.problem}</p>
+          : <OperatorManifest key={o.id} studio={studio} live={manifest} />}
       </div>
 
       <div {...panel('copies')}>

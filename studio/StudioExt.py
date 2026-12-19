@@ -7,7 +7,7 @@ a WebSocket on the same port, so the same page also works in a normal browser. A
 reading and writing of the family is in OperatorStore.
 
 From the page: edit, undo, open, compare, promote, previous, remove, editcopy, candidate, newcomp, add,
-               source, download, choosefile, newfamily, migrate, savesettings,
+               source, download, choosefile, newfamily, migrate, savesettings, manifest, savemanifest,
                follow, link, unlink, update, release, prepare, write, released, showrelease, createhooks, moveoperators,
                unwire, install, releasefolder, refresh, family, locate, paste, copy, ping.
 A refused message answers with a `result` that says what to do, and with a `fix` when one
@@ -852,6 +852,29 @@ class StudioExt:
 		self._send(client, self._describeParameters(message['id']))
 		self._sendCopies(client, message['id'])
 
+	def _onManifestMessage(self, client, message):
+		store = self._store()
+		if message.get('path') != store.family.path:
+			return
+		try:
+			result = self._module.Manifest(store, message['id']).describe()
+		except (self._module.EditRefused, OSError, ValueError) as exc:
+			result = {'id': message['id'], 'problem': str(exc)}
+		self._send(client, dict(result, type='manifest', path=store.family.path))
+
+	def _onSavemanifestMessage(self, client, message):
+		store = self._store()
+		if message.get('path') != store.family.path:
+			raise self._module.EditRefused('The family changed. Reopen this operator before saving.')
+		try:
+			target = self._module.Manifest(store, message['id'])
+			changes = target.save(message['document'], message.get('stamp'), message.get('confirmed') is True)
+		except (OSError, ValueError) as exc:
+			raise self._module.EditRefused(str(exc)) from exc
+		self._recordEdits(changes)
+		self._send(client, {'type': 'result', 'ok': True, 'undo': bool(changes), 'request': message.get('request'),
+		                    'text': 'Saved rules for %s.' % target.op_type if changes else 'Nothing to save.'})
+
 	def _onCompareMessage(self, client, message):
 		self._sendComparison(client, message['path'])
 
@@ -1121,15 +1144,18 @@ class StudioExt:
 			# Something else was done since then, so undo only this edit
 			self.restoreChanges(changes, True)
 
-	def _onEditMessage(self, client, message):
-		edits = message['edits']
-		changes = self._store().Apply(edits)
+	def _recordEdits(self, changes, parameter_ids=()):
 		if changes:
 			ui.undo.startBlock(UNDO_NAME)
 			ui.undo.addCallback(on_undo, {'studio': self.ownerComp, 'changes': changes})
 			ui.undo.endBlock()
 			self._lastChanges = changes
-			self._familyChanged({e['id'] for e in edits if e['field'] in ('help', 'kept')})
+			self._familyChanged(parameter_ids)
+
+	def _onEditMessage(self, client, message):
+		edits = message['edits']
+		changes = self._store().Apply(edits)
+		self._recordEdits(changes, {e['id'] for e in edits if e['field'] in ('help', 'kept')})
 		ids = {e['id'] for e in edits}
 		name = ids.pop().split(':', 1)[1] if len(ids) == 1 else '%d operators' % len(ids)
 		self._send(client, {
