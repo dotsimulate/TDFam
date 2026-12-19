@@ -1297,7 +1297,8 @@ class StudioExt:
 		target = self.ownerComp.par.Family.eval()
 		snap = {'type': 'snap', 'families': [], 'choices': [], 'family': '', 'path': '', 'package': '',
 		        'target': target.path if target else '', 'legacy': False, 'version': '', 'problem': '', 'fix': None,
-		        'warning': '', 'groups': [], 'operators': [], 'build': app.build}
+		        'warning': '', 'groups': [], 'operators': [], 'build': app.build,
+		        'platform': 'windows' if os.name == 'nt' else 'mac'}
 		try:
 			known = self._layout.catalog()
 			for path, entry in sorted(known.items(), key=lambda pair: (pair[1]['name'].lower(), pair[0])):

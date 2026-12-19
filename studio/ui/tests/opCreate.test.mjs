@@ -1,0 +1,94 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { exportsOf } from './components.mjs';
+
+const { buildMenu, matches, moveColumn, moveItem } = exportsOf('opCreate.ts');
+const op = (type, label, group = '', category = '', name = type) => ({
+  id: 'embedded:' + type, type, group, label, words: '', menu: { key: type, name, category, label },
+});
+const draft = { groups: [], labels: [], settings: {}, systems: [] };
+const rows = [
+  op('tone', 'Wave One', 'Fixed'), op('filter', 'Low Pass', '', 'External'), op('alpha', 'Wave Three'),
+  op('beta', 'Wave Two'), op('mix', 'Mixer', '', 'External'), op('noisy', 'Noise', '', '', 'noisyeee'),
+];
+const layout = { ...draft, groups: [['Audio', 'alpha, tone, filter, beta'], ['Fixed', ''], ['Spare', '']] };
+const types = menu => menu.columns.map(col => [col.name, col.items.map(i => i.op.type)]);
+const byType = (menu, name) => menu.items.find(i => i.op.type === name);
+
+test('OP Create resolves manifest, table, folder and automatic groups with unsaved labels in order', () => {
+  const view = buildMenu(rows, { ...layout, labels: [['Wave', 'Basic'], ['Basic ', ''], ['Two', '$&']] }, 'windows');
+  assert.deepEqual(types(view), [
+    ['Audio', ['beta', 'filter', 'alpha']], ['Fixed', ['tone']], ['Spare', []],
+    ['External', ['mix']], ['Other', ['noisy']],
+  ]);
+  assert.equal(byType(view, 'beta').label, '$&');
+  assert.equal(byType(view, 'tone').label, 'One');
+  assert.equal(byType(view, 'tone').mapped, 'Audio');
+  assert.equal(rows[0].label, 'Wave One');
+  const changed = moveItem(layout, view, byType(view, 'filter'), '');
+  assert.equal(byType(buildMenu(rows, { ...layout, ...changed }, 'mac'), 'filter').group, 'External');
+  assert.equal(moveItem(layout, view, byType(view, 'tone'), 'Audio'), undefined);
+  assert.deepEqual(moveColumn(layout.groups, view, 'Fixed', 'Audio').map(r => r[0]), ['Fixed', 'Audio', 'Spare']);
+  assert.deepEqual(moveColumn(layout.groups, view, 'External', 'Fixed').map(r => r[0]), ['Audio', 'External', 'Fixed', 'Spare']);
+});
+
+test('hidden and incompatible operators mirror the selected platform and exclude behavior', () => {
+  const data = { ...layout, systems: [['tone', { mac: 0 }], ['ALPHA', { exclude: 1 }], ['mix', { windows: 0 }]],
+    settings: { show_ungrouped: '0' } };
+  const win = buildMenu(rows, data, 'windows');
+  assert.deepEqual(win.hidden.map(i => i.op.type).sort(), ['alpha', 'noisy']);
+  assert.equal(byType(win, 'mix').disabled, 'Unavailable on Windows');
+  assert.equal(byType(win, 'tone').disabled, '');
+  const mac = buildMenu(rows, { ...data, settings: { exclude_behavior: 'disable', ungrouped_label: 'Tools' } }, 'mac');
+  assert.equal(byType(mac, 'tone').disabled, 'Unavailable on Mac');
+  assert.equal(byType(mac, 'alpha').disabled, 'Excluded');
+  assert.equal(byType(mac, 'noisy').group, 'Tools');
+  assert.equal(mac.hidden.length, 0);
+  assert.deepEqual(types(buildMenu([op('one', 'One')], { ...draft, settings: { show_ungrouped: '0' } }, 'mac')),
+    [['', ['one']]], 'without any groups, all ungrouped operators stay visible');
+});
+
+test('moving an operator removes duplicate membership and preserves unrelated, hidden and unknown entries', () => {
+  const data = { ...draft, groups: [['One', 'A, future, b, Hidden, c'], ['Two', 'd, D'], ['Three', 'd, e']],
+    systems: [['hidden', { exclude: 1 }]], settings: { sort_within_group: 'custom' } };
+  const ops = ['a', 'b', 'c', 'd', 'e', 'hidden'].map(t => op(t, t));
+  let view = buildMenu(ops, data, 'windows');
+  const moved = moveItem(data, view, byType(view, 'd'), 'One', 1);
+  assert.deepEqual(moved.groups, [['One', 'a, future, d, Hidden, b, c'], ['Two', ''], ['Three', 'e']]);
+  assert.equal(data.groups[1][1], 'd, D');
+  view = buildMenu(ops, { ...data, ...moved }, 'windows');
+  assert.deepEqual(types(view)[0][1], ['a', 'd', 'b', 'c']);
+  const free = moveItem({ ...data, ...moved }, view, byType(view, 'd'), '');
+  assert.equal(byType(buildMenu(ops, { ...data, ...free }, 'windows'), 'd').group, 'Other');
+});
+
+test('manual order uses op_name for rank and op_type for membership, including at the first position', () => {
+  const preview = buildMenu(rows, layout, 'windows');
+  const moved = moveItem(layout, preview, byType(preview, 'noisy'), 'Audio', 0);
+  assert.equal(moved.settings.sort_within_group, 'custom');
+  assert.deepEqual(moved.groups.map(g => g[0]), ['Audio', 'Fixed', 'Spare']);
+  assert.match(moved.groups[0][1], /^noisy, noisyeee/);
+  const updated = buildMenu(rows, { ...layout, ...moved }, 'windows');
+  assert.deepEqual(types(updated)[0][1], ['noisy', 'filter', 'alpha', 'beta']);
+  const movedBack = moveItem({ ...layout, ...moved }, updated, byType(updated, 'noisy'), '');
+  assert.doesNotMatch(movedBack.groups[0][1], /noisy/);
+  const named = buildMenu(rows, { ...layout, settings: { sort_within_group: 'by_name' } }, 'windows');
+  assert.deepEqual(types(named)[0][1], ['alpha', 'beta', 'filter']);
+});
+
+test('search accepts labels, sanitized names, type plus family, and keyword prefixes', () => {
+  const [item] = buildMenu([{ ...op('audio_fx', 'Warm Amp'), words: 'saturate, boost' }], draft, 'mac').items;
+  for (const q of ['warmamp', 'amp', 'Audio FX', 'audio_fxWAVE', 'boo']) assert.ok(matches(item, q, 'WAVE'));
+  assert.ok(!matches(item, 'missing', 'WAVE'));
+});
+
+test('incomplete or duplicate rows suspend direct rearrangement, with no throw or discarded draft', () => {
+  for (const groups of [[['', 'a']], [['G', 'a'], ['G', 'b']]]) {
+    const data = { ...draft, groups };
+    const view = buildMenu(rows, data, 'mac');
+    assert.ok(view.issue);
+    assert.equal(moveItem(data, view, byType(view, 'mix'), 'G'), undefined);
+    assert.equal(moveColumn(groups, view, 'G', 'Other'), groups);
+  }
+  assert.deepEqual(types(buildMenu([], draft, 'mac')), []);
+});

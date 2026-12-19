@@ -1,0 +1,172 @@
+import type { Compatibility, Operator } from './studio';
+
+export type Platform = 'windows' | 'mac';
+export type GroupRows = [string, string][];
+export interface Layout {
+  groups: GroupRows;
+  labels: [string, string][];
+  systems: [string, Compatibility][];
+  settings: Record<string, string>;
+}
+
+export interface MenuItem {
+  op: Operator;
+  key: string;
+  name: string;
+  label: string;
+  group: string;
+  mapped: string;
+  category: string;
+  hidden: string;
+  disabled: string;
+}
+
+export interface Column {
+  name: string;
+  configured: boolean;
+  items: MenuItem[];
+}
+
+export const splitTypes = (text: string) => text.split(/[,\n]/).map(s => s.trim()).filter(Boolean);
+const normal = (s: string) => s.toLowerCase().replace(/ /g, '_');
+const compare = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
+
+/** Mirror GetMasterOps, fam_create_callback and the registry's fam_script_callbacks.
+ * Start with the unmodified label/category every time, including after a draft removes a rule. */
+export function buildMenu(operators: Operator[], draft: Layout, platform: Platform) {
+  const { groups, systems, settings, labels } = draft;
+  const mapping = new Map<string, string>();
+  const ranks = new Map<string, Map<string, number>>();
+  for (const [group, text] of groups) {
+    if (!group.trim()) continue;
+    const order = new Map<string, number>();
+    splitTypes(text).forEach((key, i) => {
+      mapping.set(normal(key), group);
+      order.set(key.toLowerCase(), i);
+    });
+    ranks.set(group, order);
+  }
+  const rules = new Map(systems.map(([key, flags]) => [normal(key), flags]));
+  const items: MenuItem[] = operators.map(op => {
+    const key = op.menu?.key || op.type;
+    const name = op.menu?.name || op.type;
+    const category = op.menu?.category ?? '';
+    const mapped = mapping.get(normal(key)) ?? '';
+    let label = op.menu?.label || op.label || op.derivedLabel || key;
+    for (const [find, replacement] of labels) {
+      if (find) label = label.split(find).join(String(replacement));
+    }
+    const flags = rules.get(normal(key));
+    const excluded = Number(flags?.exclude) === 1;
+    const incompatible = Number(flags?.[platform] ?? 1) === 0;
+    return {
+      op, key, name, label, category, mapped, group: op.group || mapped || category,
+      hidden: excluded && (settings.exclude_behavior ?? 'hide') === 'hide' ? 'Excluded' : '',
+      disabled: excluded && settings.exclude_behavior === 'disable' ? 'Excluded' :
+        incompatible ? (platform === 'mac' ? 'Unavailable on Mac' : 'Unavailable on Windows') : '',
+    };
+  });
+
+  // TD only applies "show ungrouped" if some operator actually has a group.
+  const grouped = items.some(item => !!item.group);
+  const columns = new Map<string, Column>();
+  for (const name of ranks.keys()) columns.set(name, { name, configured: true, items: [] });
+  const hidden: MenuItem[] = [];
+  items.sort((a, b) => compare(a.group || 'ZZZ', b.group || 'ZZZ') || compare(a.name, b.name));
+  for (const item of items) {
+    if (grouped && !item.group) {
+      if (String(settings.show_ungrouped ?? '1') !== '1') item.hidden ||= 'Ungrouped';
+      item.group = settings.ungrouped_label ?? 'Other';
+    }
+    if (item.hidden) { hidden.push(item); continue; }
+    if (!columns.has(item.group)) columns.set(item.group, { name: item.group, configured: false, items: [] });
+    columns.get(item.group)!.items.push(item);
+  }
+  for (const col of columns.values()) {
+    const order = ranks.get(col.name);
+    const rank = (item: MenuItem) => order?.get(item.name.toLowerCase()) ?? Infinity;
+    if (settings.sort_within_group === 'custom') col.items.sort((a, b) => rank(a) - rank(b));
+    else {
+      const field = settings.sort_within_group === 'by_name' ? 'name' : 'label';
+      col.items.sort((a, b) => compare(a[field].toLowerCase(), b[field].toLowerCase()));
+    }
+  }
+  const issue = ranks.size === groups.length ? '' : 'Give every group a unique name to arrange operators.';
+  return { columns: [...columns.values()], hidden, items, issue };
+}
+export type Menu = ReturnType<typeof buildMenu>;
+
+// As in the website's OP Create dialog, search also accepts a label with the family suffix.
+const compact = (s: string) => s.toLowerCase().replace(/[\s_\-/]+/g, '');
+export function matches(item: MenuItem, search: string, family: string) {
+  const q = compact(search);
+  return !q || [item.label, item.name, item.op.type].some(s => compact(s).includes(q) || compact(s + family) === q)
+    || (item.op.words ?? '').split(/[,\s]+/).some(s => compact(s).startsWith(q));
+}
+
+/** Move a whole column with its mapping intact. A header inferred from a manifest or
+ * category only needs an empty mapping column to specify its position. */
+export function moveColumn(rows: GroupRows, menu: Menu, from: string, to: string): GroupRows {
+  const names = menu.columns.map(col => col.name).filter(Boolean);
+  const start = names.indexOf(from), end = names.indexOf(to);
+  if (menu.issue || start < 0 || end < 0 || start === end) return rows;
+  const next = rows.slice();
+  for (let i = next.length; i <= Math.max(start, end); i++) next.push([names[i], '']);
+  next.splice(end, 0, ...next.splice(start, 1));
+  return next;
+}
+
+/** Membership is keyed by type, but TD reads op_name for manual sort positions.
+ * Only emit a separate sort key on a manual reorder, never take another type's name. */
+function orderKeys(item: MenuItem, menu: Menu) {
+  if (item.name.toLowerCase() === item.key.toLowerCase()) return [item.key];
+  if (menu.items.some(other => other !== item &&
+    (normal(other.key) === normal(item.name) || other.name.toLowerCase() === item.name.toLowerCase()))) return [item.key];
+  return [item.key, item.name];
+}
+
+/** No group means clear the mapping and let the folder or ungrouped setting decide.
+ * A position is an insertion index AFTER removing the moving item. */
+export function moveItem(draft: Layout, menu: Menu, item: MenuItem, group: string, position?: number) {
+  const changing = position === undefined ? group !== item.mapped : group !== item.group;
+  if (menu.issue || (item.op.group && (changing || position === undefined)) ||
+      (!changing && position === undefined) || (!group && position !== undefined)) return;
+  const target = menu.columns.find(col => col.name === group);
+  if (group && !target) return;
+  const moving = new Set(orderKeys(item, menu).map(normal));
+  const rows: GroupRows = draft.groups.map(([name, text]) => {
+    if (!changing) return [name, text];
+    const keys = splitTypes(text);
+    const kept = keys.filter(k => !moving.has(normal(k)));
+    return [name, keys.length === kept.length ? text : kept.join(', ')];
+  });
+  const settings = { ...draft.settings };
+  if (!group || !target) return { groups: rows, settings };
+  if (!target.configured) rows.push([group, '']);
+  const i = rows.findIndex(([name]) => name === group);
+  const saved = splitTypes(rows[i][1]);
+  if (position === undefined) {
+    saved.push(...(settings.sort_within_group === 'custom' ? orderKeys(item, menu) : [item.key]));
+    rows[i] = [group, saved.join(', ')];
+  } else {
+    const sorted = target.items.filter(other => other !== item);
+    sorted.splice(position, 0, item);
+    const keys = sorted.map(other => orderKeys(other, menu));
+    // Replace visible slots in situ. Keep unavailable, excluded and as-yet
+    // uninstalled entries, including their positions among the visible slots.
+    const slots = new Map(keys.flatMap((names, i) => names.map(key => [normal(key), i] as const)));
+    const seen = new Set<number>();
+    const result: string[] = [];
+    for (const key of saved) {
+      const slot = slots.get(normal(key));
+      if (slot === undefined) result.push(key);
+      else if (!seen.has(slot)) {
+        result.push(...keys[seen.size]);
+        seen.add(slot);
+      }
+    }
+    rows[i] = [group, [...result, ...keys.slice(seen.size).flat()].join(', ')];
+    settings.sort_within_group = 'custom';
+  }
+  return { groups: rows, settings };
+}

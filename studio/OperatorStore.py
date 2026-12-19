@@ -319,11 +319,15 @@ class OperatorStore:
 		else:
 			locked = 'This is a single %s, not a COMP, so it cannot hold a manifest.' % master.OPType
 		row = self._row('embedded:' + master.name, op_type, info, locked)
+		resolved = self.registry.OpManager.GetOpInfo(master, self.family)
 		row.update({
 			'source': 'embedded',
+			# Group membership uses the type. The OP Create DAT sorts by op_name.
+			'menu': {'key': op_type, 'name': str(resolved.get('op_name') or master.name),
+			         'label': str(resolved.get('op_label') or self._derived_label(master.name)), 'category': ''},
 			'derivedLabel': self._derived_label(master.name),
 			'derivedGroup': groups.get(op_type.lower()) or groups.get(master.name.lower()) or '',
-			'version': str(self.registry.OpManager.GetOpInfo(master, self.family).get('op_version') or ''),
+			'version': str(resolved.get('op_version') or ''),
 			'storedIn': 'in the FamManifest inside the operator',
 			'help': {'written': sum(1 for p in pars if p.help), 'total': len(pars)},
 			'details': paths,
@@ -345,6 +349,11 @@ class OperatorStore:
 		row = self._row('folder:' + key, op_type, info, locked)
 		row.update({
 			'source': 'patched' if master else 'folder',
+			# Keep the raw category even while a saved mapping currently overrides it.
+			'menu': {'key': op_type if op_type.lower() == key.lower() else key,
+			         'name': str(info.get('op_name') or key),
+			         'label': self.registry.OpManager._sanitize_label(row['label']) if row['label'] else self._derived_label(key),
+			         'category': entry.get('category') or ''},
 			'derivedLabel': self._derived_label(name),
 			'derivedGroup': groups.get(key) or entry.get('category') or '',
 			'version': str(info.get('op_version') or entry.get('version') or ''),

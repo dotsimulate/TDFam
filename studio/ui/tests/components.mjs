@@ -10,14 +10,18 @@ globalThis.window = { addEventListener() {}, scrollTo() {} };
 globalThis.document = { documentElement: { classList: { toggle() {} } } };
 globalThis.matchMedia = () => ({ addEventListener() {} });
 
-export function component(name) {
+export function exportsOf(file) {
   const { outputFiles } = buildSync({
-    entryPoints: [`src/${name}.tsx`], bundle: true, write: false, format: 'cjs',
+    entryPoints: [`src/${file}`], bundle: true, write: false, format: 'cjs',
     platform: 'node', packages: 'external', jsx: 'automatic',
   });
   const mod = {};
   new Function('module', 'require', outputFiles[0].text)(mod, createRequire(import.meta.url));
-  return mod.exports[name];
+  return mod.exports;
+}
+
+export function component(name) {
+  return exportsOf(`${name}.tsx`)[name];
 }
 
 export function mount(Component, props) {

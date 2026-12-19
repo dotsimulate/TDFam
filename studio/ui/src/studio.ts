@@ -16,6 +16,8 @@ export interface Operator {
   derivedLabel: string;
   group: string;
   derivedGroup: string;
+  /** OP Create inputs before family settings are applied. A folder category may be masked by a mapping. */
+  menu?: { key: string; name: string; label: string; category: string };
   summary: string;
   words: string;
   link: string;
@@ -326,6 +328,7 @@ export interface CallbackTarget {
 }
 
 export interface Snap {
+  platform?: 'windows' | 'mac';
   families: string[];
   choices: { name: string; path: string; legacy: boolean; installed: boolean }[];
   legacy: boolean;
