@@ -14,8 +14,9 @@ exec(open(project.folder + '/scripts/migrations/studio_authoring.py', encoding='
 ```
 
 The script finds the source-linked development family and Studio. It adds
-the Studio modules for family settings and migration, copies the five family
-DATs to a sibling `TDXFam_Info` and verifies the link and config. Running it
+the Studio modules for family settings and migration, refreshes stale linked
+Studio sources and stock runtime DATs, copies the five family DATs to a
+sibling `TDXFam_Info` and verifies the link and config. Running it
 again reuses the linked data. It leaves installed user families and releases
 alone. If a sibling already owns that name, check the conflict before retrying.
 
