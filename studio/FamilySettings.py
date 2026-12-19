@@ -170,30 +170,34 @@ def _callback_names(text: str) -> tuple:
 	             and (s.is_assigned() or s.is_imported())), ''
 
 
-# The preview, clipboard and DAT use the same templates. Keep the example
-# commented so a newly assigned callback does nothing until the author edits it.
-_SETTING_EXAMPLE = (
-	"    #\n"
-	"    # Example using a saved family setting\n"
-	"    # settings = info['ownerComp'].Config['settings']\n"
-	"    # folder = settings.get('output_folder')\n"
-)
+def _callback_template(family: str, *hints: str) -> str:
+	"""Share the preview, clipboard and DAT source. The example stays inert until edited."""
+	return '\n'.join([
+		'def {name}(info):',
+		*('    # ' + hint for hint in hints),
+		'    #',
+		'    # Example using a saved family setting',
+		'    # family = ' + family,
+		"    # folder = family.Config['settings'].get('output_folder')",
+		'    pass',
+	])
+
+
 _CALLBACK_TEMPLATES = {
-	'menu': (
-		"def {name}(info):\n"
-		"    # info['item'] is the clicked menu label.\n"
-		"    # info['opType'] is the operator type in OP Create.\n"
-		"    # info['opLabel'] is the operator's display name.\n"
-		"    # info['menuEntry'] holds the original menu entry.\n"
-		+ _SETTING_EXAMPLE + "    pass"
+	# OP Create forwards the popup's original ownerComp through the family hook.
+	'menu': _callback_template(
+		"op.FAMREGISTRY.GetFamilyOwner(info['family'])",
+		"info['item'] is the clicked menu label.",
+		"info['opType'] is the operator type in OP Create.",
+		"info['opLabel'] is the operator's display name.",
+		"info['menuEntry'] holds the original menu entry.",
 	),
-	'shortcut': (
-		"def {name}(info):\n"
-		"    # Runs once per matching selected operator.\n"
-		"    # info['op'] is the selected operator.\n"
-		"    # info['shortcut'] is the key combination, e.g. 'ctrl.r'.\n"
-		"    # info['opType'] is the operator type.\n"
-		+ _SETTING_EXAMPLE + "    pass"
+	'shortcut': _callback_template(
+		"info['ownerComp']",
+		"Runs once per matching selected operator.",
+		"info['op'] is the selected operator.",
+		"info['shortcut'] is the key combination, e.g. 'ctrl.r'.",
+		"info['opType'] is the operator type.",
 	),
 }
 

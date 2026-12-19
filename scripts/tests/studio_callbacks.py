@@ -95,8 +95,7 @@ def test_commented_templates():
             assert all(line.startswith('    #') for line in preview.splitlines()[1:-1])
             assert all("info['%s']" % key in preview for key in fields)
             assert "info['%s']" % other not in preview
-            assert "info['ownerComp'].Config['settings']" in preview
-            assert "settings.get('output_folder')" in preview
+            assert "family.Config['settings'].get('output_folder')" in preview
             message = dict(request(settings, store), kind=kind, template='raise Exception("untrusted")')
             studio_for(settings, store)._onDefinecallbackMessage('page', message)
             assert dat.text == ('' if copy else preview + '\n')
@@ -105,6 +104,15 @@ def test_commented_templates():
             scope = {}
             exec(compile(preview, '<preview>', 'exec'), scope)
             assert scope['onWave']({}) is None
+            # Try the two commented assignments with the actual owner distinction.
+            # Right-click actions can retain TouchDesigner's popup as ownerComp.
+            family = NS(Config={'settings': {'output_folder': 'renders'}})
+            popup = NS(path='/ui/dialogs/menu_op/nodetable/popMenu')
+            info = {'family': 'Wave', 'ownerComp': popup} if kind == 'menu' else {'ownerComp': family}
+            environment = dict(info=info, op=NS(FAMREGISTRY=NS(GetFamilyOwner={'Wave': family}.__getitem__)))
+            example = '\n'.join(line.removeprefix('    # ') for line in preview.splitlines()[-3:-1])
+            exec(compile(example, '<setting example>', 'exec'), environment)
+            assert environment['family'] is family and environment['folder'] == 'renders'
 
 
 def test_invalid_kind_and_updated_template():

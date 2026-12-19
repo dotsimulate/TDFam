@@ -286,12 +286,26 @@ Open **Settings → Menu** or an operator’s **Shortcuts & state** tab. **Edit 
 
 Saving a menu item or shortcut stores the function name. To create the function, enter a name such as `onRender` and choose **Add definition…**. Studio checks the script’s top-level names without running it. Review the function, then choose **Add and edit** to append it and open the editor.
 
+Studio includes the comments shown in the preview when it adds or copies the function. For a right-click menu action, it generates this starting point.
+
 ```python
 def onRender(info):
+    # info['item'] is the clicked menu label.
+    # info['opType'] is the operator type in OP Create.
+    # info['opLabel'] is the operator's display name.
+    # info['menuEntry'] holds the original menu entry.
+    #
+    # Example using a saved family setting
+    # family = op.FAMREGISTRY.GetFamilyOwner(info['family'])
+    # folder = family.Config['settings'].get('output_folder')
     pass
 ```
 
-Replace `pass` with your code. Menu callbacks receive `info['item']` and `info['opType']`. Shortcut callbacks receive `info['op']` and `info['shortcut']`. Both can read a saved custom setting with `info['ownerComp'].Config['settings'].get('output_folder')`. A custom setting stores a value and needs no callback definition.
+OP Create can pass its popup as `info['ownerComp']`, so the menu example looks up the family COMP by name. Shortcuts receive the family COMP directly in `info['ownerComp']`.
+
+For a shortcut, the comments describe `info['op']`, `info['shortcut']` and `info['opType']`. The shortcut runs once for each selected operator that matches the binding.
+
+Replace `pass` with your code. To use the example, uncomment the last two assignments and replace `output_folder` with a key from **Settings → Menu → Custom settings**. Saving a custom setting by itself requires no callback.
 
 If the DAT is linked to a file or already open in an editor, **Copy definition…** puts the function on the clipboard after confirmation. Paste it into the script yourself. Studio leaves the file alone.
 

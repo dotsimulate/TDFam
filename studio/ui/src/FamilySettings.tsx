@@ -243,7 +243,8 @@ export function FamilySettings({ studio, live, onDetails }: { studio: Studio; li
           </>}
         </Rows>
         <h3>Custom settings</h3>
-        <p className="note callback-hint">Read a saved value in a callback with <code>info['ownerComp'].Config['settings'].get('key')</code>.</p>
+        <p className="note callback-hint">In a menu callback, get the family with <code>family = op.FAMREGISTRY.GetFamilyOwner(info['family'])</code>.
+          Read a saved value with <code>family.Config['settings'].get('key')</code>.</p>
         <Pairs items={data.custom} label="setting" names={['Key', 'Value']} onChange={custom => change({ custom })} />
       </>}
       {tab === 'Groups' && <>
