@@ -138,3 +138,14 @@
   .op-platform button { padding-inline: 8px; }
   .op-tools input { flex: 1; }
 }
+@container (max-width: 420px) {
+  .op-help:has(.op-selection) {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 6px; padding: 6px 9px;
+  }
+  .op-help:has(.op-selection) .op-summary { display: contents; }
+  .op-summary strong { overflow-wrap: anywhere; }
+  .op-summary span { grid-row: 2; grid-column: 1 / -1; margin: 0; }
+  .op-selection { gap: 2px; }
+  .op-selection button { padding: 5px 6px; }
+  .op-selection .op-locate { display: none; }
+}

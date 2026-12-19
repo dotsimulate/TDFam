@@ -127,6 +127,7 @@ tr:hover .cell:enabled { border-color: var(--border); }
 .derived::placeholder { color: var(--dim); font-style: italic; opacity: 1; }
 .suggestions {
   position: fixed; z-index: 10; margin: 0; padding: 4px; list-style: none; min-width: 140px; max-height: 240px; overflow-y: auto;
+  overscroll-behavior: contain;
   background: var(--background); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 4px 14px rgb(0 0 0 / .25);
 }
 .suggestions li { padding: 4px 8px; border-radius: 4px; cursor: pointer; }

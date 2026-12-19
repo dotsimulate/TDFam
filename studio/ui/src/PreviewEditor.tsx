@@ -62,7 +62,8 @@ export function PreviewEditor({ studio, menu, session, familyDirty, onStep, onCl
       leave(0);
     }}>
     {studio.link !== 'open' && <p className="warning" role="status">Reconnect to TouchDesigner to edit this operator.</p>}
-    {item ? <OperatorPage key={item.op.id} studio={studio} operator={item.op}
+    {/* Keep Previous and Next focused across steps. Operator-specific fields are keyed inside OperatorPage. */}
+    {item ? <OperatorPage studio={studio} operator={item.op}
       tab={tab} setTab={setTab} onStep={leave} onBack={() => leave(0)}
       preview={{ groups, inherited: item.mapped || item.category, dirty: familyDirty, position: index + 1,
         count: order.length, saving: manifest === 'saving', onManifestState: setManifest }} /> : <>

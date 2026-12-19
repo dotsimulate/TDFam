@@ -459,6 +459,35 @@ test('a late edit reply reveals the returning operator unless the user has enter
   }
 });
 
+test('clearing the only group override reveals the selected operator when ungrouped entries are hidden', t => {
+  const { view, studio, live, field } = preview();
+  const original = globalThis.window;
+  globalThis.window = { ...original, innerWidth: 360, innerHeight: 420 };
+  document.documentElement.clientWidth = 350;
+  t.after(() => { globalThis.window = original; delete document.documentElement.clientWidth; });
+  live.config.settings.show_ungrouped = '0';
+  view.update({ studio, live });
+  view.click('Extra');
+  view.click('Edit operator');
+  const input = field({ 'aria-label': 'Group' });
+  const currentTarget = { getBoundingClientRect: () => ({ top: 370, bottom: 400, left: 20, right: 330 }) };
+  act(() => input.props.onChange({ currentTarget, target: { value: '' } }));
+  const suggestions = field({ className: 'suggestions' });
+  assert.equal(suggestions.props.style.bottom, 52);
+  act(() => input.props.onKeyDown({ key: 'ArrowUp', preventDefault() {} }));
+  assert.equal(textOf(suggestions.findByProps({ className: 'active' })), 'Fixed');
+  act(() => input.props.onBlur());
+  view.click('← Back to preview');
+  studio.snap.operators = studio.snap.operators.map(o => o.type === 'extra' ? { ...o, group: '' } : o);
+  studio.answers++;
+  view.update({ studio, live });
+  assert.equal(view.button('2 hidden').props['aria-pressed'], true);
+  assert.equal(view.button('Extra').props['aria-pressed'], true);
+  view.click('2 hidden');
+  assert.equal(view.button('Extra'), undefined);
+  view.close();
+});
+
 function actions(view, type) {
   const opener = { focus() {} };
   const row = view.root.findByProps({ 'aria-label': 'Select ' + type });

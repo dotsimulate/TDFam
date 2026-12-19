@@ -36,8 +36,8 @@ function familyColors(values: FamilyValues) {
 export function OpCreatePreview({ studio, familyDirty, menu, draft, platform, onPlatform, organize, onOrganize,
   onChange, onUndo, compatibility, onRule, sourcesChanged }: Props) {
   const [query, changeQuery] = useState('');
-  const returning = useRef('');
-  const setQuery = (text: string) => { returning.current = ''; changeQuery(text); };
+  const returning = useRef<MenuItem>();
+  const setQuery = (text: string) => { returning.current = undefined; changeQuery(text); };
   const [showHidden, setShowHidden] = useState(false);
   const [hover, setHover] = useState('');
   const [selected, select] = useState('');
@@ -86,7 +86,7 @@ export function OpCreatePreview({ studio, familyDirty, menu, draft, platform, on
   function closeEditor() {
     const item = menu.items.find(entry => entry.op.id === editor?.id);
     if (item?.hidden) setShowHidden(true);
-    returning.current = item?.op.id ?? '';
+    returning.current = item;
     select(item?.op.id ?? '');
     setHover('');
     restoreFocus.current = true;
@@ -105,11 +105,15 @@ export function OpCreatePreview({ studio, familyDirty, menu, draft, platform, on
     if (editor || document.activeElement?.closest('.group-editor')) return;
     // Clicking Back can blur a field before its edit reaches TouchDesigner.
     // Follow this operator through that reply until the user types a new query.
-    if (selected && selected === returning.current && searching && !chosen) {
+    if (selected && selected === returning.current?.op.id && !chosen) {
       const item = menu.items.find(entry => entry.op.id === selected);
-      if (item && !matches(item, query, family)) {
+      const filtered = item && searching && !matches(item, query, family);
+      const nowHidden = item?.hidden && item.op.group !== returning.current.op.group;
+      if (filtered || nowHidden) {
         restoreFocus.current ||= document.activeElement === document.body;
-        setQuery('');
+        if (nowHidden) setShowHidden(true);
+        if (filtered) setQuery('');
+        returning.current = undefined;
         return;
       }
     }
@@ -119,7 +123,7 @@ export function OpCreatePreview({ studio, familyDirty, menu, draft, platform, on
       (entry ?? field.current)?.focus({ preventScroll: true });
     }
     if (selected) entry?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, [editor, selected, chosen?.group, position, query]);
+  }, [editor, selected, chosen?.group, position, query, showHidden]);
 
   function move(item: MenuItem, group: string, index?: number) {
     const patch = moveItem(draft, menu, item, group, index);
@@ -269,7 +273,7 @@ export function OpCreatePreview({ studio, familyDirty, menu, draft, platform, on
       {chosen && <div className="op-selection">
         <button type="button" className="op-edit" disabled={!connected} title={'Open ' + chosen.op.type + ' · F2'}
           onClick={() => edit(chosen)}>{editLabel}</button>
-        <button type="button" disabled={!connected} onClick={locate}>{locateLabel}</button>
+        <button type="button" className="op-locate" disabled={!connected} onClick={locate}>{locateLabel}</button>
         <button type="button" className="op-more" aria-haspopup="menu" aria-expanded={!!popup}
           aria-label={'More actions for ' + chosen.op.type}
           onClick={e => popup ? setPopup(null) : actionsFor(chosen.op.id, e.currentTarget)}>More <span aria-hidden>▾</span></button>

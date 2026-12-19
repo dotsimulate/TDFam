@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ClipboardEvent, type FocusEvent, type KeyboardEvent } from 'react';
+import { useChoiceList } from './useChoiceList';
 
 interface CellProps {
   name: string;
@@ -29,20 +30,13 @@ export function Cell(p: CellProps) {
   const cancelled = useRef(false);
   const focused = useRef(false);
   // The browser in TouchDesigner does not show a <datalist>, so the page draws its own
-  const [menu, setMenu] = useState<{ left: number; top: number; index: number } | null>(null);
+  const { open: menu, setOpen: setMenu, list, show } = useChoiceList();
   const typed = (draft ?? '').trim().toLowerCase();
   const options = menu ? (p.suggestions ?? []).filter(s => s.toLowerCase().includes(typed)) : [];
 
   useEffect(() => {
     if (!focused.current) setDraft(null);
   }, [p.answers, p.value]);
-
-  useEffect(() => {
-    if (!menu) return;
-    const close = () => setMenu(null);
-    window.addEventListener('scroll', close, true);
-    return () => window.removeEventListener('scroll', close, true);
-  }, [menu]);
 
   const pick = (value: string) => {
     cancelled.current = true;
@@ -51,10 +45,7 @@ export function Cell(p: CellProps) {
     (document.activeElement as HTMLElement).blur();
   };
 
-  const openMenu = (element: HTMLElement) => {
-    const box = element.getBoundingClientRect();
-    setMenu({ left: box.left, top: box.bottom + 2, index: -1 });
-  };
+  const openMenu = (element: HTMLElement) => show(element, -1, false);
 
   const save = () => {
     focused.current = false;
@@ -69,7 +60,7 @@ export function Cell(p: CellProps) {
       e.preventDefault();
       if (!menu) openMenu(e.currentTarget);
       else if (options.length) {
-        const index = menu.index + (e.key === 'ArrowDown' ? 1 : -1);
+        const index = e.key === 'ArrowDown' ? menu.index + 1 : Math.max(menu.index, 0) - 1;
         setMenu({ ...menu, index: (index + options.length) % options.length });
       }
     } else if (e.key === 'Enter' && menu && options[menu.index]) {
@@ -123,7 +114,7 @@ export function Cell(p: CellProps) {
           openMenu(e.currentTarget);
         }} />
         {menu && options.length > 0 && (
-          <ul className="suggestions" style={{ left: menu.left, top: menu.top }}>
+          <ul className="suggestions" ref={list} style={menu.style}>
             {options.map((option, i) => (
               <li key={option} className={i === menu.index ? 'active' : ''}
                 onMouseDown={e => { e.preventDefault(); pick(option); }}>{option}</li>
