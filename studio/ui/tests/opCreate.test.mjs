@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { exportsOf } from './components.mjs';
 
-const { buildMenu, matches, moveColumn, moveItem, groupMembers, groupChoices, removeMember } = exportsOf('opCreate.ts');
+const { buildMenu, matches, moveColumn, moveItem, groupMembers, groupChoices, moveMember, removeMember } = exportsOf('opCreate.ts');
 const op = (type, label, group = '', category = '', name = type) => ({
   id: 'embedded:' + type, type, group, label, words: '', menu: { key: type, name, category, label },
 });
@@ -155,4 +155,57 @@ test('the picker finds hidden types, labels, folder keys, aliases and keywords a
   assert.deepEqual(choices('noisyeee'), ['noisy']);
   for (const q of ['bal', 'MAIN BUS', 'mixbus', 'main_busWAVE']) assert.deepEqual(choices(q), ['mixbus']);
   assert.deepEqual(choices('zzz'), []);
+});
+
+test('chip gaps reorder in both directions, including the first and last position, and ignore drops on self', () => {
+  const data = { ...draft, groups: [['Audio', 'Alpha, future, noisy, beta'], ['Other', 'filter']],
+    settings: { sort_within_group: 'alphabetical', show_ungrouped: '0' } };
+  const menu = buildMenu(rows, data, 'windows');
+  const move = (key, slot) => moveMember(data, menu, 0, key, 0, slot);
+  assert.equal(move('noisy', 2), undefined);
+  assert.equal(move('noisy', 3), undefined);
+  assert.equal(move('alpha', 0), undefined);
+  assert.equal(move('beta', 4), undefined);
+  const first = move('beta', 0);
+  assert.deepEqual(first.groups, [['Audio', 'beta, Alpha, future, noisy, noisyeee'], ['Other', 'filter']]);
+  assert.deepEqual(first.settings, { sort_within_group: 'custom', show_ungrouped: '0' });
+  assert.deepEqual(types(buildMenu(rows, { ...data, ...first }, 'windows'))[0][1], ['beta', 'alpha', 'noisy']);
+  assert.equal(move('alpha', 4).groups[0][1], 'future, noisy, noisyeee, beta, Alpha');
+  assert.equal(move('future', 3).groups[0][1], 'Alpha, noisy, noisyeee, future, beta');
+  assert.equal(data.groups[0][1], 'Alpha, future, noisy, beta');
+  assert.equal(data.settings.sort_within_group, 'alphabetical');
+});
+
+test('chip transfers use the displayed gap even beside hidden, unloaded and differently named operators', () => {
+  const data = { ...draft, groups: [['A', 'NOISY, future, noisyeee'], ['B', 'alpha, beta, later, filter'],
+    ['C', 'noisy, other'], ['Empty', '']], systems: [['beta', { exclude: 1 }]] };
+  const menu = buildMenu(rows, data, 'mac');
+  const moved = moveMember(data, menu, 0, 'noisy', 1, 2);
+  assert.deepEqual(moved.groups, [['A', 'future'], ['B', 'alpha, beta, NOISY, noisyeee, later, filter'],
+    ['C', 'other'], ['Empty', '']]);
+  const next = buildMenu(rows, { ...data, ...moved }, 'mac');
+  assert.deepEqual(types(next)[1][1], ['alpha', 'noisy', 'filter']);
+  assert.deepEqual(groupMembers(moved.groups[1][1], next).map(m => m.key), ['alpha', 'beta', 'noisy', 'later', 'filter']);
+  assert.equal(moveMember(data, menu, 1, 'beta', 0, 0).groups[0][1], 'beta, NOISY, noisyeee, future');
+  const empty = moveMember(data, menu, 0, 'future', 3, 0);
+  assert.equal(empty.groups[3][1], 'future');
+  assert.deepEqual(empty.settings, data.settings);
+  assert.equal(empty.groups[0][1], 'NOISY, noisyeee');
+});
+
+test('chip moves honor fixed groups, reject incomplete drafts and stale positions and preserve type collisions', () => {
+  const data = { ...draft, groups: [['Fixed', 'alpha, tone, beta'], ['Other', '']] };
+  const menu = buildMenu(rows, data, 'windows');
+  assert.equal(moveMember(data, menu, 0, 'tone', 1, 0), undefined);
+  assert.equal(moveMember(data, menu, 0, 'tone', 0, 0).groups[0][1], 'tone, alpha, beta');
+  for (const args of [[0, 'absent', 1, 0], [1, 'alpha', 0, 0], [0, 'alpha', 9, 0],
+    [0, 'alpha', 1, -1], [0, 'alpha', 0, 4], [0, 'alpha', 0, NaN]]) {
+    assert.equal(moveMember(data, menu, ...args), undefined);
+  }
+  const broken = { ...data, groups: [...data.groups, ['', '']] };
+  assert.equal(moveMember(broken, buildMenu(rows, broken, 'windows'), 0, 'alpha', 1, 0), undefined);
+  const ops = [op('synth', 'Synth', '', '', 'pad'), op('pad', 'Pad')];
+  const collision = { ...draft, groups: [['One', 'synth, pad'], ['Two', 'beta']] };
+  const moved = moveMember(collision, buildMenu(ops, collision, 'windows'), 0, 'synth', 1, 0);
+  assert.deepEqual(moved.groups, [['One', 'pad'], ['Two', 'synth, beta']]);
 });

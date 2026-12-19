@@ -165,13 +165,57 @@ export function groupMembers(text: string, menu: Menu) {
   return [...members.values()];
 }
 
+function withoutMember(text: string, member: GroupMember) {
+  return splitTypes(text).filter(k => !member.keys.includes(k)).join(', ');
+}
+
 /** Remove only the chosen row's mapping. A raw document may have the same key
  * in several rows or contain a dormant mapping masked by an operator override. */
 export function removeMember(groups: GroupRows, index: number, member: GroupMember): GroupRows {
   const next = groups.slice();
   const [name, text] = groups[index];
-  next[index] = [name, splitTypes(text).filter(k => !member.keys.includes(k)).join(', ')];
+  next[index] = [name, withoutMember(text, member)];
   return next;
+}
+
+/** A slot is a gap between the displayed chips, before lifting the source.
+ * The preview's row indexes omit hidden and unloaded types and can include
+ * operators inherited from folders, so they cannot address these gaps. */
+export function moveMember(draft: Layout, menu: Menu, from: number, key: string, to: number, slot: number) {
+  const { groups } = draft;
+  if (menu.issue || !groups[from] || !groups[to]) return;
+  const source = groupMembers(groups[from][1], menu);
+  const member = source.find(m => m.key === key);
+  if (!member || (member.item?.op.group && from !== to)) return;
+  const target = from === to ? source : groupMembers(groups[to][1], menu);
+  if (!Number.isInteger(slot) || slot < 0 || slot > target.length) return;
+  const keys = member.item ? orderKeys(member.item, menu) : [member.key];
+  const moving = new Set(keys.map(normal));
+  const keep = (m: GroupMember) => !moving.has(normal(m.key));
+  const position = target.slice(0, slot).filter(keep).length;
+  if (from === to && position === source.indexOf(member)) return;
+
+  // An explicit transfer must win even if an old document lists the same
+  // type in several columns. Reordering in place leaves other columns alone.
+  const next = groups.slice();
+  if (from !== to) {
+    groups.forEach(([name, text], i) => {
+      if (i === to) return;
+      const old = groupMembers(text, menu).find(m => normal(m.key) === normal(key));
+      if (old) next[i] = [name, withoutMember(text, old)];
+    });
+  }
+  const members = target.filter(keep);
+  // A transfer into an empty row makes no ordering choice.
+  const settings = members.length ? { ...draft.settings, sort_within_group: 'custom' } : draft.settings;
+  members.splice(position, 0, member);
+  const ordered = members.flatMap(m => {
+    if (!m.item || settings.sort_within_group !== 'custom') return m.keys;
+    const required = orderKeys(m.item, menu);
+    return [...m.keys, ...required.filter(k => !m.keys.some(saved => saved.toLowerCase() === k.toLowerCase()))];
+  });
+  next[to] = [groups[to][0], ordered.join(', ')];
+  return { groups: next, settings };
 }
 
 /** Offer unassigned operators before moves. Manifest-owned groups are visible
