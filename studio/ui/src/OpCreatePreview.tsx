@@ -1,5 +1,7 @@
-import { useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
-import { buildMenu, matches, type Layout, type MenuItem, type Platform } from './opCreate';
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { buildMenu, matches, menuSort, moveColumn, moveItem, type Layout, type MenuItem, type Platform } from './opCreate';
+import { Select } from './Select';
+import { useMenuDrag } from './useMenuDrag';
 import type { FamilyValues, Operator } from './studio';
 import './opCreate.css';
 
@@ -8,6 +10,8 @@ interface Props {
   draft: Layout & { values: FamilyValues; info: { summary?: string } };
   platform: Platform;
   organize: boolean;
+  onOrganize: () => void;
+  onChange: (patch: Partial<Layout>) => void;
   sourcesChanged: boolean;
 }
 
@@ -21,7 +25,7 @@ function familyColors(values: FamilyValues) {
 
 /** Based on website-redesign's OP Create dialog. Stay on this family, even when searching.
  * Everything here uses the unsaved settings and the currently installed operators. */
-export function OpCreatePreview({ operators, draft, platform: initial, organize, sourcesChanged }: Props) {
+export function OpCreatePreview({ operators, draft, platform: initial, organize, onOrganize, onChange, sourcesChanged }: Props) {
   const [platform, setPlatform] = useState(initial);
   const [query, setQuery] = useState('');
   const [showHidden, setShowHidden] = useState(false);
@@ -40,6 +44,57 @@ export function OpCreatePreview({ operators, draft, platform: initial, organize,
   const chosen = all.find(item => item.op.id === selected);
   const current = all.find(item => item.op.id === hover) || chosen || (searching ? all[0] : undefined);
   const active = chosen ?? all[0];
+  const sort = draft.settings.sort_within_group ?? 'alphabetical';
+  const named = menu.columns.filter(col => col.name);
+  const siblings = chosen && !chosen.hidden && chosen.group
+    ? named.find(col => col.name === chosen.group)?.items ?? [] : [];
+  const position = chosen ? siblings.indexOf(chosen) : -1;
+  const arrange = organize && !menu.issue && !searching;
+
+  useEffect(() => {
+    if (showHidden) panel.current?.querySelector('.op-hidden-items')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [showHidden]);
+
+  useEffect(() => {
+    if (selected) panel.current?.querySelector('.op-entry[aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [selected, chosen?.group, position]);
+
+  function move(item: MenuItem, group: string, index?: number) {
+    const patch = moveItem(draft, menu, item, group, index);
+    if (!patch) return;
+    onChange(patch);
+    select(item.op.id);
+    setHover('');
+  }
+
+  function reorder(from: string, to: string) {
+    const groups = moveColumn(draft.groups, menu, from, to);
+    if (groups !== draft.groups) onChange({ groups });
+  }
+
+  const { drag, events } = useMenuDrag(arrange, menu, sort === 'custom', move, reorder);
+
+  function indicator(name: string) {
+    if (drag?.header && drag.source === name) return 'op-moving';
+    const target = drag?.target;
+    if (!target || target.name !== name) return '';
+    if (target.column) return 'op-drop-' + target.column;
+    if (target.position === undefined) return 'op-drop-group';
+    return target.before ? '' : 'op-drop-last';
+  }
+
+  function header(name: string) {
+    const i = named.findIndex(col => col.name === name);
+    return <div className="op-group">
+      <span data-group-handle={arrange ? name : undefined} title={arrange ? 'Drag to move ' + name : name}>{name}</span>
+      {arrange && named.length > 1 && <div className="op-arrows">
+        <button type="button" aria-label={'Move ' + name + ' left'} disabled={i <= 0}
+          onClick={() => reorder(name, named[i - 1].name)}>←</button>
+        <button type="button" aria-label={'Move ' + name + ' right'} disabled={i === named.length - 1}
+          onClick={() => reorder(name, named[i + 1].name)}>→</button>
+      </div>}
+    </div>;
+  }
 
   function keyDown(e: KeyboardEvent) {
     if (e.nativeEvent.isComposing || e.ctrlKey || e.altKey || e.metaKey) return;
@@ -84,8 +139,10 @@ export function OpCreatePreview({ operators, draft, platform: initial, organize,
 
   const entry = (item: MenuItem) => {
     const { op, label, disabled, hidden } = item;
-    const detail = [label, op.type, hidden || disabled, op.summary].filter(Boolean).join(' · ');
-    return <button key={op.id} type="button" className={'op-entry' + (disabled || hidden ? ' op-muted' : '')}
+    const detail = [label, op.type, hidden || disabled, op.group && 'Group set in Operator Details', op.summary].filter(Boolean).join(' · ');
+    const classes = ['op-entry', (disabled || hidden) && 'op-muted',
+      drag?.source === op.id && 'op-moving', drag?.target?.before === op.id && 'op-drop-before'];
+    return <button key={op.id} type="button" className={classes.filter(Boolean).join(' ')}
       title={detail} aria-label={'Select ' + op.type} aria-pressed={chosen === item}
       data-op-id={op.id} tabIndex={active === item ? 0 : -1}
       onPointerEnter={() => setHover(op.id)} onPointerLeave={() => setHover('')}
@@ -95,7 +152,7 @@ export function OpCreatePreview({ operators, draft, platform: initial, organize,
     </button>;
   };
 
-  return <section className="op-create" aria-label="OP Create preview" style={familyColors(draft.values)} onKeyDown={keyDown}>
+  return <><section className="op-create" aria-label="OP Create preview" style={familyColors(draft.values)} onKeyDown={keyDown}>
     <div className="op-title">
       <h3>OP Create Dialog</h3><span>Preview</span>
       <div className="op-platform" role="group" aria-label="Preview platform">
@@ -113,12 +170,13 @@ export function OpCreatePreview({ operators, draft, platform: initial, organize,
     <div className="op-strip">
       <strong title={family}>{family}</strong>
       {sourcesChanged && <span>Showing current sources until you save.</span>}
+      {!organize && <button className="link push" type="button" onClick={onOrganize}>Arrange groups</button>}
     </div>
-    <div className="op-results" ref={panel}>
-      {columns.map(col => <div key={col.name} className="op-column" data-group={col.name}>
-        {col.name && <div className="op-group" title={col.name}>{col.name}</div>}
+    <div className="op-results" ref={panel} data-arrange={arrange} data-dragging={!!drag} {...events}>
+      {columns.map(col => <div key={col.name} className={'op-column ' + indicator(col.name)} data-group={col.name}>
+        {col.name && header(col.name)}
         {col.items.map(entry)}
-        {!col.items.length && <div className="op-vacant">Empty group</div>}
+        {!col.items.length && <div className="op-vacant">{arrange ? 'Drop here' : 'Empty group'}</div>}
       </div>)}
       {!!hidden.length && <div className="op-column op-hidden-items">
         <div className="op-group">Hidden</div>{hidden.map(entry)}
@@ -132,5 +190,35 @@ export function OpCreatePreview({ operators, draft, platform: initial, organize,
       <span>{current ? [current.hidden || current.disabled, current.op.summary || current.op.type].filter(Boolean).join(' · ') :
         draft.info.summary || 'Point to an operator to see its summary.'}</span>
     </div>
-  </section>;
+  </section>
+  {organize && <div className="op-organize">
+    <div className="op-controls">
+      <div className="op-pair">
+        <span className="dim">Sort</span>
+        <Select aria-label="Sort within groups" value={sort} choices={menuSort.map(([value, label]) => ({ value, label }))}
+          onChange={sort_within_group => onChange({ settings: { ...draft.settings, sort_within_group } })} />
+      </div>
+      {menu.issue ? <span className="warning">{menu.issue}</span> : chosen ? <>
+        <strong className="mono" title={chosen.op.type}>{chosen.op.type}</strong>
+        {chosen.op.group ? <span className="note">Group set in Operator Details.</span> : <div className="op-pair">
+          <span className="dim">Group</span>
+          <Select aria-label={'Group for ' + chosen.op.type} value={chosen.mapped}
+            choices={[{ value: '', label: chosen.category ? 'Automatic · ' + chosen.category : 'Automatic' },
+              ...named.map(col => ({ value: col.name, label: col.name }))]}
+            onChange={group => move(chosen, group)} />
+        </div>}
+        {position >= 0 && siblings.length > 1 && <div className="op-pair">
+          <button className="btn" type="button" disabled={!arrange || position === 0} title="Move up in manual order"
+            aria-label={'Move ' + chosen.op.type + ' up'} onClick={() => move(chosen, chosen.group, position - 1)}>↑</button>
+          <button className="btn" type="button" disabled={!arrange || position === siblings.length - 1} title="Move down in manual order"
+            aria-label={'Move ' + chosen.op.type + ' down'} onClick={() => move(chosen, chosen.group, position + 1)}>↓</button>
+        </div>}
+        <button type="button" className="link push" onClick={() => select('')}>Done</button>
+      </> : <span className="note">Drag headers or operators, or select an operator to change its group.</span>}
+    </div>
+    {searching && <p className="note">Clear the search to reorder operators or groups.</p>}
+    {!searching && !menu.issue && sort !== 'custom' && named.some(col => col.items.length > 1) &&
+      <p className="note">Moving a row switches sorting to Order in Groups for the whole family.</p>}
+  </div>}
+  </>;
 }

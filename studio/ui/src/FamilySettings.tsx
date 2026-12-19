@@ -3,7 +3,7 @@ import { CallbackField, CallbackHeading } from './Callbacks';
 import { JsonEditor, Modal, Rows, object, unique, useDraft } from './Editors';
 import { COLORS, nameProblem, rgb } from './NewFamily';
 import { OpCreatePreview } from './OpCreatePreview';
-import { splitTypes } from './opCreate';
+import { menuSort, splitTypes } from './opCreate';
 import { Select } from './Select';
 import type { Compatibility, FamilyConfig, FamilyValues, MenuEntry, Settings, Studio } from './studio';
 
@@ -119,7 +119,8 @@ export function FamilySettings({ studio, live }: { studio: Studio; live: Setting
     </div>
     <fieldset disabled={edit.busy}>
       {showPreview && <OpCreatePreview draft={data} operators={studio.snap?.operators ?? []}
-        platform={studio.snap?.platform ?? 'windows'} organize={tab === 'Groups'}
+        platform={studio.snap?.platform ?? 'windows'} organize={tab === 'Groups'} onOrganize={() => setTab('Groups')}
+        onChange={change}
         sourcesChanged={values.Opcomp !== base.values.Opcomp || values.Opfolder !== base.values.Opfolder} />}
       {tab === 'Family' && <>
         {live.moveTo && <div className="bar">
@@ -191,7 +192,7 @@ export function FamilySettings({ studio, live }: { studio: Studio; live: Setting
                 onChange={e => setInfo({ [key]: e.target.value })} />
             </div>)}
           <span className="name">Sort each group</span>
-          {pick('sort_within_group', 'Sort within groups', [['alphabetical', 'Alphabetical'], ['by_name', 'By name'], ['custom', 'Order in Groups']])}
+          {pick('sort_within_group', 'Sort within groups', menuSort)}
           <label className="name" htmlFor="ungrouped_label">Ungrouped label</label>
           <input id="ungrouped_label" className="field" placeholder="Other" value={settings.ungrouped_label ?? ''}
             onChange={e => setting('ungrouped_label', e.target.value)} />
@@ -217,7 +218,7 @@ export function FamilySettings({ studio, live }: { studio: Studio; live: Setting
         <Pairs items={data.custom} label="setting" names={['Key', 'Value']} onChange={custom => change({ custom })} />
       </>}
       {tab === 'Groups' && <>
-        <p className="note">Groups appear in this order. Separate operator types with commas. A group set on an operator takes priority.</p>
+        <p className="note group-hint">Separate operator types with commas. A group set in Operator Details takes priority.</p>
         <Pairs items={data.groups} label="group" names={['Group', 'Operator types']} ordered onChange={groups => change({ groups })} />
       </>}
       {tab === 'Labels' && <>

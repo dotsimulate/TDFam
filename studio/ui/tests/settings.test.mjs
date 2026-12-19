@@ -72,6 +72,55 @@ test('OP Create follows unsaved family, group, label and platform settings and n
   view.close();
 });
 
+test('arranging columns and operators changes only the draft until Save and preserves the other tables', () => {
+  const { view, sent, live, field } = preview();
+  const press = name => act(() => field({ 'aria-label': name }).props.onClick());
+  const assign = (name, value) => act(() => field({ 'aria-label': 'Group for ' + name }).props.onChange(value));
+  const types = i => field({ 'aria-label': 'Operator types ' + i }).props.value;
+  press('Move Filters left');
+  assert.equal(types(1), 'low');
+  view.click('High');
+  assign('high', 'Filters');
+  assert.equal(types(1), 'low, high');
+  press('Move high down');
+  assert.equal(types(1), 'low, high');
+  assert.equal(field({ 'aria-label': 'Sort within groups' }).props.value, 'custom');
+  press('Move high up');
+  assert.equal(types(1), 'high, low');
+  view.click('Extra');
+  assert.equal(view.root.findAllByProps({ 'aria-label': 'Group for extra' }).length, 0);
+  assert.equal(sent.length, 0);
+  view.click('Save family settings');
+  assert.equal(sent.length, 1);
+  assert.deepEqual(sent[0].config, { ...live.config,
+    settings: { ...live.config.settings, sort_within_group: 'custom' },
+    tables: { ...live.config.tables, group_mapping: { Filters: ['high', 'low'], Basic: ['simple'] } } });
+  assert.deepEqual(Object.keys(sent[0].config.tables.group_mapping), ['Filters', 'Basic']);
+  view.close();
+});
+
+test('hidden operators stay accessible, a manual move can be discarded and a stale server draft cannot be saved', () => {
+  const { view, studio, live, sent, field } = preview();
+  const other = { ...live, config: { ...live.config, settings: { ...live.config.settings, show_ungrouped: '0' } } };
+  view.update({ studio, live: other });
+  assert.equal(view.button('High'), undefined);
+  view.click('1 hidden');
+  view.click('High');
+  act(() => field({ 'aria-label': 'Group for high' }).props.onChange('Basic'));
+  assert.equal(field({ 'aria-label': 'Operator types 1' }).props.value, 'simple, high');
+  view.click('Discard changes');
+  assert.equal(field({ 'aria-label': 'Operator types 1' }).props.value, 'simple');
+  view.click('Labels');
+  view.click('Arrange groups');
+  act(() => field({ 'aria-label': 'Move Filters left' }).props.onClick());
+  view.update({ studio, live: { ...other, stamp: 'changed-by-callback' } });
+  assert.ok(view.button('Save family settings').props.disabled);
+  view.click('Reload');
+  assert.equal(field({ 'aria-label': 'Group 1' }).props.value, 'Basic');
+  assert.equal(sent.length, 0);
+  view.close();
+});
+
 test('open the assigned callbacks DAT from Menu without saving or discarding a draft', () => {
   const { view, studio, live, sent, type, field } = setup();
   studio.snap.callbacks = { path: '/Wave/actions', target: 'selected-dat' };

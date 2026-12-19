@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 
 // Only the clipboard/theme module needs a browser at import time.
 globalThis.location = { hash: '', search: '' };
-globalThis.window = { addEventListener() {}, scrollTo() {} };
+globalThis.window = { addEventListener() {}, removeEventListener() {}, scrollTo() {} };
 globalThis.document = { documentElement: { classList: { toggle() {} } } };
 globalThis.matchMedia = () => ({ addEventListener() {} });
 

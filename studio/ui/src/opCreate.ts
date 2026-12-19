@@ -2,6 +2,9 @@ import type { Compatibility, Operator } from './studio';
 
 export type Platform = 'windows' | 'mac';
 export type GroupRows = [string, string][];
+export const menuSort: [string, string][] = [
+  ['alphabetical', 'Alphabetical'], ['by_name', 'By name'], ['custom', 'Order in Groups'],
+];
 export interface Layout {
   groups: GroupRows;
   labels: [string, string][];
@@ -128,11 +131,13 @@ function orderKeys(item: MenuItem, menu: Menu) {
 /** No group means clear the mapping and let the folder or ungrouped setting decide.
  * A position is an insertion index AFTER removing the moving item. */
 export function moveItem(draft: Layout, menu: Menu, item: MenuItem, group: string, position?: number) {
+  if (position === undefined && !group && !item.mapped) return;
   const changing = position === undefined ? group !== item.mapped : group !== item.group;
   if (menu.issue || (item.op.group && (changing || position === undefined)) ||
       (!changing && position === undefined) || (!group && position !== undefined)) return;
   const target = menu.columns.find(col => col.name === group);
   if (group && !target) return;
+  if (target && position !== undefined && target.items.indexOf(item) === position) return;
   const moving = new Set(orderKeys(item, menu).map(normal));
   const rows: GroupRows = draft.groups.map(([name, text]) => {
     if (!changing) return [name, text];
