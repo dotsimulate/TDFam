@@ -164,6 +164,13 @@ class ConfigManager:
                 write(local, contents(dat))
             elif name == 'family_info':
                 write(local, formatted(local, name, read_info(dat)))
+        if name == 'family_info':
+            # The OP Create help table is a cached copy. Callback imports and direct
+            # DAT edits do not pass through Studio's normal refresh.
+            registry = getattr(self.installer, 'fam_registry', None)
+            if (registry and registry.valid and
+                    hasattr(getattr(registry.ext, 'OpFamRegistryExt', None), 'rebuildSummaries')):
+                registry.ext.OpFamRegistryExt.rebuildSummaries()
 
     def sync_tables_to_config(self) -> None:
         for name in DATA:

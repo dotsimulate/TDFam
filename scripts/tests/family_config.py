@@ -83,6 +83,10 @@ def test_config():
         installer = NS(ownerComp=family, Config={})
         manager = api['ConfigManager'](installer)
         manager.sync_tables_to_config()
+        summaries = []
+        def refresh():
+            summaries.append(json.loads(family.op('family_info').text).get('summary'))
+        installer.fam_registry = NS(valid=True, ext=NS(OpFamRegistryExt=NS(rebuildSummaries=refresh)))
         data = {
             'family_info': {'summary': 'Skál', 'PopMenu': [{'label': 'Open', 'callback': 'onOpen'}], 'custom': 3},
             'tables': {'group_mapping': {'Motion': ['one', 'two'], 'Empty': []},
@@ -92,6 +96,12 @@ def test_config():
         }
         assert manager.import_config(json.dumps(data))[0]
         assert manager.export_config() == data
+        assert summaries == ['Skál']
+        active.op('family_info').text = '{"summary":"edited directly"}'
+        manager.on_table_change('family_info')
+        assert summaries[-1] == 'edited directly'
+        assert manager.import_config({'family_info': data['family_info']})[0]
+        assert summaries[-1] == 'Skál'
         assert active.op('settings').data == family.op('settings').data
         assert active.op('family_info').text == family.op('family_info').text
         assert manager.import_config({'tables': {'replace_index': {'_': '-'}}})[0]
@@ -121,6 +131,7 @@ def test_config():
             assert manager.import_config({'settings': {}})[0]
             assert manager.import_config(str(path))[0]
             assert manager.export_config() == data
+        installer.fam_registry = NS(valid=True, ext=NS())  # no summary cache on old registries
         active.children['family_info'] = Dat([['key', 'value'], ['summary', 'legacy'], ['PopMenu', '[]']])
         assert manager.export_config()['family_info']['summary'] == 'legacy'
         info = {'summary': 'updated', 'PopMenu': [{'label': 'Hello'}]}
