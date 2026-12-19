@@ -142,6 +142,8 @@ export interface Removal {
 /** The selected COMP that can become a new operator. */
 export interface Candidate {
   path: string;
+  family: string;
+  masters: string;
   name: string;
   /** the operator folder of the family, empty if it has none */
   folder: string;
@@ -181,16 +183,51 @@ export interface Source {
 
 /** What making a family would do. */
 export interface FamilyPlan {
+  request: string;
+  source: string;
+  version: string;
+  stamp: string;
   name: string;
   tox: string;
   network: string;
+  /** the Base COMP made in the network, which holds the family and is released */
+  package: string;
   comp: string;
   operators: 'embedded' | 'folder';
   folder: string;
 }
 
+/** What migrating a family made with TDFam_create would do. */
+export interface MigrationPlan {
+  request: string;
+  source: string;
+  stamp: string;
+  installed: boolean;
+  package: string;
+  operators: string;
+  folder: string;
+  callbacks: string;
+  references: Record<string, string>;
+  name: string;
+  path: string;
+  version: string;
+  /** the release of TDFam_create it was made with, or empty */
+  from: string;
+  tox: string;
+  backup: string;
+  parameters: string[];
+  tables: string[];
+  /** operators the developer added inside the family COMP */
+  inside: string[];
+  notes: string[];
+}
+
 export interface Snap {
   families: string[];
+  choices: { name: string; path: string; legacy: boolean; installed: boolean }[];
+  legacy: boolean;
+  target: string;
+  package: string;
   family: string;
   path: string;
   version: string;
@@ -241,14 +278,16 @@ export function useStudio() {
   const [snap, setSnap] = useState<Snap | null>(null);
   const [parameters, setParameters] = useState<{ id: string; found: Parameters | null } | null>(null);
   const [copies, setCopies] = useState<{ id: string; paths: string[] | null; link: CopyLink | null } | null>(null);
-  const [release, setRelease] = useState<{ folder: string; hooks: string; records: ReleaseRecord[] } | null>(null);
+  const [release, setRelease] = useState<{ folder: string; hooks: string; records: ReleaseRecord[]; package: string; file: string; external: string } | null>(null);
   const [plan, setPlan] = useState<Plan | null>(null);
   const [comparison, setComparison] = useState<Comparison | null>(null);
   const [candidate, setCandidate] = useState<Candidate | null>(null);
   const [source, setSource] = useState<Source | null>(null);
   const [familyPlan, setFamilyPlan] = useState<FamilyPlan | null>(null);
-  // Counts the families made from this page, which closes the steps for a new one
-  const [familiesMade, setFamiliesMade] = useState(0);
+  const [migrationPlan, setMigrationPlan] = useState<MigrationPlan | null>(null);
+  const [selections, setSelections] = useState(0);
+  const [answeredRequest, setAnsweredRequest] = useState('');
+  const familyPath = useRef('');
   const [removal, setRemoval] = useState<Removal | null>(null);
   // A copy that was dropped on the panel, until its page has taken it over
   const [dropped, setDropped] = useState<{ id: string; path: string; added?: boolean } | null>(null);
@@ -284,6 +323,20 @@ export function useStudio() {
           return;
         }
         if (type === 'snap') {
+          if (message.path !== familyPath.current) {
+            familyPath.current = message.path;
+            setCandidate(null);
+            setComparison(null);
+            setParameters(null);
+            setCopies(null);
+            setRemoval(null);
+            setDropped(null);
+            setMarked(null);
+            setRelease(null);
+            setPlan(null);
+            setFamilyPlan(null);
+            setMigrationPlan(null);
+          }
           setSnap(message);
           setLink('open');
         } else if (type === 'parameters') {
@@ -302,9 +355,16 @@ export function useStudio() {
           setSource(message);
         } else if (type === 'familyplan') {
           setFamilyPlan(message);
-        } else if (type === 'familymade') {
+        } else if (type === 'migrationplan') {
+          setMigrationPlan(message);
+        } else if (type === 'familymade' || type === 'selected') {
           setFamilyPlan(null);
-          setFamiliesMade(n => n + 1);
+          setMigrationPlan(null);
+          setNotice(null);
+          setCandidate(null);
+          setPlan(null);
+          setRelease(null);
+          setSelections(n => n + 1);
         } else if (type === 'candidate') {
           setCandidate(message.path ? message : null);
           if (message.path) setNotice(null);
@@ -314,6 +374,7 @@ export function useStudio() {
           if (message.parameters) setMarked({ id: message.id, keys: message.parameters });
           else setDropped(message);
         } else if (type === 'result' || type === 'notice') {
+          if (message.request) setAnsweredRequest(message.request);
           setNotice({ ok: message.ok ?? true, text: message.text, undo: message.undo, fix: message.fix });
           setAnswers(n => n + 1);
         } else if (type === 'clipboard') {
@@ -324,6 +385,8 @@ export function useStudio() {
         }
       };
       ws.onclose = () => {
+        setFamilyPlan(null);
+        setMigrationPlan(null);
         if (!denied) setLink(old => (old === 'connecting' ? old : 'lost'));
       };
     };
@@ -365,7 +428,7 @@ export function useStudio() {
 
   const clearNotice = useCallback(() => setNotice(null), []);
 
-  return { link, snap, source, familyPlan, familiesMade, parameters, copies, release, plan, comparison, setComparison, candidate, setCandidate, removal, setRemoval, dropped, setDropped, marked, setMarked, notice, clearNotice, answers, send, edit };
+  return { link, snap, source, familyPlan, migrationPlan, selections, answeredRequest, parameters, copies, release, plan, comparison, setComparison, candidate, setCandidate, removal, setRemoval, dropped, setDropped, marked, setMarked, notice, clearNotice, answers, send, edit };
 }
 
 export type Studio = ReturnType<typeof useStudio>;

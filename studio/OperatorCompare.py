@@ -54,11 +54,12 @@ def short(value):
 
 class OperatorCompare:
 
-	def __init__(self, master, copy, helpers):
+	def __init__(self, master, copy, helpers, file_manifest=None):
 		"""helpers: the RegistryHelpers module, which knows the retain rules."""
 		self.master = master
 		self.copy = copy
 		self.helpers = helpers
+		self.file_manifest = file_manifest
 		self.differences = []
 		self.notes = []
 		# More paths an operator counts as its own, while a new master is being built
@@ -136,7 +137,13 @@ class OperatorCompare:
 	def _manifest(self, side, name):
 		dat = side.op('%s/%s' % (MANIFEST, name))
 		try:
-			return (json.loads(dat.text) or {}) if dat and dat.text.strip() else {}
+			values = (json.loads(dat.text) or {}) if dat and dat.text.strip() else {}
+			if side == self.master and self.file_manifest and isinstance(values, dict):
+				# Match OpManager. A manifest inside the .tox wins over JSON defaults.
+				defaults = self.file_manifest.get(name)
+				if isinstance(defaults, dict):
+					return {**defaults, **values}
+			return values
 		except ValueError:
 			return None      # shown as a difference of the text
 
@@ -338,6 +345,10 @@ class OperatorCompare:
 			par = after if after is not None else before
 			if par.isCustom and self._block(par) in (None, 0):
 				self._compare_definition(before, after, path)
+			# Loading a .tox from bytes turns off Enable External .tox even when it has no link.
+			if (self.file_manifest is not None and not path and name == 'enableexternaltox'
+					and not old.par.externaltox.eval() and not new.par.externaltox.eval()):
+				continue
 			if par.isPulse or par.isMomentary or name in IGNORED_PARS or self._sequence(par) in resized:
 				continue
 			if before is None or after is None:
@@ -498,6 +509,8 @@ class OperatorCompare:
 	def _compare_manifest(self):
 		names = {d.name for side in (self.master, self.copy) if side.op(MANIFEST)
 		         for d in side.op(MANIFEST).findChildren(type=DAT, maxDepth=1) if not d.name.endswith('_example')}
+		if self.file_manifest:
+			names.update(key for key in ('OpInfo', 'Shortcuts', 'StateRetain', 'ParRetain') if key in self.file_manifest)
 		for name in sorted(names):
 			before, after = self._manifest(self.master, name), self._manifest(self.copy, name)
 			if not isinstance(before, dict) or not isinstance(after, dict):

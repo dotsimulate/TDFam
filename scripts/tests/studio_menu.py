@@ -10,39 +10,209 @@ def par(value):
     return NS(eval=lambda: value)
 
 
+class Pars(NS):
+    def __getitem__(self, name):
+        return getattr(self, name, None)
+
+
+class Op:
+    valid = isCOMP = True
+
+    def __init__(self, path, parent=None, registry=''):
+        self.name, self.path, self.id = path.rsplit('/', 1)[-1], path, id(self)
+        self.parent = lambda: parent
+        self.children = []
+        self.par = Pars()
+        self.ext = NS()
+        self.op = lambda name: next((c for c in self.children if c.name == name), None)
+        if parent:
+            parent.children.append(self)
+        if registry:
+            self.ext.OpFamExt = NS(ownerComp=self)
+            self.par = Pars(Family=par(self.name), Install=par(1), Opcomp=par(None), Callbackdat=par(None),
+                            Opfolder=par(''))
+            Op(path + '/' + registry, self)
+
+    def findChildren(self, **kw):
+        if 'parName' in kw:
+            return [c for c in self.children if c.par[kw['parName']] is not None]
+        return self.children
+
+
+def refused(action, message):
+    try:
+        action()
+    except ValueError as exc:
+        assert message in str(exc), exc
+    else:
+        raise AssertionError('Expected refusal mentioning ' + message)
+
+
 def test_studio():
-    current = NS(valid=True, op={'TDXFamRegistry': object()}.get)
-    legacy = NS(valid=True, op={'TDFamRegistry': object()}.get)
-    registry = NS(path='/sys/TDXFamRegistry', InstalledFams={'old': legacy, 'new': current})
-    env = dict(op=NS(FAMREGISTRY=registry))
+    root = Op('/')
+    workspace = Op('/work', root)
+    package = Op('/work/OldTools', workspace)
+    legacy = Op(package.path + '/Inside', package, 'TDFamRegistry')
+    current = Op('/work/Modern', workspace, 'TDXFamRegistry')
+    standalone = Op('/work/Single', workspace, 'TDFamRegistry')
+    standalone.par.Callbackdat = par(Op(standalone.path + '/callbacks', standalone))
+    standalone.par.Opcomp = par(Op(standalone.path + '/masters', standalone))
+    legacy.par.Callbackdat = par(Op(package.path + '/callbacks', package))
+    legacy.par.Opcomp = par(Op(package.path + '/masters', package))
+    registry = NS(path='/sys/TDXFamRegistry', tags=set(), valid=True,
+                  RegisteredFams={'old': legacy, 'new': current, 'single': standalone},
+                  InstalledFams={'old': legacy, 'new': current})
+    lookup = Mock(return_value=None)
+    lookup.FAMREGISTRY = registry
+    env = dict(op=lookup, COMP=object)
+    layout = NS(**runpy.run_path('studio/FamilyLayout.py', init_globals=env))
     studio_type = runpy.run_path('studio/StudioExt.py', init_globals=env)['StudioExt']
     studio = studio_type.__new__(studio_type)
-    assert studio._families() == {'new': current}
-    assert len(registry.InstalledFams) == 2
+    owner = Op('/studio', root)
+    owner.op = lambda name: NS(module=layout if name == 'FamilyLayout' else NS(EditRefused=ValueError))
+    studio.ownerComp = owner
+    assert studio._families() == {'new': current, 'old': legacy}
+    assert not layout.catalog()[standalone.path]['installed']
+    assert layout.is_legacy(standalone) and not layout.is_legacy(current)
+    assert layout.package_of(standalone) is standalone
+    assert layout.resolve(workspace, ValueError) is workspace
+    assert studio._familyFor(legacy) is legacy and studio._familyFor(package) is legacy
+    assert layout.package_of(legacy) is package
+    # The same files work on the old registry and through a modern registry.
     registry.path = '/sys/TDFamRegistry'
-    assert not studio._families()
+    assert studio._families()['old'] is legacy
+    legacy.par.Opcomp = par(None)
+    standalone.par.Opcomp = par(None)
+    for f in (standalone, legacy):
+        f.par.Opfolder = par('operators/' + f.name)
+    assert layout.package_of(standalone) is standalone
+    assert layout.package_of(legacy) is package
+    assert layout.resolve(package, ValueError, {}) is legacy  # even before registration
+    layout.workspace(workspace, owner, ValueError)
+    refused(lambda: layout.workspace(package, owner, ValueError), 'inside')
+    refused(lambda: layout.workspace(legacy, owner, ValueError), 'inside')
+    # A missing pointer alone never turns the root into a package.
+    direct = Op('/Direct', root, 'TDFamRegistry')
+    direct.par.Opcomp = par(Op('/masters', root))
+    assert layout.package_of(direct) is direct
+    # The explicit ancestor wins even if references point at siblings.
+    modern = Op(package.path + '/Another', package, 'TDXFamRegistry')
+    modern.par.Packagecomp = par(package)
+    refused(lambda: layout.resolve(package, ValueError), 'several families')
+    assert layout.resolve(legacy, ValueError) is legacy
+    nested = Op(legacy.path + '/Nested', legacy, 'TDFamRegistry')
+    nested.ext = legacy.ext
+    assert not layout.is_family(nested)
+    rules = runpy.run_path('studio/ReleaseRules.py', init_globals=dict(tdu=NS(validName=str)))
+    for kind in ('TDXFamRegistry', 'TDFamRegistry', 'OpFamRegistry'):
+        assert rules['is_registry_part']('/demo/%s/OpFamUI' % kind)
+    assert rules['operator_folder'](legacy) == 'operators/Inside'
+    for folder in ('D:/private/ops', '/Users/me/ops', '../ops', 'ops/../../escape'):
+        legacy.par.Opfolder = par(folder)
+        assert rules['operator_folder'](legacy) == 'operators/Inside'
 
-    rules = runpy.run_path('studio/ReleaseRules.py')
-    assert rules['is_registry_part']('/demo/TDXFamRegistry/OpFamUI')
-    assert not rules['is_registry_part']('/demo/TDFamRegistry/OpFamUI')
-
-    # A renamed file can still contain the wrong template. Check it before
-    # it is allowed to cook in the destination network.
-    holder, network = Mock(), Mock()
-    holder.loadTox.return_value = NS(par={'Family': par('Example'), 'Install': par(1)},
-                                     op={'OpFamExt': object(), 'TDFamRegistry': object()}.get)
+    # A renamed legacy .tox must never cook in a new family or migration.
+    holder = Mock()
+    holder.loadTox.return_value = legacy
     env.update(opex=lambda path: NS(create=lambda *a: holder), baseCOMP=object)
-    source = runpy.run_path('studio/FamilySource.py', init_globals=env)['FamilySource'](None, {}, ValueError, None)
-    source.Check = lambda *a: {'tox': 'renamed.tox', 'comp': 'Example_FAM'}
-    try:
-        source.Load('Example', 'renamed.tox', network)
-    except ValueError as exc:
-        assert 'TDXFamRegistry' in str(exc)
-    else:
-        raise AssertionError('Accepted a template without TDXFamRegistry')
+    source = runpy.run_path('studio/FamilySource.py', init_globals=env)['FamilySource'](owner, {}, ValueError, None)
+    def inspect_template():
+        with source.Template('renamed.tox'):
+            raise AssertionError('Accepted a template without TDXFamRegistry')
+    refused(inspect_template, 'TDXFamRegistry')
     assert not holder.allowCooking
     holder.destroy.assert_called_once()
-    network.copy.assert_not_called()
+
+    # Previews bind the actual template bytes, destination identity, and answers.
+    from tempfile import TemporaryDirectory
+    with TemporaryDirectory() as folder:
+        source.Downloaded = lambda: {}
+        file = Path(folder, 'TDXFam_create.tox')
+        file.write_bytes(b'first')
+        source.Check.__globals__['project'] = NS(folder=folder)
+        def plan(folder='operators/test'):
+            return source.Check('Test', str(file), workspace, 'folder', folder)
+        before = plan()
+        source.Confirm(plan(), before['stamp'])
+        for bad in ('', '../elsewhere', '/outside', 'foo/../../escape', 'C:/anywhere'):
+            refused(lambda: plan(bad), 'inside the project')
+        workspace.id += 1
+        refused(lambda: source.Confirm(plan(), before['stamp']), 'changed')
+        workspace.id -= 1
+        file.write_bytes(b'other')
+        refused(lambda: source.Confirm(plan(), before['stamp']), 'changed')
+        assert not Path(folder, 'operators').exists()
+
+
+def test_release_layout():
+    """Keep a portable wrapper reference, even if sibling inference could hide its loss."""
+    env = dict(COMP=object, ParMode=NS(CONSTANT='constant'), tdu=NS(validName=str))
+    layout = NS(**runpy.run_path('studio/FamilyLayout.py', init_globals=env))
+    rules = NS(**runpy.run_path('studio/ReleaseRules.py', init_globals=env))
+    release_type = runpy.run_path('studio/FamilyRelease.py', init_globals=env)['FamilyRelease']
+    # Isolate package cleanup from the per-operator DAT, clone and file cleanup.
+    rules.clean.__globals__['own_operators'] = lambda top: []
+
+    def build(path, registry):
+        wrapper = Op(path)
+        family = Op(path + '/Wave', wrapper, registry)
+        family.customPars = []
+        family.relativePath = lambda target: '..' if target is wrapper else ''
+        family.par.Callbackdat = par(Op(path + '/callbacks', wrapper))
+        family.par.Opcomp = par(Op(path + '/masters', wrapper))
+        folder = NS(mode='constant', val='C:/author/ops')
+        folder.eval = lambda: folder.val
+        family.par.Opfolder = folder
+        if registry == 'TDXFamRegistry':
+            ref = NS(mode='constant', val='/author/Pack', help=layout._OLD_PACKAGE_HELP)
+            ref.eval = lambda: wrapper if ref.val in (path, '..') else None
+            family.par.Packagecomp = ref
+        return wrapper, family
+
+    for registry in ('TDXFamRegistry', 'TDFamRegistry'):
+        live, original = build('/author/Pack', registry)
+        top, packed = build('/recipient/Pack', registry)
+        store = NS(name='Wave', package=live, family=original, layout=layout, refused=ValueError)
+        release = release_type(store, rules, 'releases', None)
+        rules.clean(top, [], live.path, None, family=packed)
+        assert packed.par.Opfolder.eval() == 'operators/Wave'
+        assert original.par.Opfolder.eval() == 'C:/author/ops'
+        release._verify_layout(top, packed)
+        assert not release.findings
+        if registry == 'TDXFamRegistry':
+            assert original.par.Packagecomp.val == live.path and packed.par.Packagecomp.val == '..'
+            layout.update_package_help(packed.par.Packagecomp)
+            assert packed.par.Packagecomp.help == layout.PACKAGE_HELP
+            assert original.par.Packagecomp.help == layout._OLD_PACKAGE_HELP
+            packed.par.Packagecomp.help = 'Keep this project-specific note.'
+            layout.update_package_help(packed.par.Packagecomp)
+            assert packed.par.Packagecomp.help == 'Keep this project-specific note.'
+            packed.par.Packagecomp.val = ''
+            assert layout.package_of(packed) is top  # siblings still resolve
+            release._verify_layout(top, packed)
+            assert any('relative path' in f['text'] for f in release.findings)
+        else:
+            assert packed.par['Packagecomp'] is None
+            packed.par.Callbackdat = original.par.Callbackdat
+            release._verify_layout(top, packed)
+            assert any('Callbackdat' in f['text'] for f in release.findings)
+
+
+def test_callbacks():
+    class Base:
+        def __init__(self):
+            pass
+    modules = NS(op=lambda name: NS(module=NS(CallbacksExt=Base)))
+    cls = runpy.run_path('install_scripts/src/chained_callbacks.py', init_globals=dict(op=NS(TDModules=modules)))['ChainedCallbacksExt']
+    first = NS(id=1, text='same', module=NS(onTest=lambda info: 'old'))
+    second = NS(id=2, text='same', module=NS(onTest=lambda info: 'new'))
+    owner = NS(par=NS(Callbackdat=par(first)))
+    ext = cls(owner)
+    assert ext.DoCallback('onTest')['returnValue'] == 'old'
+    owner.par.Callbackdat = par(second)
+    assert ext.DoCallback('onTest')['returnValue'] == 'new'
+    owner.par.Callbackdat = par(None)
+    assert ext.DoCallback('onTest') is None
 
 
 def test_extension_lifecycle():
@@ -131,6 +301,8 @@ def test_menu():
 
 if __name__ == '__main__':
     test_studio()
+    test_release_layout()
+    test_callbacks()
     test_extension_lifecycle()
     test_menu()
-    print('Passed TDX-only Studio, template validation, extension lifecycle, FNS bootstrap and menu adoption')
+    print('Passed family layouts, release references, previews, callbacks, extension lifecycle, FNS bootstrap and menu adoption')

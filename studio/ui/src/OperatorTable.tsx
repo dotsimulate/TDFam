@@ -154,15 +154,17 @@ export function OperatorTable({ studio, shown, onOpen, query, setQuery, filter, 
             {shown.length === 0 && (
               <tr><td /><td colSpan={8} className="dim">
                 {snap!.operators.length ? 'No operators match this filter.' : <>
-                  This family has no operators yet. Select a COMP in the network editor and press Add operator{embedded && ', or drop it here'}.
-                  Then press Tab in a network: {snap!.family} has its own tab.</>}
+                  Select a COMP outside the package and press Add operator{embedded && ', or drop it here'}.{' '}
+                  <button className="link" onClick={() => { studio.clearNotice(); studio.send({ type: 'newcomp' }); }}>
+                    Start with an empty COMP
+                  </button></>}
               </td></tr>
             )}
           </tbody>
         </table>
       </div>
       {embedded && <p className="note">
-        Drop a COMP from the network editor on this window to compare a placed operator with its master, or to add a new operator.
+        Drop a family or its package here to open it. Drop a placed operator to compare it with its master, or another COMP to add it.
         Drop a parameter to describe it and to choose if placed operators keep its value.
         The studio button in the main menu bar takes both too.
       </p>}

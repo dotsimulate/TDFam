@@ -24,7 +24,7 @@ export function NewOperator({ studio, candidate }: { studio: Studio; candidate: 
   const [step, setStep] = useState('name');
   const [name, setName] = useState(candidate.name);
   const [fields, setFields] = useState(candidate.fields);
-  const [ships, setShips] = useState<'embedded' | 'file'>(adopted?.ships === 'file' && candidate.folder ? 'file' : 'embedded');
+  const [ships, setShips] = useState<'embedded' | 'file'>(candidate.folder && (!candidate.masters || adopted?.ships === 'file') ? 'file' : 'embedded');
   const [kept, setKept] = useState<Partial<Record<string, Kept>>>({});
   const [help, setHelp] = useState<Record<string, string>>({});
 
@@ -41,8 +41,8 @@ export function NewOperator({ studio, candidate }: { studio: Studio; candidate: 
   const steps: Step[] = [
     { id: 'comp', title: 'The COMP', answer: candidate.path },
     { id: 'name', title: 'Name', answer: type },
-    { id: 'lives', title: 'Where it lives', skipped: !candidate.folder, locked: !!problem,
-      answer: ships === 'file' ? 'A file in the folder' : candidate.folder ? 'Embedded' : 'Embedded, the family has no operator folder' },
+    { id: 'lives', title: 'Where it lives', skipped: !candidate.folder || !candidate.masters, locked: !!problem,
+      answer: ships === 'file' ? candidate.folder : 'Embedded' },
     { id: 'kept', title: 'What survives an update', skipped: !choosable.length, locked: !!problem,
       answer: !choosable.length ? 'No parameters to choose for' : reset.length ? `${reset.length} not always kept` : 'Everything is kept' },
     { id: 'help', title: 'Help', skipped: !candidate.parameters.length, locked: !!problem,
@@ -62,7 +62,7 @@ export function NewOperator({ studio, candidate }: { studio: Studio; candidate: 
     if (changedKept.length) manifest.kept = Object.fromEntries(changedKept.map(p => [p.name, keptOf(p)]));
     if (changedHelp.length) manifest.help = Object.fromEntries(changedHelp.map(p => [p.name, helpOf(p).trim()]));
     clearNotice();
-    send({ type: 'add', path: candidate.path, name: type, ships, manifest });
+    send({ type: 'add', path: candidate.path, family: candidate.family, name: type, ships, manifest });
   };
 
   const text = (field: typeof FIELDS[number], label: string, placeholder: string) => (
@@ -115,7 +115,7 @@ export function NewOperator({ studio, candidate }: { studio: Studio; candidate: 
         </div>}
 
         {step === 'lives' && <div className="workflow">
-          {([['embedded', 'Embedded in the family', 'Inside the family COMP. Users get it with the family tox.'],
+          {([['embedded', 'Embedded in the family', `The master goes in ${candidate.masters} and ships with the family.`],
             ['file', `A file in ${candidate.folder}`, 'A .tox with a JSON beside it. It can be released on its own.']] as const).map(([value, title, note]) => (
             <label key={value} className={ships === value ? 'current' : undefined}>
               <input type="radio" name="ships" checked={ships === value} onChange={() => setShips(value)} />
@@ -179,7 +179,7 @@ export function NewOperator({ studio, candidate }: { studio: Studio; candidate: 
               {fields.group.trim() && `, in the group ${fields.group.trim()}`}</dd>
             <dt>Lives</dt>
             <dd>{ships === 'file' ? <>as a .tox and a JSON in <span className="mono">{candidate.folder}</span></>
-              : <>embedded in <span className="mono">{snap!.path}</span></>}</dd>
+              : <>embedded in <span className="mono">{candidate.masters}</span></>}</dd>
             <dt>Summary</dt>
             <dd>{fields.summary.trim() || <span className="warning">Missing</span>}</dd>
             <dt>Search words</dt>

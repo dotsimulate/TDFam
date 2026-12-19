@@ -13,6 +13,7 @@ import contextlib
 import copy as copying
 import fnmatch
 import json
+import os
 import re
 
 
@@ -379,16 +380,15 @@ class OperatorPromote:
 
 	def CheckNew(self, comp):
 		"""Raise if a COMP cannot become a new operator. Returns a type name to suggest."""
-		families = self.store.registry.InstalledFams.values()
 		if comp is None or not comp.isCOMP:
 			raise self.refused('Select a COMP in the network editor first.')
-		if self.store.ext.operators_comp is None:
-			raise self.refused('%s has no COMP for embedded operators. Pulse Create Opcomp on %s first.'
-			                   % (self.store.name, self.store.family.path))
-		for owner in [f for f in families] + [f.ext.OpFamExt.operators_comp for f in families]:
-			if owner and (comp == owner or comp.path.startswith(owner.path + '/')):
+		folder = self.store.ext.Properties.get('operators_folder')
+		if self.store.ext.operators_comp is None and not (folder and os.path.isdir(os.path.join(project.folder, folder))):
+			raise self.refused('Set a valid operator folder or create a masters COMP on %s first.' % self.store.family.path)
+		for owner in self.store.layout.protected():
+			if self.store.layout.contains(owner, comp):
 				raise self.refused('%s is part of a family. Choose a COMP in your own network.' % comp.path)
-			if owner and owner.path.startswith(comp.path.rstrip('/') + '/'):
+			if self.store.layout.contains(comp, owner):
 				raise self.refused('%s contains the family COMP %s.' % (comp.path, owner.path))
 		adopted = self.Adoptable(comp) if comp.op(self.compare.MANIFEST) else None
 		if comp.op(self.compare.MANIFEST) and adopted is None:
@@ -483,6 +483,8 @@ class OperatorPromote:
 		adopted = self.Adoptable(comp)
 		answers = answers or {}
 		masters, family, registry = self.store.ext.operators_comp, self.store.family, self.store.registry
+		if not as_file and masters is None:
+			raise self.refused('Choose a file in the operator folder or create a masters COMP on %s.' % family.path)
 		if not is_type_name(op_type):
 			valid = re.sub(r'[^a-z0-9_]', '_', op_type.lower()).strip('_').rstrip('0123456789_')
 			fix = {'name': valid, 'label': 'Use %s' % valid} if is_type_name(valid) and not self._taken(valid) else None
@@ -498,15 +500,15 @@ class OperatorPromote:
 		notes = [outside + ', which is outside of it.'] if outside else []
 		if adopted:
 			notes += ['Its earlier FamManifest is kept, without %s.' % '; '.join(adopted['dropped'])] if adopted['dropped'] else []
-		tiles = masters.findChildren(maxDepth=1)
+		tiles = masters.findChildren(maxDepth=1) if not as_file else []
 		holder = None
 		if as_file:
 			holder = op('/sys/quiet').create(baseCOMP, 'studio_new')
 			holder.allowCooking = False
-		new = self._copy_into(holder or masters, comp, op_type)
-		placed = None
+		new = placed = None
 		earlier = comp.op(self.compare.MANIFEST) if adopted else None
 		try:
+			new = self._copy_into(holder or masters, comp, op_type)
 			for par, _, text in helps:      # the copy that stays and the new master
 				par.help = new.par[par.name].help = text
 			if adopted:
@@ -534,15 +536,19 @@ class OperatorPromote:
 			placed.nodeX, placed.nodeY = (right // 200 + 2) * 200, 0
 			if as_file:
 				# A file has its metadata in the JSON beside it, placing it adds the FamManifest
+				state = new.op(self.compare.MANIFEST + '/StateRetain')
+				retained = json.loads(state.text or '{}') if state is not None else {}
 				new.op(self.compare.MANIFEST).destroy()
 				manifest = {'OpInfo': info[0]}
+				if retained:
+					manifest['StateRetain'] = retained
 				manifest.update({key: value for key, value in (('ParRetain', info[1]), ('Shortcuts', info[2])) if value})
 				self.store.operator_file.add_file(self.store, new, manifest)
 			self.MarkBase(comp, new)
 			if earlier:
 				earlier.destroy()
 		except Exception:
-			if not as_file:
+			if not as_file and new is not None:
 				new.destroy()
 			if placed:
 				placed.destroy()

@@ -24,7 +24,7 @@ ABSOLUTE = re.compile(r"""\bop(?:ex)?\(\s*['"](/[^'"]*)['"]""")
 # TouchDesigner's own networks exist in every project
 SHARED = ('/sys', '/ui', '/local')
 STAGE = '/sys/quiet'      # where a release is put together
-REGISTRY = 'TDXFamRegistry'
+REGISTRIES = ('TDXFamRegistry', 'TDFamRegistry', 'OpFamRegistry')
 TOOL_TAGS = ('pi_suspect', 'tox', 'tdxn', 'tdn')
 TOOL_STORAGE = ('studio_base', 'studio_kept', 'studio_link')
 
@@ -70,8 +70,8 @@ def own_operators(top):
 
 
 def is_registry_part(path):
-	"""Inside the bundled registry of a TDX family."""
-	return '/' + REGISTRY + '/' in path + '/'
+	"""Inside a bundled registry of either generation."""
+	return any('/' + name + '/' in path + '/' for name in REGISTRIES)
 
 
 def is_studio(comp):
@@ -96,6 +96,18 @@ class Place:
 
 # region The family in the project
 
+def operator_folder(family):
+	"""Keep portable project-relative paths. Never write an author's absolute path into a release."""
+	value = str(family.par.Opfolder.eval() or '').strip().replace('\\', '/')
+	if not value:
+		return ''
+	path = os.path.normpath(value).replace('\\', '/')
+	if (path in ('.', '..') or path.startswith(('/', '../')) or ':' in path
+			or any(c in path for c in '*?"<>|')):
+		return 'operators/' + tdu.validName(str(family.par.Family.eval()))
+	return path
+
+
 def check_live(store, rows, package=None):
 	"""package: the COMP that is released, the family or a COMP it is in. Only what refers
 	outside of it is a problem."""
@@ -116,14 +128,31 @@ def check_live(store, rows, package=None):
 	for name, same in types.items():
 		if len(same) > 1:
 			found.append(finding('error', name, '%d operators have this type. Rename all but one.' % len(same)))
+	for name in ('Opcomp', 'Callbackdat'):
+		par = family.par[name]
+		if par.mode == ParMode.CONSTANT and par.val and par.eval() is None:
+			found.append(finding('error', '', '%s points at a missing operator. Fix or clear it before release.' % name,
+			                     show(family, 'Show family')))
 	folder = store.family.par.Opfolder
-	if any(row['source'] != 'embedded' for row in rows) and folder.mode == ParMode.CONSTANT:
-		found.append(finding('warning', '', 'The operator folder %s is a fixed path. In the project of a user it has to be '
-		                     'found too: make Opfolder on %s an expression, or find it in a callback.' % (folder.val, family.path),
-		                     show(family, 'Show the family')))
+	if package != family and store.layout.declared(family) is None:
+		found.append(finding('warning', '', 'This family uses siblings in %s. The whole COMP will ship, including any '
+		                     'other tools inside it.' % package.path, show(package, 'Show package')))
+	if folder.eval():
+		if not os.path.isdir(os.path.join(project.folder, folder.eval())):
+			found.append(finding('error', '', 'Operator folder %s is missing. Restore it or update Opfolder.' % folder.eval(),
+			                     show(family, 'Show the family')))
+		elif folder.mode != ParMode.CONSTANT:
+			found.append(finding('warning', '', 'Opfolder is dynamic. Check that it resolves to %s in the receiving project.'
+			                     % operator_folder(family), show(family, 'Show the family')))
+		else:
+			found.append(finding('note', '', 'Include %s/ in the receiving project folder.' % operator_folder(family)))
 	place = Place(package, masters)
 	for operator in own_operators(package):
 		if not is_registry_part(operator.path):
+			if (operator.isCOMP and operator != family and operator != package and operator.op('FamManifest')
+					and (not masters or not is_inside(operator.path, masters.path)) and 'studio_base' in operator.storage):
+				found.append(finding('warning', place.Of(operator), 'This working copy will ship with the package. '
+				                     'Move it out unless it belongs in the release.', show(operator)))
 			found.extend(_outside_parameters(operator, package, released, place))
 	# Of the family itself only what its developer writes, the rest comes with TDXFam. Of the
 	# package around it, everything is the developer's.
@@ -201,10 +230,14 @@ def clean(top, masters, live_path, read_file, operators=None, name='', family=No
 			found.extend(_strip_clone(operator, where, top, masters))
 		if live_path:
 			_shorten_paths(operator, top, live_path)
-	# Where the developer packs the family means nothing in the project of a user
-	if family.par['Packagecomp'] is not None and (family.par.Packagecomp.mode != ParMode.CONSTANT or family.par.Packagecomp.val):
-		family.par.Packagecomp.mode = ParMode.CONSTANT
-		family.par.Packagecomp.val = ''
+	# Keep the release boundary local to the .tox. Only touch the staged family,
+	# never a folder operator that happens to have a parameter with the same name.
+	if not name and family.par['Packagecomp'] is not None:
+		family.par.Packagecomp.val = family.relativePath(top) if family != top else ''
+	if not name and family.par['Opfolder'] is not None:
+		folder = family.par.Opfolder
+		if folder.mode == ParMode.CONSTANT and folder.eval():
+			folder.val = operator_folder(family)
 	if 'Devmode' in [p.name for p in family.customPars] and family.par.Devmode.eval():
 		family.par.Devmode = False
 		found.append(finding('fixed', '', 'Dev mode is turned off.'))
@@ -306,8 +339,8 @@ def check_export(top, masters, operators=None, name='', family=None):
 			source = clone_source(operator) if operator.par.enablecloning.eval() else None
 			if source in masters and source != operator:
 				found.append(finding('error', where, 'Is still a clone of %s. Clear its Clone parameter.' % source.name))
-	if family.op(REGISTRY) and not family.op('LICENSE'):
-		found.append(finding('error', '', 'The TDXFam LICENSE is missing. Put the LICENSE DAT back into the family.'))
+	if any(family.op(registry) for registry in REGISTRIES) and not family.op('LICENSE'):
+		found.append(finding('error', '', 'The family LICENSE is missing. Put the LICENSE DAT back into the family.'))
 	for master in masters:
 		manifest = master.op('FamManifest') if master.isCOMP else None
 		for dat in manifest.findChildren(type=DAT, maxDepth=1) if manifest else ():

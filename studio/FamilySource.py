@@ -13,9 +13,10 @@ files that are here are read from disk, and the family that is made is the only 
 where its settings live.
 
 The network is only reached through the Web Client DAT of the studio, so TouchDesigner
-never waits for it. A file is loaded into the project only by Load.
+never waits for it. Only Load puts a new family in the project.
 """
 
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -29,8 +30,8 @@ REDIRECTS = 5
 OPERATORS = ('embedded', 'folder')
 # The tabs TouchDesigner has itself
 BUILT_IN = ('COMP', 'TOP', 'CHOP', 'SOP', 'POP', 'MAT', 'DAT', 'CUSTOM')
-# The family name TDXFam_create is released with (its pre_release script sets it)
-STARTS_AS = 'URFAM'
+PACKAGE_PAR = 'Packagecomp'
+PACKAGE_LABEL = 'Package COMP'
 LEGACY_TEMPLATE = re.compile(r'TDFam_create(?:[_-].*)?\.tox', re.IGNORECASE)
 
 
@@ -223,119 +224,155 @@ class FamilySource:
 
 # region A new family
 
-	def Check(self, name, source, network, operators='embedded', folder=''):
-		"""
-		Raise if a family cannot be made like this. Returns what Load and Finish would do:
-		{'name', 'tox', 'network', 'comp', 'operators', 'folder'}.
-		"""
-		registry = getattr(op, 'FAMREGISTRY', None)
+	@property
+	def layout(self):
+		return self.studio.op('FamilyLayout').module
+
+	def Stamp(self, plan, *identity):
+		"""Identify the reviewed inputs, including a replacement file at the same path."""
+		with open(plan['tox'], 'rb') as f:
+			digest = hashlib.sha256(f.read())
+		digest.update(json.dumps([plan, identity], sort_keys=True, default=str).encode('utf-8'))
+		return digest.hexdigest()
+
+	def Confirm(self, plan, expected):
+		# Direct Python callers may request the operation in a single call.
+		if expected is not None and expected != plan['stamp']:
+			raise self.refused('The family, template or destination changed. Review the current details and try again.')
+
+	def Check(self, name, source, network, operators='embedded', folder='', version='0.1.0', color=None):
+		"""Resolve the destination and inputs without creating a folder or a live family."""
 		name = str(name).strip()
 		if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]*', name):
-			raise self.refused('Use letters, numbers and _ for the name of the family, starting with a letter.')
+			raise self.refused('Use letters, numbers and _ for the family name, starting with a letter.')
 		if name.upper() in BUILT_IN:
 			raise self.refused('%s is a tab TouchDesigner has itself. Choose another name.' % name)
-		if registry and name in getattr(registry, 'RegisteredFams', {}):
+		if any(item['name'] == name for item in self.layout.catalog().values()):
 			raise self.refused('This project already has a family %s. Choose another name.' % name)
-		if registry and STARTS_AS in getattr(registry, 'RegisteredFams', {}):
-			raise self.refused('This project has a family %s, the name every new TDXFam_create starts with. Rename %s first.'
-			                   % (STARTS_AS, registry.RegisteredFams[STARTS_AS].path))
+		self.layout.workspace(network, self.studio, self.refused)
 		tox = self._tox(source)
-		if network is None or not network.isCOMP:
-			raise self.refused('Open the network the family should be in.')
-		for owner in list(getattr(registry, 'InstalledFams', {}).values()) + [self.studio]:
-			if owner and (network == owner or network.path.startswith(owner.path + '/')):
-				raise self.refused('%s belongs to a family or the studio. Open your own network first.' % network.path)
+		version = str(version).strip() or '0.1.0'
+		if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', version):
+			raise self.refused('Use a version like 0.1.0.')
+		if color is not None and (len(color) != 3 or any(not 0 <= float(c) <= 1 for c in color)):
+			raise self.refused('Choose a color with red, green and blue values from 0 to 1.')
 		if operators not in OPERATORS:
 			raise self.refused('Unknown choice %s.' % operators)
-		folder = str(folder).strip().replace('\\', '/').strip('/')
+		folder = str(folder).strip().replace('\\', '/').rstrip('/') if operators == 'folder' else ''
 		if operators == 'folder':
-			if not folder or os.path.isabs(folder) or folder.startswith('..') or ':' in folder:
-				raise self.refused('Name a folder inside the project for the operators, like operators/%s.' % name.lower())
-		comp = name + '_FAM'
-		number = 1
-		while network.op(comp):
+			root = os.path.realpath(project.folder)
+			path = os.path.realpath(os.path.join(root, folder))
+			if (not folder or os.path.isabs(folder) or any(p in ('', '.', '..') for p in folder.split('/'))
+					or any(c in folder for c in ':*?"<>|') or os.path.commonpath([root, path]) != root or path == root):
+				raise self.refused('Choose a folder inside the project, like operators/%s.' % name.lower())
+			if os.path.exists(path) and not os.path.isdir(path):
+				raise self.refused('%s is already a file. Choose a folder.' % folder)
+		package, number = name, 1
+		while network.op(package):
 			number += 1
-			comp = '%s_FAM%d' % (name, number)
-		return {'name': name, 'tox': tox, 'network': network.path, 'comp': comp, 'operators': operators,
-		        'folder': folder if operators == 'folder' else ''}
+			package = '%s%d' % (name, number)
+		plan = dict(name=name, source=source, tox=tox, network=network.path, package=package, comp=name + '_FAM',
+		            operators=operators, folder=folder, version=version, color=color)
+		plan['stamp'] = self.Stamp(plan, network.id)
+		return plan
 
-	def Load(self, name, source, network, operators='embedded', folder=''):
-		"""
-		Load TDXFam_create into `network`. Returns the COMP, which still has the name it comes with.
-
-		The file registers and installs itself at the end of the frame, under that name. Only
-		then can it be renamed, so Finish is called a few frames later: see Registered.
-		"""
-		plan = self.Check(name, source, network, operators, folder)
-		# Inspect a local file before any installer can run. The file's name alone
-		# cannot tell us which registry it carries.
-		holder = opex('/sys/quiet').create(baseCOMP, 'studio_template')
-		holder.allowCooking = False
+	@contextmanager
+	def Template(self, tox):
+		"""Open a template without running its installer. Only a configured copy may leave the holder."""
+		quiet = opex('/sys/quiet')
+		holder = quiet.create(baseCOMP, 'studio_template')
+		holder.allowCooking = 0
 		try:
-			template = holder.loadTox(plan['tox'])
-			if (not template or template.par['Family'] is None or template.par['Install'] is None
-					or not template.op('OpFamExt') or not template.op('TDXFamRegistry')):
+			template = holder.loadTox(tox)
+			required = ('Family', 'Version', 'Install', 'Callbackdat', 'Opcomp', 'Opfolder')
+			if (not template or not template.isCOMP or not template.op('OpFamExt')
+					or not template.op('TDXFamRegistry') or not template.op('default_callbacks')
+					or any(template.par[key] is None for key in required)):
 				raise self.refused('Choose a TDXFam_create file with a bundled TDXFamRegistry.')
+			template.par.enableexternaltox = 0
 			template.par.externaltox = ''
-			family = network.copy(template, name=plan['comp'])
+			self.layout.detach_template(template)
+			yield template
 		finally:
 			holder.destroy()
-		try:
-			# Room for what the family puts beside and below itself: its operators COMP and its callbacks
-			x, y = self.free_spot(network, family.nodeWidth + 400, family.nodeHeight + 200, 0, 0)
-			family.nodeX, family.nodeY = x, y + 200
-		except Exception:
-			family.destroy()
-			raise
-		return family
 
-	def Registered(self, family):
-		"""Whether a loaded family has put itself into the registry."""
+	def Load(self, plan, network):
+		"""Build the entire package before cooking. Registration only sees the chosen name and sources."""
+		with self.Template(plan['tox']) as family:
+			holder = family.parent()
+			family.name = plan['comp']
+			family.nodeX, family.nodeY = 0, 0
+			family.par.Family = plan['name']
+			family.par.Version = plan['version']
+			family.par.Install = 1
+			if plan['color'] is not None:
+				family.par.Colorr, family.par.Colorg, family.par.Colorb = plan['color']
+			self.SetPackage(family, holder)
+			callbacks = holder.copy(family.op('default_callbacks'), name=family.name + '_callbacks')
+			callbacks.tags.clear()
+			callbacks.par.syncfile = 0
+			callbacks.par.file = ''
+			callbacks.nodeX, callbacks.nodeY = 0, -200
+			callbacks.dock = family
+			family.par.Callbackdat = callbacks
+			family.par.Opfolder = plan['folder']
+			if plan['operators'] == 'folder':
+				family.par.Opcomp = ''
+				os.makedirs(os.path.join(project.folder, plan['folder']), exist_ok=True)
+			else:
+				masters = holder.create(baseCOMP, 'custom_operators')
+				masters.nodeX, masters.nodeY = 200, 0
+				masters.allowCooking = 0
+				family.par.Opcomp = masters
+			spot = self.free_spot(network, holder.nodeWidth, holder.nodeHeight, 0, 0)
+			package = network.copy(holder, name=plan['package'])
+			try:
+				package.nodeX, package.nodeY = spot
+				created = package.op(plan['comp'])
+				if (created is None or self.layout.package_of(created) != package
+						or created.par.Callbackdat.eval() != package.op(callbacks.name)
+						or created.par.Opcomp.eval() != package.op('custom_operators')):
+					raise self.refused('The template could not keep its package references.')
+				package.allowCooking = 1
+				return created
+			except Exception:
+				package.destroy()
+				raise
+
+	def Registered(self, family, name, installed):
+		"""Check both registry maps. A name already held by someone else is never success."""
 		registry = getattr(op, 'FAMREGISTRY', None)
-		return bool(registry and registry.path == '/sys/TDXFamRegistry' and family in registry.RegisteredFams.values())
+		if not registry or registry.path != '/sys/TDXFamRegistry' or registry.RegisteredFams.get(name) != family:
+			return False
+		owner = registry.InstalledFams.get(name)
+		return owner == family if installed else owner is None
 
-	def Finish(self, family, name, version='0.1.0', color=None, operators='embedded', folder=''):
-		"""
-		Make a loaded and registered TDXFam_create the family `name`.
+	def SetPackage(self, family, package):
+		"""Only called for a new TDX family, including an explicit migration."""
+		if family.par[PACKAGE_PAR] is None:
+			self._add_package_par(family)
+		self.layout.update_package_help(family.par[PACKAGE_PAR])
+		family.par[PACKAGE_PAR].val = family.relativePath(package) if package != family else ''
 
-		version    of the family, like 0.1.0
-		color      (r, g, b) from 0 to 1, or None for the one the file has
-		operators  'embedded': a COMP for the masters beside the family.
-		           'folder': the operators are .tox files in `folder`, inside the project.
+	def _add_package_par(self, family):
+		"""Add the Package COMP parameter as scripts/migrations/package_comp.py does, for a family
+		from a release made before it."""
+		page = next((p for p in family.customPages if p.name == 'Family'), None) or family.appendCustomPage('Family')
+		par = page.appendCOMP(PACKAGE_PAR, label=PACKAGE_LABEL)[0]
+		par.startSection = True
+		after = family.par['Famuicomp']
+		if after is not None and after.page == page:
+			par.order = after.order + 0.5
 
-		Returns notes. The family is installed.
-		"""
-		ext, notes = family.ext.OpFamExt, []
-		# The parameter callbacks of the family run later in the frame, so their work is done here in order
-		family.par.Family = name
-		ext.onParFamily()
-		if family.Properties['family_name'] != name:
-			raise self.refused('The registry did not take the name %s. %s is still the family %s.'
-			                   % (name, family.path, family.Properties['family_name']))
-		family.par.Version = str(version).strip() or '0.1.0'
-		if color:
-			family.par.Colorr, family.par.Colorg, family.par.Colorb = [max(0.0, min(1.0, float(c))) for c in color]
-			ext.onParColor()
-		if operators == 'folder':
-			os.makedirs(os.path.join(project.folder, folder), exist_ok=True)
-			family.par.Opfolder = folder
-			ext.onParOpfolder()
-			notes.append('Its operators are the .tox files in %s.' % folder)
-		elif not family.par.Opcomp.eval():
-			ext.onParCreateopcomp()
-			notes.append('Its masters go into %s.' % family.par.Opcomp.eval().path)
-		if family.par.Callbackdat.eval() in (None, family.op('default_callbacks')):
-			ext.onParCreatecallbacks()
-		if not family.par.Install.eval():
-			family.par.Install = True
-			ext.Install(True)
-		return notes
+	def Tox(self, source):
+		"""The path of the TDXFam_create file `source` names: a downloaded version or a path. Raises if there is none."""
+		return self._tox(source)
 
 	def _tox(self, source):
 		source = str(source or '').strip()
 		path = self.Downloaded().get(source) or source
 		if LEGACY_TEMPLATE.fullmatch(os.path.basename(path)):
-			raise self.refused('Choose TDXFam_create.tox. Studio only opens TDX family templates.')
+			raise self.refused('Choose a TDXFam_create template for creation or migration.')
 		if not path or not os.path.isfile(path) or not path.lower().endswith('.tox'):
 			raise self.refused('%s is not here. Download the release or choose a .tox file first.' % (source or 'The file'))
 		return path.replace('\\', '/')

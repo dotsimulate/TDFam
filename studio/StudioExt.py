@@ -7,14 +7,14 @@ a WebSocket on the same port, so the same page also works in a normal browser. A
 reading and writing of the family is in OperatorStore.
 
 From the page: edit, undo, open, compare, promote, previous, remove, editcopy, candidate, newcomp, add,
-               source, download, choosefile, newfamily,
+               source, download, choosefile, newfamily, migrate,
                follow, link, unlink, update, release, prepare, write, released, showrelease, createhooks, moveoperators,
                unwire, install, releasefolder, refresh, family, locate, paste, copy, ping.
 A refused message answers with a `result` that says what to do, and with a `fix` when one
 button can do it: see EditRefused.
 To the page:   snap (everything), parameters, copies, comparison, candidate, show, result, notice, removal,
                release (folder, hooks and records), plan (what would be released),
-               source (the release of TDXFam_create), familyplan, familymade,
+               source (the release of TDXFam_create), familyplan, familymade, migrationplan,
                clipboard, denied, pong. Each carries `page`, the version of the page the studio serves now.
 
 An operator or a parameter dropped on the panel, or on the button in the main menu bar, opens on
@@ -55,6 +55,7 @@ class StudioExt:
 	def __init__(self, ownerComp):
 		self.ownerComp = ownerComp
 		self._lastChanges = None      # of the last edit, for the Undo link on the page
+		self._selectedFamily = None   # operator ids can repeat in different families
 		self._waitingDrop = None      # dropped before a page was connected
 		self._droppedPars = {}        # row id -> [(path inside the master, name)], listed on its page
 		self._sourceState = None      # what is known about the release of TDXFam_create, see FamilySource
@@ -83,39 +84,48 @@ class StudioExt:
 	def _module(self):
 		return self.ownerComp.op('OperatorStore').module
 
-	def _families(self):
-		"""Only TDX owners are editable, even when older families share the registry."""
-		registry = getattr(op, 'FAMREGISTRY', None)
-		if not registry or registry.path != '/sys/TDXFamRegistry':
-			return {}
-		return {name: owner for name, owner in registry.InstalledFams.items()
-		        if owner and owner.valid and owner.op('TDXFamRegistry')}
+	@property
+	def _layout(self):
+		dat = self.ownerComp.op('FamilyLayout')
+		if dat is None:
+			raise self._module.EditRefused('Update Studio with scripts/migrations/family_studio.py to open packages.')
+		return dat.module
 
-	def _store(self, family=None):
-		"""An OperatorStore for `family`, by default the one in the Family parameter. Raises
-		EditRefused with the reason if there is none."""
+	def _families(self):
+		"""Installed families by name for the placed-operator API. Refuse ambiguous tags."""
+		owners = {}
+		for item in self._layout.catalog().values():
+			if item['installed']:
+				name = item['name']
+				owners[name] = None if name in owners else item['family']
+		return {name: owner for name, owner in owners.items() if owner is not None}
+
+	def _familyFor(self, comp, known=None):
+		return self._layout.resolve(comp, self._module.EditRefused, known)
+
+	def _store(self, family=None, known=None):
+		"""Direct editing uses the registry that owns this family, regardless of template generation."""
 		refused = self._module.EditRefused
-		family = family or self.ownerComp.par.Family.eval()
-		families = self._families()
-		installed = sorted(families)
-		only = {'type': 'family', 'name': installed[0], 'label': 'Open %s' % installed[0]} if len(installed) == 1 else None
 		if family is None:
-			raise refused('Point the Family parameter of %s at your family COMP%s.'
-			              % (self.ownerComp.path, ', or choose an installed one above' if installed else ''), only)
-		# .ext also searches the parents, so a COMP inside a family would pass without the second check
-		family_ext = getattr(family.ext, 'OpFamExt', None)
-		if family_ext is None or family_ext.ownerComp != family:
-			raise refused('%s is not a family COMP. Point the Family parameter of %s at one.'
-			              % (family.path, self.ownerComp.path), only)
-		if not family.op('TDXFamRegistry'):
-			raise refused('%s has no bundled TDXFamRegistry. Choose a TDX family.' % family.path, only)
-		if family not in families.values():
-			if family.par['Install'] is not None and family.par.Install.eval():
-				raise refused('%s is not registered with /sys/TDXFamRegistry. Check the family installation.' % family.path, only)
-			install = {'type': 'install', 'label': 'Install %s' % family.name} if family.par['Install'] is not None else None
-			raise refused('%s is not installed. Install the family first.' % family.path, install)
+			family = self.ownerComp.par.Family.eval()
+		elif isinstance(family, str):
+			family = op(family)
+		known = self._layout.catalog() if known is None else known
+		if family is None:
+			raise refused('Choose a family above or point the Family parameter at a family or its package.')
+		family = self._familyFor(family, known)
+		if not self._layout.is_family(family):
+			raise refused('%s is not a family or a package. Choose a TDFam or TDXFam family.' % family.path)
+		item = known.get(family.path)
+		if not item or not item['installed']:
+			if family.par.Install.eval():
+				raise refused('%s is waiting for its registry. Check its installation and refresh Studio.' % family.path)
+			raise refused('%s is not installed.' % family.path,
+			              {'type': 'install', 'path': family.path, 'label': 'Install %s' % family.par.Family.eval()})
+		self._layout.sync_callbacks(family)
 		return self._module.OperatorStore(family, self.ownerComp.op('OperatorCompare').module,
-		                                  self.ownerComp.op('OperatorRetain').module, self.ownerComp.op('OperatorFile').module)
+		                                  self.ownerComp.op('OperatorRetain').module, self.ownerComp.op('OperatorFile').module,
+		                                  item['registry'], self._layout)
 
 # region Public
 
@@ -299,11 +309,7 @@ class StudioExt:
 		kind, source = store.SourceOf(op_type)
 		pane = self._networkPane()
 		network = op(target) if target else pane.owner if pane else None
-		if network is None:
-			raise refused('Open a network to put the copy in.')
-		for owner in (store.family, store.ext.operators_comp, self.ownerComp, self._shelf(False)):
-			if owner and (network == owner or network.path.startswith(owner.path + '/')):
-				raise refused('%s belongs to the family or the studio. Open your own network first.' % network.path)
+		self._layout.workspace(network, self.ownerComp, refused, (self._shelf(False),))
 		start = (pane.x, pane.y) if pane and not target else (0, 0)
 		size = (160, 130) if kind == 'file' else (source.nodeWidth, source.nodeHeight)
 		x, y = self._freeSpot(network, *size, *start)
@@ -314,11 +320,11 @@ class StudioExt:
 			self._promoter(store).MarkBase(copy, master)
 		return copy
 
-	def AddOperator(self, comp, op_type, family=None, as_file=False, manifest=None):
+	def AddOperator(self, comp, op_type, family=None, as_file=None, manifest=None):
 		"""
 		Make a COMP from an open network the master of a new operator. Its values become the
-		starting values. The COMP stays where it is, as a placed copy. With as_file the operator
-		ships as a .tox in the folder of the family, else it is embedded in the family.
+		starting values. The COMP stays in place. By default use the masters COMP if present,
+		otherwise the family folder. Set as_file explicitly to choose between the two.
 
 		manifest  what the operator says about itself, every key optional:
 		          {'label', 'group', 'summary', 'words': 'a, b',
@@ -326,7 +332,10 @@ class StudioExt:
 		           'help': {parameter: text}}
 		Nothing is written if one of them is refused. Returns notes.
 		"""
-		notes = self._promoter(self._store(family)).AddOperator(op(comp), op_type, as_file, manifest)
+		store = self._store(family)
+		if as_file is None:
+			as_file = store.ext.operators_comp is None
+		notes = self._promoter(store).AddOperator(op(comp), op_type, as_file, manifest)
 		self._mastersChanged()
 		return notes
 
@@ -430,61 +439,81 @@ class StudioExt:
 		source.Download()
 		return source.Describe(self._networkForFamily())
 
-	def NewFamily(self, name, source=None, network=None, version='0.1.0', color=None, operators='embedded', folder='', dry=False):
-		"""
-		Make a new family from TDXFam_create and point the studio at it.
+	def NewFamily(self, name, source=None, network=None, version='0.1.0', color=None, operators='embedded', folder='',
+	              dry=False, expected=None, request=None):
+		"""Create a package from a TDXFam_create file or downloaded version.
 
-		name       of the family, as on its tab in the OP Create dialog
-		source     a downloaded version or the path of a TDXFam_create .tox. None: the file that was
-		           chosen by hand, else the newest release, else the last version in the download folder
-		network    the COMP to put the family in. None: the network that is open
-		version    of the family
-		color      (r, g, b) from 0 to 1. None: the color the file comes with
-		operators  'embedded' makes a COMP for the masters, 'folder' keeps them as .tox files in `folder`
-		dry        change nothing, only check
-
-		Returns {'name', 'tox', 'network', 'comp', 'operators', 'folder'}, with the path of the new
-		family as 'family' unless dry. The file is loaded at once. It gets its name, version and the
-		rest a few frames later, when TDXFam_create has registered itself: an open page is told, and
-		a script can wait until op(family).par.Family is the name.
+		The package contains the family and callbacks, plus masters for the embedded
+		option. A folder is relative to the project. Pass dry=True to review the
+		destination and expected=plan['stamp'] to confirm that exact plan.
 		"""
 		maker = self._source()
 		network = op(network) if network else self._networkForFamily()
-		release = maker.state['release']
-		source = source or maker.state['chosen'] or (release['version'] if release else '') or max(maker.Downloaded(), default='')
-		plan = maker.Check(name, source, network, operators, folder)
+		source = self._templateChoice(maker, source)
+		plan = maker.Check(name, source, network, operators, folder, version, color)
 		if dry:
-			return plan
-		family = maker.Load(name, source, network, operators, folder)
-		answers = {'name': plan['name'], 'version': version, 'color': list(color) if color else None,
-		           'operators': plan['operators'], 'folder': plan['folder']}
-		run('args[0].ext.StudioExt.finishFamily(args[1], args[2], 0) if args[0].valid else None',
-		    self.ownerComp, family, answers, delayFrames=2)
+			with maker.Template(plan['tox']):
+				return plan
+		maker.Confirm(plan, expected)
+		family = maker.Load(plan, network)
+		state = dict(name=plan['name'], installed=True, path=family.path, package=family.parent(), request=request)
+		self._waitForFamily(family, state, 0)
 		return dict(plan, family=family.path)
 
-	def finishFamily(self, family, answers, waited):
-		"""The second half of NewFamily, once the loaded TDXFam_create is in the registry."""
-		if not family.valid:
-			return
-		maker = self._source()
+	def _waitForFamily(self, family, state, waited):
+		run('args[0].ext.StudioExt.finishFamily(args[1], args[2], args[3]) if args[0].valid else None',
+		    self.ownerComp, family, state, waited + 2, delayFrames=2, delayRef=op.TDResources)
+
+	def finishFamily(self, family, state, waited):
+		"""Only report success when the registry owns this exact COMP with the intended install state."""
+		migrating = 'legacy' in state
+		name = state['name']
 		try:
-			if not maker.Registered(family):
+			if not family.valid:
+				raise self._module.EditRefused('The new family disappeared before registration.')
+			if not self._source().Registered(family, name, state['installed']):
 				if waited >= 120:
-					raise self._module.EditRefused('%s did not register itself. It is left as it was loaded.' % family.path)
-				run('args[0].ext.StudioExt.finishFamily(args[1], args[2], args[3]) if args[0].valid else None',
-				    self.ownerComp, family, answers, waited + 2, delayFrames=2)
+					raise self._module.EditRefused('%s did not finish registering.' % state['path'])
+				self._waitForFamily(family, state, waited)
 				return
-			notes = maker.Finish(family, **answers)
-		except self._module.EditRefused as e:
-			self._broadcast({'type': 'result', 'ok': False, 'text': str(e)})
+			if migrating:
+				self._migrator().Finish(family, state)
+			else:
+				self._layout.sync_callbacks(family)
+		except Exception as exc:
+			if migrating:
+				exc = self._migrator().Rollback(family, state, exc)
+			elif state['package'].valid:
+				try:
+					for registry in self._layout.registries():
+						if family.valid and registry.RegisteredFams.get(name) == family:
+							registry.UnregisterFamily(family)
+					state['package'].destroy()
+				except Exception as cleanup:
+					exc = '%s Check %s. %s' % (exc, state['path'], cleanup)
+			self._broadcast({'type': 'result', 'ok': False, 'text': str(exc), 'request': state['request']})
+			self._broadcast(self._snapshot())
 			return
 		self.ownerComp.par.Family = family
+		if migrating:
+			message = 'Migrated %s to TDXFam. Original saved at %s.' % (name, state['backup'])
+		else:
+			message = 'Created and installed %s in %s.' % (name, family.parent().path)
 		self._broadcast(self._snapshot())
-		self._broadcast({'type': 'familymade', 'name': answers['name'], 'family': family.path})
-		if self._networkPane():
-			self._show(family)
-		self._broadcast({'type': 'result', 'ok': True, 'text': ' '.join(
-			['Made the family %s as %s and installed it.' % (answers['name'], family.path)] + notes)})
+		self._broadcast({'type': 'familymade', 'name': name, 'family': family.path})
+		self._broadcast({'type': 'result', 'ok': True, 'text': message, 'request': state['request']})
+		if not migrating and self._networkPane():
+			self._show(family.parent())
+
+	def _templateChoice(self, maker, source):
+		"""The TDXFam_create to use: `source`, else the file chosen by hand, else the newest release,
+		else the last version in the download folder."""
+		release = maker.state['release']
+		files = maker.Downloaded()
+		latest = release['version'] if release and release['version'] in files else ''
+		def version_key(value):
+			return tuple(int(v) if v.isdigit() else -1 for v in value.lstrip('v').split('.'))
+		return source or maker.state['chosen'] or latest or max(files, key=version_key, default='')
 
 	def _source(self):
 		dat = self.ownerComp.op('FamilySource')
@@ -512,6 +541,33 @@ class StudioExt:
 
 	def _broadcastSource(self):
 		self._broadcast(dict(self._source().Describe(self._networkForFamily()), type='source'))
+
+# endregion
+
+# region Migrating an older family
+
+	def MigrateFamily(self, family, source=None, dry=False, expected=None, request=None):
+		"""Explicitly migrate a TDFam_create family or its wrapper. Direct edits keep the old runtime."""
+		legacy = self._familyFor(op(family) if isinstance(family, str) else family)
+		if legacy is None or not legacy.valid:
+			raise self._module.EditRefused('%s is no longer in the project.' % family)
+		migrator = self._migrator()
+		source = self._templateChoice(migrator.source, source)
+		if dry:
+			return migrator.Check(legacy, source)
+		family, state = migrator.Replace(legacy, source, expected)
+		state['request'] = request
+		try:
+			self._waitForFamily(family, state, 0)
+		except Exception as exc:
+			raise migrator.Rollback(family, state, exc) from exc
+		return {'path': state['path'], 'name': state['name'], 'backup': state['backup']}
+
+	def _migrator(self):
+		dat = self.ownerComp.op('FamilyMigrate')
+		if dat is None:
+			raise self._module.EditRefused('Run scripts/migrations/family_studio.py to enable migration.')
+		return dat.module.FamilyMigrate(self._source(), self._module.EditRefused, self.ownerComp)
 
 # endregion
 
@@ -553,8 +609,8 @@ class StudioExt:
 			x, y = left + step % 8 * 200, top - step // 8 * 200
 			if not any(x < c.nodeX + c.nodeWidth + 40 and c.nodeX < x + width + 40
 			           and y < c.nodeY + c.nodeHeight + 40 and c.nodeY < y + height + 40 for c in tiles):
-				break
-		return x, y
+				return x, y
+		raise self._module.EditRefused('No free space in %s. Open another network.' % network.path)
 
 	def _networkPane(self):
 		return next((p for p in ui.panes if p.type == PaneType.NETWORKEDITOR), None)
@@ -574,7 +630,7 @@ class StudioExt:
 		families = self._families()
 		family = next((owner for name, owner in families.items() if '<FAM:%s>' % name in tags), None)
 		if family is None:
-			raise refused('%s is not a placed operator of an installed TDX family.' % target.path)
+			raise refused('%s is not a placed operator of an installed family.' % target.path)
 		return self._store(family), target
 
 # endregion
@@ -668,6 +724,10 @@ class StudioExt:
 		if target == studio or target.path.startswith(studio.path + '/'):
 			raise refused('%s is part of the studio.' % target.path)
 		if not target.op('FamManifest'):
+			family = self._familyFor(target)
+			if self._layout.is_family(family):
+				studio.par.Family = target
+				return [self._snapshot(), {'type': 'selected'}]
 			return [self._candidate(target)]
 		store, _ = self._placed(target)
 		if self._promoter(store).Adoptable(target) is not None:
@@ -692,11 +752,12 @@ class StudioExt:
 		store = self._familyOfMaster(operator) or self._placed(operator)[0]
 		found = [store.FindPar(par, operator) for par in pars]
 		row_id = found[0][0]
-		known = self._droppedPars.setdefault(row_id, [])
-		known.extend(key for _, *key in found if key not in known)
 		if self.ownerComp.par.Family.eval() != store.family:
 			self.ownerComp.par.Family = store.family
-		return [self._snapshot(), self._describeParameters(row_id),
+		snap = self._snapshot()
+		known = self._droppedPars.setdefault(row_id, [])
+		known.extend(key for _, *key in found if key not in known)
+		return [snap, self._describeParameters(row_id),
 		        {'type': 'show', 'id': row_id, 'path': '', 'parameters': [':'.join(key) for _, *key in found]}]
 
 	def _operatorAround(self, owner):
@@ -723,7 +784,9 @@ class StudioExt:
 		suggestion = promoter.CheckNew(comp)
 		folder = store.ext.Properties.get('operators_folder') or ''
 		folder = folder if folder and os.path.isdir(os.path.join(project.folder, folder)) else ''
-		message = {'type': 'candidate', 'path': comp.path, 'name': suggestion, 'folder': folder}
+		masters = store.ext.operators_comp
+		message = {'type': 'candidate', 'path': comp.path, 'name': suggestion, 'folder': folder,
+		           'family': store.family.path, 'masters': masters.path if masters else ''}
 		adopted = promoter.Adoptable(comp)
 		# What the steps of the page start with. Nothing is written before Add.
 		info = adopted['OpInfo'] if adopted else {}
@@ -766,9 +829,9 @@ class StudioExt:
 			handler(client, message)
 		except self._module.EditRefused as e:
 			self._send(client, self._snapshot())
-			self._send(client, {'type': 'result', 'ok': False, 'text': str(e), 'fix': self._fixMessage(e, message)})
+			self._send(client, {'type': 'result', 'ok': False, 'text': str(e), 'fix': self._fixMessage(e, message), 'request': message.get('request')})
 		except Exception as e:      # tell the page, which waits for an answer, and the textport
-			self._send(client, {'type': 'result', 'ok': False, 'text': 'This failed: %s' % e})
+			self._send(client, {'type': 'result', 'ok': False, 'text': 'This failed: %s' % e, 'request': message.get('request')})
 			raise
 
 	def _fixMessage(self, refusal, message):
@@ -826,7 +889,8 @@ class StudioExt:
 	def _onCandidateMessage(self, client, message):
 		pane = self._networkPane()
 		chosen = next(iter(pane.owner.selectedChildren), None) if pane else None
-		if chosen is None and pane:
+		store = self._store()
+		if chosen is None or chosen in (store.package, store.family):
 			raise self._module.EditRefused('Select a COMP in the network editor first.',
 			                               {'type': 'newcomp', 'label': 'Start with an empty COMP'})
 		self._send(client, self._candidate(chosen))
@@ -837,16 +901,21 @@ class StudioExt:
 		if pane is None:
 			raise self._module.EditRefused('Open a network to put the COMP in.')
 		network, store = pane.owner, self._store()
-		for owner in (store.family, store.ext.operators_comp, self.ownerComp, self._shelf(False)):
-			if owner and (network == owner or network.path.startswith(owner.path + '/')):
-				raise self._module.EditRefused('%s belongs to the family or the studio. Open your own network first.' % network.path)
+		self._layout.workspace(network, self.ownerComp, self._module.EditRefused, (self._shelf(False),))
 		x, y = self._freeSpot(network, 160, 130, pane.x, pane.y)
 		comp = network.create(baseCOMP, 'operator1')
 		comp.nodeX, comp.nodeY = x, y
+		try:
+			candidate = self._candidate(comp)
+		except Exception:
+			comp.destroy()
+			raise
 		self._show(comp)
-		self._send(client, self._candidate(comp))
+		self._send(client, candidate)
 
 	def _onAddMessage(self, client, message):
+		if 'family' in message and message['family'] != self._store().family.path:
+			raise self._module.EditRefused('The selected family changed. Choose the operator again.')
 		as_file = message.get('ships') == 'file'
 		notes = self.AddOperator(message['path'], message['name'], as_file=as_file, manifest=message.get('manifest'))
 		store = self._store()
@@ -921,12 +990,23 @@ class StudioExt:
 		self._answer(client, 'Removed the wires of %s. Try again.' % master.path)
 
 	def _onInstallMessage(self, client, message):
-		family = self.ownerComp.par.Family.eval()
-		if family is None or family.par['Install'] is None or not family.op('TDXFamRegistry'):
-			raise self._module.EditRefused('Point the Family parameter at a TDX family first.')
-		family.par.Install = True
+		family = self._familyFor(self.ownerComp.par.Family.eval())
+		if not self._layout.is_family(family) or message.get('path', family.path) != family.path:
+			raise self._module.EditRefused('The family changed. Select the family to install again.')
+		self._layout.sync_callbacks(family)
+		family.par.Install = 1
+		self.afterInstall(family, 0)
+
+	def afterInstall(self, family, waited=0):
+		entry = self._layout.catalog().get(family.path) if family.valid else None
+		ok = bool(entry and entry['installed'])
+		if not ok and family.valid and family.par.Install.eval() and waited < 120:
+			run('args[0].ext.StudioExt.afterInstall(args[1], args[2]) if args[0].valid else None',
+			    self.ownerComp, family, waited + 2, delayFrames=2, delayRef=op.TDResources)
+			return
 		self._broadcast(self._snapshot())
-		self._answer(client, 'Installed %s.' % family.path)
+		self._broadcast({'type': 'result', 'ok': ok, 'text': 'Installed %s.' % entry['name'] if ok else
+		                 'Installation did not finish. Check the family COMP for errors.'})
 
 	def _onReleasefolderMessage(self, client, message):
 		self.ownerComp.par.Releasefolder = RELEASE_FOLDER
@@ -945,7 +1025,7 @@ class StudioExt:
 	def _onSourceMessage(self, client, message):
 		"""What the steps for a new family show. With `ask` GitHub is asked again."""
 		source = self._source()
-		if message.get('ask') or source.state['known'] == 'no':
+		if message.get('ask') or (source.state['known'] == 'no' and not source.state['chosen'] and not source.Downloaded()):
 			source.AskLatest()
 		self._send(client, dict(source.Describe(self._networkForFamily()), type='source'))
 
@@ -960,18 +1040,35 @@ class StudioExt:
 		self._send(client, dict(source.Describe(self._networkForFamily()), type='source'))
 
 	def _onNewfamilyMessage(self, client, message):
+		dry = bool(message.get('dry'))
+		request = message.get('request')
 		made = self.NewFamily(message['name'], message.get('source'), None, message.get('version', ''), message.get('color'),
-		                      message.get('operators', 'embedded'), message.get('folder', ''), dry=bool(message.get('dry')))
-		if message.get('dry'):
-			self._send(client, dict(made, type='familyplan'))
-			return
-		self._send(client, {'type': 'result', 'ok': True, 'text': 'Loaded %s, waiting for it to register.' % made['family']})
+		                      message.get('operators', 'embedded'), message.get('folder', ''), dry=dry,
+		                      expected=message.get('stamp') or '', request=request)
+		if dry:
+			self._send(client, dict(made, type='familyplan', request=request))
+
+	def _onMigrateMessage(self, client, message):
+		dry = bool(message.get('dry'))
+		request = message.get('request')
+		selected = self._familyFor(self.ownerComp.par.Family.eval())
+		if selected is None or selected.path != message['path']:
+			raise self._module.EditRefused('The selected family changed. Review the family again.')
+		made = self.MigrateFamily(selected, message.get('source'), dry=dry, expected=message.get('stamp') or '', request=request)
+		if dry:
+			self._send(client, dict(made, type='migrationplan', request=request))
 
 	def _onFamilyMessage(self, client, message):
-		owner = self._families().get(message['name'])
-		if owner is None:
-			raise self._module.EditRefused('%s is not an installed TDX family.' % message['name'])
-		self.ownerComp.par.Family = owner
+		known = self._layout.catalog()
+		item = known.get(message['path']) if 'path' in message else None
+		if 'path' not in message and 'name' in message:
+			matches = [i for i in known.values() if i['name'] == message['name']]
+			item = matches[0] if len(matches) == 1 else None
+		if not item:
+			raise self._module.EditRefused('Choose a family that is still in the project.')
+		self.ownerComp.par.Family = item['family']
+		self._broadcast(self._snapshot())
+		self._broadcast({'type': 'selected'})
 
 	def _onLocateMessage(self, client, message):
 		if 'path' in message:      # an operator, or a file on disk
@@ -1060,11 +1157,26 @@ class StudioExt:
 		self._send(client, {'type': 'result', 'ok': True, 'text': ' '.join([text] + list(notes))})
 
 	def _snapshot(self):
-		snap = {'type': 'snap', 'families': sorted(self._families()),
-		        'family': '', 'path': '', 'version': '', 'problem': '', 'fix': None, 'warning': '', 'groups': [], 'operators': [],
-		        'build': app.build}
+		target = self.ownerComp.par.Family.eval()
+		snap = {'type': 'snap', 'families': [], 'choices': [], 'family': '', 'path': '', 'package': '',
+		        'target': target.path if target else '', 'legacy': False, 'version': '', 'problem': '', 'fix': None,
+		        'warning': '', 'groups': [], 'operators': [], 'build': app.build}
 		try:
-			store = self._store()
+			known = self._layout.catalog()
+			for path, entry in sorted(known.items(), key=lambda pair: (pair[1]['name'].lower(), pair[0])):
+				comp = entry['family']
+				snap['families'].append(entry['name'])
+				snap['choices'].append({'path': path, 'name': entry['name'], 'installed': entry['installed'],
+				                        'legacy': self._layout.is_legacy(comp)})
+			family = self._familyFor(target, known)
+			if self._layout.is_family(family):
+				if self._selectedFamily != family.id:
+					self._lastChanges = None
+					self._droppedPars = {}
+					self._selectedFamily = family.id
+				snap.update(path=family.path, legacy=self._layout.is_legacy(family),
+				            package=self._layout.package_of(family).path)
+			store = self._store(family, known)
 		except self._module.EditRefused as e:
 			snap['problem'], snap['fix'] = str(e), e.fix
 			return snap
@@ -1079,7 +1191,7 @@ class StudioExt:
 		return snap
 
 	def _placementWarning(self, store):
-		for comp in (store.family, store.ext.operators_comp):
+		for comp in (store.package, store.family, store.ext.operators_comp):
 			if comp and self.ownerComp.path.startswith(comp.path.rstrip('/') + '/'):
 				return ('The studio is inside %s and would be released with the family. '
 				        'Move %s out of it.' % (comp.path, self.ownerComp.name))

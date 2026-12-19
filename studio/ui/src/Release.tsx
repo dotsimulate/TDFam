@@ -14,7 +14,7 @@ export function Release({ studio }: { studio: Studio }) {
   const { release, plan, answers, send, link, clearNotice } = studio;
   const [busy, setBusy] = useState('');
   useEffect(() => setBusy(''), [plan, answers, link]);
-  useEffect(() => { if (link === 'open') send({ type: 'release' }); }, [link, send, studio.snap?.family]);
+  useEffect(() => { if (link === 'open') send({ type: 'release' }); }, [link, send, studio.snap?.path]);
 
   const ask: Ask = (message, text = '') => {
     clearNotice();
@@ -30,6 +30,12 @@ export function Release({ studio }: { studio: Studio }) {
 
   return (
     <section>
+      {release ? <p className="note">
+        <strong>{studio.snap?.legacy ? 'TDFam' : 'TDXFam'}</strong>
+        {' · '}<button className="link mono" onClick={() => ask({ type: 'locate', path: release.package })}>{release.package}</button>
+        {' ships as '}<span className="mono">{release.file}</span>
+        {release.external && <> with <span className="mono">{release.external}/</span> in the receiving project folder</>}.
+      </p> : <Status studio={studio} />}
       {release && <Flow key={plan?.id ?? 0} studio={studio} plan={plan} pending={pending} chosen={chosen} setChosen={setChosen}
         folder={release.folder} busy={busy} ask={ask} />}
       {!!release?.records.length && <Records records={release.records} pending={pending} busy={!!busy} ask={ask} />}
@@ -171,12 +177,13 @@ function Flow({ studio, plan, pending, chosen, setChosen, folder, busy, ask }: F
       </>}
 
       {step === 'write' && plan && <>
-        <p className="lead">Write packs the copy, loads the packed files again and checks them. Only then it writes:</p>
+        <p className="lead">Studio reloads and checks the packed files before writing them.</p>
         <dl className="summary">
           <dt>Version</dt>
           <dd><span className="mono">{version.trim()}</span>{plan.last && <span className="dim">, after {plan.last}</span>}</dd>
           <dt>Files</dt>
-          <dd><span className="mono">{folder}/{version.trim()}</span> and the record beside it</dd>
+          <dd><span className="mono">{folder}/{version.trim()}/{studio.release?.file}</span>
+            {studio.release?.external && <> and <span className="mono">{studio.release.external}/</span></>}, plus the release record</dd>
           <dt>Operators</dt>
           <dd>{Object.keys(newVersions).length ? Object.entries(newVersions).map(([type, value]) => `${type} ${value}`).join(', ')
             : 'no operator gets a new version'}</dd>

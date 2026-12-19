@@ -1,0 +1,141 @@
+"""Check migration preflight, ownership and recovery without TouchDesigner."""
+from contextlib import contextmanager
+from pathlib import Path
+import runpy
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace as NS
+from unittest.mock import Mock
+
+from studio_menu import Op, Pars, refused
+
+MODE = NS(CONSTANT='constant', EXPRESSION='expression', BIND='bind', EXPORT='export')
+
+
+def par(name, value, page='Family', mode=MODE.CONSTANT, target=None, style='Str'):
+    p = NS(name=name, tupletName=name, style=style, val=value, expr=value, bindExpr=value, mode=mode,
+           page=NS(name=page), isPulse=style == 'Pulse', readOnly=name == 'Version', sequence=None,
+           default='', help='', isOP=style in ('DAT', 'COMP'), eval=lambda: target if target else p.val)
+    return p
+
+
+def family(parent, legacy):
+    family = Op(parent.path + '/OLD_FAM', parent, 'TDFamRegistry' if legacy else 'TDXFamRegistry')
+    family.nodeX, family.nodeY, family.nodeWidth, family.nodeHeight = 0, 0, 160, 130
+    family.allowCooking, family.dock, family.docked = True, None, []
+    family.inputConnectors = family.outputConnectors = []
+    family.color, family.comment, family.tags = (.1, .2, .3), 'keep', {'mine'}
+    for name in ('default_callbacks', 'settings'):
+        dat = Op(family.path + '/' + name, family)
+        dat.isDAT = True
+        dat.isCOMP = False
+        dat.text = Path('install_scripts/callback_template.py').read_text(encoding='utf-8') if name == 'default_callbacks' else 'key\tval\n'
+    family.customPars = [
+        par('Family', 'OLD' if legacy else 'URFAM'), par('Version', '2.0.0' if legacy else '1.0.0'),
+        par('Install', True, style='Toggle'), par('Opfolder', 'operators/live'),
+        par('Famuicomp', 'me', mode=MODE.EXPRESSION, target=family, style='COMP'),
+        par('Callbackdat', './default_callbacks', page='Callbacks', target=family.op('default_callbacks'), style='DAT'),
+        par('Newop', 0, style='Pulse'), par('Packageversion', '1.0.1', page='About'),
+    ]
+    family.par = Pars(**{p.name: p for p in family.customPars}, externaltox=par('externaltox', ''),
+                      opshortcut=par('opshortcut', ''))
+    family.par.externaltox.copy = Mock()
+    family.saveByteArray = Mock(return_value=b'original family')
+    def destroy():
+        family.valid = False
+    family.destroy = Mock(side_effect=destroy)
+    return family
+
+
+def test_migrate():
+    with TemporaryDirectory() as folder:
+        wrapper = Op('/work')
+        old = family(wrapper, True)
+        studio = Op('/studio')
+        template = Path(folder, 'TDXFam_create.tox')
+        template.write_bytes(b'TDX')
+        registry = NS(path='/sys/TDXFamRegistry', RegisteredFams={'OLD': old}, InstalledFams={'OLD': old},
+                      valid=True, tags=set(), storage={}, store=Mock(), ShortcutManager=NS(restore=Mock(),
+                      shortcutDict=NS(getRaw=lambda: {'ctrl.b': {('OLD', 'box'): 'Bypass', ('OTHER', 'box'): 'Bypass'}})))
+        def unregister(owner):
+            if registry.RegisteredFams.get('OLD') is not owner:
+                return False
+            del registry.RegisteredFams['OLD']
+            registry.InstalledFams.pop('OLD', None)
+            return True
+        registry.UnregisterFamily = Mock(side_effect=unregister)
+        registry.RegisterFamily = Mock(side_effect=lambda owner: registry.RegisteredFams.update(OLD=owner))
+        registry.InstallFamily = Mock(side_effect=lambda owner: registry.InstalledFams.update(OLD=owner))
+        lookup = Mock(return_value=None)
+        lookup.FAMREGISTRY = registry
+        env = dict(op=lookup, ParMode=MODE, project=NS(folder=folder))
+        layout = NS(**runpy.run_path('studio/FamilyLayout.py', init_globals=env))
+        studio.op = lambda name: NS(module=layout)
+        source = runpy.run_path('studio/FamilySource.py', init_globals=env)['FamilySource'](studio, {}, ValueError, lambda *a: (200, 200))
+        source.Downloaded = lambda: {}
+        @contextmanager
+        def stage(_):
+            new = family(Op('/work'), False)
+            new.par.Packagecomp = par('Packagecomp', '', style='COMP')
+            new.par.Packagecomp.eval = lambda: None
+            yield new
+        source.Template = stage
+        module = runpy.run_path('studio/FamilyMigrate.py', init_globals=env)
+        migrator = module['FamilyMigrate'](source, ValueError, studio)
+        def preview():
+            return migrator.Check(old, str(template))
+        state = migrator._read(old)
+        names = [name for name, _, _ in state['pars']]
+        assert 'Version' in names and 'Newop' not in names and 'Packageversion' not in names
+        assert 'default_callbacks' not in state['tables'] and state['tables']['settings'] == 'key\tval\n'
+        assert migrator._shortcuts(registry, 'OLD') == {'ctrl.b': {('OLD', 'box'): 'Bypass'}}
+        old.op('default_callbacks').text += '\n# edited by the author'
+        plan = preview()
+        assert 'default_callbacks' in plan['tables'] and plan['callbacks'].endswith('/default_callbacks')
+        assert plan['installed'] and plan['package'] == old.path and plan['folder'] == 'operators/live'
+        assert not Path(plan['backup']).exists()
+        registry.RegisteredFams['OLD'] = Op('/conflict')
+        refused(preview, 'belongs to /conflict')
+        registry.RegisteredFams['OLD'] = old
+        old.par.Version.mode = MODE.EXPORT
+        refused(preview, 'export')
+        old.par.Version.mode = MODE.CONSTANT
+        old.par.Version.val = '2.0.1'
+        refused(lambda: migrator.Replace(old, str(template), plan['stamp']), 'changed')
+        old.saveByteArray.assert_not_called()
+        registry.UnregisterFamily.assert_not_called()
+        plan = preview()
+
+        # A failed copy after unregistration restores the original and never overwrites a backup.
+        wrapper.copy = Mock(side_effect=RuntimeError('copy failed'))
+        refused(lambda: migrator.Replace(old, str(template), plan['stamp']), 'original family was restored')
+        assert registry.InstalledFams['OLD'] is old and registry.RegisteredFams['OLD'] is old
+        assert Path(plan['backup']).read_bytes() == b'original family'
+        assert preview()['backup'] != plan['backup']
+        old.destroy.assert_not_called()
+
+        # A deferred failure after the new COMP takes ownership must remove it before restoring the old one.
+        wrapper.copy = lambda staged, name: staged
+        new, carried = migrator.Replace(old, str(template))
+        assert old.valid and new.par.Version.eval() == '2.0.1'
+        assert new.op('default_callbacks').text == old.op('default_callbacks').text
+        registry.RegisteredFams['OLD'] = registry.InstalledFams['OLD'] = new
+        new.par.Opfolder.val = 'wrong'
+        refused(lambda: migrator.Finish(new, carried), 'Opfolder')
+        result = migrator.Rollback(new, carried, RuntimeError('validation failed'))
+        assert 'original family was restored' in str(result) and old.valid and not new.valid
+        assert registry.InstalledFams['OLD'] is old and registry.RegisteredFams['OLD'] is old
+
+        # No successful handoff until both registration and install state agree.
+        new, carried = migrator.Replace(old, str(template))
+        registry.RegisteredFams['OLD'] = new
+        refused(lambda: migrator.Finish(new, carried), 'registering')
+        old.destroy.assert_not_called()
+        registry.InstalledFams['OLD'] = new
+        migrator.Finish(new, carried)
+        old.destroy.assert_called_once()
+        assert new.valid and registry.InstalledFams['OLD'] is new
+
+
+if __name__ == '__main__':
+    test_migrate()
+    print('Passed migration preflight, edited callbacks, backup, rollback and verified handoff')

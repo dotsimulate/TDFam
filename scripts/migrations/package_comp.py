@@ -8,12 +8,10 @@ branch that holds this file, from TouchDesigner's textport:
 then save and release TDXFam_create as usual. Set DRY_RUN = True below to only
 print what would change. Safe to run again: it skips what is already in place.
 
-Why it is needed: the studio's release (studio/FamilyRelease.py) reads the custom
-parameter Packagecomp on the family COMP. It names the COMP that is released as one
-.tox: empty means the family itself, which is how releases always worked; a COMP the
-family is inside of releases that COMP, with whatever else the developer put beside
-the family, and only references outside of it are problems. Families made from an
-older TDXFam_create do not have the parameter and release themselves.
+Packagecomp explicitly identifies the enclosing COMP to release. Studio keeps
+the reference relative in the release. When the parameter is absent or empty,
+Studio recognizes legacy wrappers by sibling masters or callbacks. Otherwise
+it releases the family itself.
 
 What it does:
  1. Finds TDXFam_create: the parent of the DAT whose file is
@@ -33,9 +31,6 @@ PAGE = 'Family'
 PAR = 'Packagecomp'
 LABEL = 'Package COMP'
 AFTER = 'Famuicomp'      # the new parameter goes right below this one
-HELP = ('The COMP the studio releases as one .tox. Empty: the family itself. Point it at a COMP the '
-        'family is inside of to release that COMP, with your other tools or families beside the '
-        'family; then only references outside of it are problems. It is cleared in the release.')
 
 
 def _log(msg):
@@ -49,6 +44,8 @@ def _points_at_anchor(dat):
 
 
 def migrate():
+	from runpy import run_path
+	update_help = run_path(project.folder + '/studio/FamilyLayout.py')['update_package_help']
 	_log(('DRY RUN: ' if DRY_RUN else '') + 'searching %s for %s' % (SEARCH_ROOT, ANCHOR_FILE))
 	anchors = [d for d in op(SEARCH_ROOT).findChildren(type=DAT) if _points_at_anchor(d)]
 	if len(anchors) != 1:
@@ -61,7 +58,9 @@ def migrate():
 	existing = fam.par[PAR]
 	if existing is not None:
 		if existing.style == 'COMP' and existing.page.name == PAGE:
-			_log('%s.%s already exists: skip' % (fam.path, PAR))
+			if not DRY_RUN:
+				update_help(existing)
+			_log('%s.%s already exists, keeping its value' % (fam.path, PAR))
 		else:
 			_log('WARNING %s.%s exists as %s on page %s: left untouched, check it'
 			     % (fam.path, PAR, existing.style, existing.page.name))
@@ -77,10 +76,10 @@ def migrate():
 		return
 
 	par = page.appendCOMP(PAR, label=LABEL)[0]
-	par.help = HELP
+	update_help(par)
 	par.startSection = True
 	par.order = after.order + 0.5
-	_log('added %s.%s (empty: the family is released). Save and release %s now.' % (fam.path, PAR, fam.name))
+	_log('added %s.%s. Save and release %s now.' % (fam.path, PAR, fam.name))
 
 
 if not globals().get('_DEV_STUDIO_BATCH'):

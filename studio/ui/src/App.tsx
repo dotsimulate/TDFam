@@ -1,15 +1,16 @@
 import { useEffect, useState } from 'react';
 import { OperatorPage, type Tab } from './OperatorPage';
+import { Migrate } from './Migrate';
 import { NewFamily } from './NewFamily';
 import { NewOperator } from './NewOperator';
 import { FILTERS, OperatorTable } from './OperatorTable';
 import { Release } from './Release';
 import { Select } from './Select';
+import { Status } from './Status';
 import { fixMessage, useStudio, type Link } from './studio';
 
 /** The entry of the family list that starts a new one */
 const NEW = '\0new';
-
 const LINK: Record<Link, string> = {
   connecting: 'Connecting to TouchDesigner',
   open: 'Connected',
@@ -26,8 +27,18 @@ export function App() {
   const [filter, setFilter] = useState('all');
   const [tab, setTab] = useState<Tab>('details');
   const [creating, setCreating] = useState(false);
-  // A family that was made is shown, which ends the steps
-  useEffect(() => setCreating(false), [studio.familiesMade]);
+  // The path of the older family being migrated
+  const [migrating, setMigrating] = useState<string | null>(null);
+  useEffect(() => {
+    if (!studio.selections) return;
+    history.replaceState({}, '');
+    setOpenId(null);
+    setReleasing(false);
+    setCreating(false);
+    setMigrating(null);
+    setFilter('all');
+    setQuery('');
+  }, [studio.selections]);
 
   // The browser's Back button leaves an operator
   useEffect(() => {
@@ -62,13 +73,22 @@ export function App() {
 
   // What is dropped on the panel opens its operator, or the steps for a new one
   useEffect(() => {
-    if (dropped && dropped.id !== openId) open(dropped.id);
+    if (!dropped) return;
+    setCreating(false);
+    setMigrating(null);
+    if (dropped.id !== openId) open(dropped.id);
   }, [dropped]);
   useEffect(() => {
-    if (marked && marked.id !== openId) open(marked.id);
+    if (!marked) return;
+    setCreating(false);
+    setMigrating(null);
+    if (marked.id !== openId) open(marked.id);
   }, [marked]);
   useEffect(() => {
-    if (candidate && (openId || releasing)) open(null);
+    if (!candidate) return;
+    setCreating(false);
+    setMigrating(null);
+    if (openId || releasing) open(null);
   }, [candidate]);
 
   if (link === 'denied') {
@@ -76,6 +96,8 @@ export function App() {
   }
   if (!snap) return <main><p className="dim">{LINK[link]}…</p></main>;
 
+  const newFamily = creating || (!snap.target && !snap.choices.length);
+  const migration = !newFamily && snap.legacy && migrating === snap.path;
   const text = query.trim().toLowerCase();
   const shown = snap.operators.filter(o => FILTERS[filter][1](o) && (!text ||
     [o.type, o.label || o.derivedLabel, o.group || o.derivedGroup, o.words, o.summary].join(' ').toLowerCase().includes(text)));
@@ -91,36 +113,50 @@ export function App() {
     <main>
       <header>
         <h1>
-          <Select aria-label="Family" className="plain" value={creating ? NEW : snap.family} placeholder="Choose a family"
-            choices={[...snap.families.map(name => ({ value: name, label: name })), { value: NEW, label: 'New family…' }]}
-            onChange={name => {
+          <Select aria-label="Family" className="plain" placeholder="Choose a family"
+            value={newFamily ? NEW : snap.path}
+            choices={[...snap.choices.map(f => ({
+              value: f.path,
+              label: [f.name, f.legacy && 'TDFam', !f.installed && 'not installed',
+                snap.families.filter(name => name === f.name).length > 1 && f.path].filter(Boolean).join(' · '),
+            })), { value: NEW, label: 'New family…' }]}
+            onChange={path => {
               clearNotice();
-              setCreating(name === NEW);
-              if (name === NEW) return;
-              if (!releasing) open(null, true);
-              send({ type: 'family', name });
+              setCreating(path === NEW);
+              setMigrating(null);
+              studio.setCandidate(null);
+              if (path !== NEW) send({ type: 'family', path });
             }} />
         </h1>
-        {snap.version && <span className="dim">version {snap.version}</span>}
-        {snap.family && !creating && (
+        {snap.version && !newFamily && <span className="dim">version {snap.version}</span>}
+        {snap.family && !newFamily && !migration && (
           <nav>
             <button aria-current={!releasing || undefined} onClick={() => open(null)}>Operators</button>
             <button aria-current={releasing || undefined} onClick={openRelease}>Release</button>
           </nav>
+        )}
+        {snap.legacy && !newFamily && !migration && (
+          <button type="button" className="link" onClick={() => { clearNotice(); setMigrating(snap.path); }}>
+            Migrate to TDXFam…
+          </button>
         )}
         <span className={`connection ${link}`}>
           <span className="dot" />
           {link === 'open' ? <><span className="mono">{snap.path}</span> in TouchDesigner {snap.build}</> : LINK[link]}
         </span>
       </header>
-      {snap.warning && <p className="error">{snap.warning}</p>}
-      {creating || (!snap.family && !snap.families.length) ? <NewFamily studio={studio} onClose={snap.family ? () => setCreating(false) : undefined} />
-        : snap.problem ? <p>{snap.problem}{snap.fix && <button className="btn fix" onClick={() => send(fixMessage(snap.fix!))}>{snap.fix.label}</button>}</p>
-        : releasing ? <Release key={snap.family} studio={studio} />
+      {snap.warning && !newFamily && <p className="error">{snap.warning}</p>}
+      {migration ? <Migrate key={snap.path} studio={studio} path={snap.path} onClose={() => { clearNotice(); setMigrating(null); }} />
+        : newFamily ? <NewFamily studio={studio} onClose={snap.target || snap.choices.length ? () => { clearNotice(); setCreating(false); } : undefined} />
+        : snap.problem ? <div className="bar">{snap.problem}
+            {snap.fix && <button className="btn fix" onClick={() => send(fixMessage(snap.fix!))}>{snap.fix.label}</button>}
+            <Status studio={studio} />
+          </div>
+        : releasing ? <Release key={snap.path} studio={studio} />
         : current ? <OperatorPage studio={studio} operator={current} onBack={() => open(null)} onStep={step}
             tab={tab} setTab={setTab} />
           : candidate ? <NewOperator key={candidate.path} studio={studio} candidate={candidate} />
-          : <OperatorTable key={snap.family} studio={studio} shown={shown} onOpen={open}
+          : <OperatorTable key={snap.path} studio={studio} shown={shown} onOpen={open}
               query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} />}
     </main>
   );

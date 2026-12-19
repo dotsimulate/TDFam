@@ -115,7 +115,7 @@ Use `family_info` for family-level menu data and `OpInfo` for per-operator menu 
 | `Namingconvention` | Regex used to parse file-based operator names and versions. |
 | `Compatibletypes` | Family-level append/connect compatibility types. |
 | `Ensuremanifests` | Validates embedded manifests and updates existing external manifest JSON entries. |
-| `Packagecomp` | The COMP the studio releases as one `.tox`. Empty: the family itself. Set it to a COMP the family is inside of (for example your tool, with more families or COMPs beside the family) to release that COMP; then only references outside of it are release problems, and references to its other parts become relative. The family's own checks (registry, Dev mode, version, LICENSE) still apply to the family inside it. Cleared in the released copy. |
+| `Packagecomp` | The enclosing COMP to release. Studio keeps a relative reference in the packed family. If the parameter is empty or absent, sibling masters or callbacks identify a legacy wrapper. Otherwise Studio releases the family COMP. [Layout and folder behavior](tdx-integration.md#opening-and-releasing-families) |
 
 ## JSON Import/Export
 

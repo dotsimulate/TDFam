@@ -30,12 +30,96 @@ copy if you need the menu library embedded in the development registry.
 
 ## Studio and the FAM menu
 
-Studio edits and releases only families with a bundled `TDXFamRegistry`.
-The picker filters the active registry's installed families. Legacy families
-remain in that same registry and in the regular FAM menu. New Family looks
-for `TDXFam_create.tox` in the configured repository. Until that asset is
-published, choose a local TDX release. Studio checks the bundled registry
-in a non-cooking holder before copying the family into the project.
+### Opening and releasing families
+
+Choose a family by name or drop its COMP on Studio. You can also drop the
+outer package or point **Family** at either COMP. TDFam and TDXFam families
+both support editing and release. A registered family with Install off has
+an **Install** action. Migrating is optional.
+
+Studio uses the registry that owns the family for editing. The bundled
+registry determines which runtime ships. A TDFam family on the shared TDX
+registry still exports a TDFam family.
+
+| Layout | What Studio releases |
+| --- | --- |
+| Family COMP with callbacks and masters inside | The family COMP |
+| Wrapper containing the family and its referenced sibling callbacks or masters | The wrapper, including the other tools inside it |
+| Explicit **Package COMP** | The specified enclosing COMP |
+| Folder operators on any of these layouts | The same COMP plus the operator files and their JSON |
+
+Without **Package COMP**, a reference to a sibling identifies an old wrapper.
+Studio asks you to review the whole wrapper before writing it. A folder path
+alone never selects the parent network. If a package holds multiple families,
+select the intended family directly. When **Package COMP** exists, the release
+keeps a relative path such as `..` so the package can move between projects.
+Studio verifies the bundled registry and references after reloading the packed
+files. The authoring COMP keeps its original settings.
+
+Copy the distributed operator directory into the receiving project folder.
+Studio keeps portable project-relative paths and maps absolute or outside
+paths to `operators/<family>` in the release. For expressions and binds, check
+the destination shown during release against the expression in the receiving
+project. The development template's factory reset runs when publishing the
+template itself. Studio skips recognized factory resets on family copies and
+runs custom `pre_release` hooks.
+
+### New Family
+
+Set the name, color and version, then choose **Embedded** or **Files in a
+folder**. Both create a new Base COMP containing the family and a callbacks DAT.
+Embedded adds a masters COMP inside that package and produces one `.tox`.
+Folder mode accepts the first operator directly as a file. If an existing
+family has both sources you can choose where to add each operator.
+
+Studio can use a cached template, a local TDXFam_create file or a release
+from the configured repository. The template must bundle `TDXFamRegistry`.
+**Review package** shows the destination. **Create and install** selects the
+package in its original network so working copies stay outside the release.
+
+### Migrating a TDFam family
+
+Open the family and choose **Migrate to TDXFam**. Choose a TDXFam_create
+template and press **Review migration**. Studio builds a non-cooking trial
+copy, checks the parameters and connections it can transfer, and shows the
+backup path and operator references. If the template, family or destination
+changes, review again.
+
+**Back up and migrate** writes `Backup/<COMP>_before_TDX.tox` with a numbered
+suffix if needed. The backup is the original family COMP. To restore it inside
+a wrapper, load it alongside the same sibling operators at its original path.
+
+Studio keeps the original until the replacement has the expected references,
+registration and install state. A failed handoff restores the original and
+reports the backup path. A family that started uninstalled stays uninstalled.
+
+- Family parameters, custom parameter groups, configuration DATs, embedded
+  operators, wires, docks and keyboard shortcuts carry over. Studio stops
+  before replacement if a parameter cannot be copied safely, including
+  exports and custom sequences.
+- Edited `default_callbacks` text stays inside the family. Sibling callback
+  DATs and masters stay where they are. An unchanged default uses the new
+  template's version.
+- Runtime internals and the About and Version Ctrl pages come from the new
+  template. Custom edits to the old runtime remain in the backup.
+- If the family is linked to an external `.tox`, save the migrated family to
+  that file before reopening the project.
+
+To review and confirm the same migration from Python, pass the returned stamp.
+
+```python
+studio = op('/TDXFam_studio')
+path = '/project1/MYFAM_FAM'
+template = 'C:/path/TDXFam_create.tox'
+plan = studio.MigrateFamily(path, source=template, dry=True)
+# After reviewing the plan
+studio.MigrateFamily(path, source=template, expected=plan['stamp'])
+```
+
+For an existing Studio installation, rerun `scripts/migrations/family_studio.py`
+to add the `FamilyLayout` and `FamilyMigrate` DATs.
+
+### FAM menu
 
 In TD 2025 the active TDX registry registers the bar's `OpFamUI` item with
 `FNS_MainMenuRegistry.AdoptBarWidget`. FNS manages order and visibility.
@@ -117,4 +201,5 @@ They never open TouchDesigner, download updates or write to the palette.
 python scripts/tests/palette.py
 python scripts/tests/registry_order.py
 python scripts/tests/studio_menu.py
+python scripts/tests/family_migrate.py
 ```

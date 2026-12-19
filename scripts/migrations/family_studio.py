@@ -32,9 +32,8 @@ What it does:
     writes modules/release/TDXFam_studio.tox. Other builds skip this step, because a
     .tox saved there does not load in TD 2023.
 
-If the studio is already in the project, run this again after an update: it only adds the
-DATs and parameters that are new (the last ones: FamilySource, client_callbacks, webclient
-and the parameters Repository, Family File and Download Folder, for the New family steps).
+Rerun after an update to add missing DATs and parameters. FamilyLayout resolves
+TDFam and TDXFam packages. FamilyMigrate provides an optional upgrade to TDXFam.
 
 TDXFam_create itself is not changed. The studio is a separate component, so it is
 not part of a family release.
@@ -87,12 +86,14 @@ MODULES = (
 	('FamilySource', textDAT, 'studio/FamilySource.py', 'python', 200, -800),
 	('client_callbacks', textDAT, 'studio/client_callbacks.py', 'python', 400, -800),
 	('webclient', webclientDAT, None, None, 600, -800),
+	('FamilyMigrate', textDAT, 'studio/FamilyMigrate.py', 'python', 800, -800),
+	('FamilyLayout', textDAT, 'studio/FamilyLayout.py', 'python', 1000, -800),
 )
 
 # name, style, label, default, help
 PARAMETERS = (
 	('Family', 'COMP', 'Family', None,
-	 'The family COMP to edit, for example TDXFam_create. The family has to be installed.'),
+	 'Choose a TDFam or TDXFam family COMP or its package. Studio offers Install when needed.'),
 	('Open', 'Pulse', 'Open', None,
 	 'Starts the server if needed and opens the studio in its own window.'),
 	('Openinbrowser', 'Pulse', 'Open in Browser', None,

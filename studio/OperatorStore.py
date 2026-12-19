@@ -1,5 +1,5 @@
 """
-Reads and writes the operator metadata of one TDXFam family.
+Reads and writes the operator metadata of one TDFam or TDXFam family.
 
 Holds no state: every call reads the live operators and the files on disk, so the
 family stays the only place where the data lives.
@@ -87,18 +87,23 @@ def plain_name(row_id):
 
 class OperatorStore:
 
-	def __init__(self, family, compare, retain, operator_file):
-		"""family: the family COMP (TDXFam_create). compare, retain, operator_file: the modules
+	def __init__(self, family, compare, retain, operator_file, registry, layout):
+		"""family: the TDFam or TDXFam COMP. compare, retain, operator_file: the modules
 		OperatorCompare, OperatorRetain and OperatorFile."""
 		self.family = family
 		self.compare = compare
 		self.retain = retain
 		self.operator_file = operator_file
 		self.refused = EditRefused
-		self.ext = family.ext.OpFamExt
-		self.registry = op.FAMREGISTRY
+		self.registry = registry
+		self.layout = layout
+		self.package = layout.package_of(family)
 		self.name = family.Properties['family_name']
 		self.files = self.registry.FileManager
+
+	@property
+	def ext(self):
+		return self.family.ext.OpFamExt
 
 # region Reading
 
@@ -228,8 +233,9 @@ class OperatorStore:
 		compare with.
 		"""
 		kind, source = self.SourceOf(self.TypeOfCopy(comp))
+		sidecar = self._folder_target({'path': source.path, 'version': source.version}).load() if kind == 'file' else None
 		with self.Opened(kind, source) as master:
-			differences, notes = self.compare.OperatorCompare(master, comp, self.helpers).Run()
+			differences, notes = self.compare.OperatorCompare(master, comp, self.helpers, sidecar).Run()
 			fingerprint = self.Fingerprint(master)
 		base = comp.storage.get(self.compare.BASE) or {}
 		changed = 'unknown'
@@ -439,7 +445,9 @@ class OperatorStore:
 	def RefreshFamily(self):
 		"""Make the registry, the operator menu and its search pick up changed metadata."""
 		folder = self.ext.Properties.get('operators_folder')
-		self.files.invalidate_manifest_index(self.name)
+		# TDFam registries predate the manifest index.
+		if hasattr(self.files, 'invalidate_manifest_index'):
+			self.files.invalidate_manifest_index(self.name)
 		if folder and os.path.isdir(folder):
 			self.files.refresh_cache(self.name, folder)
 		else:
@@ -447,9 +455,8 @@ class OperatorStore:
 		menu = self.family.op('fam_create')
 		if menu:
 			menu.cook(force=True)
-		registry_ext = self.registry.ext.OpFamRegistryExt
-		registry_ext.global_ui_injector.refresh_after_deploy(self.name)
-		registry_ext.rebuildSummaries()
+		self.registry.ext.OpFamRegistryExt.global_ui_injector.refresh_after_deploy(self.name)
+		self.registry.ext.OpFamRegistryExt.rebuildSummaries()
 
 # endregion
 

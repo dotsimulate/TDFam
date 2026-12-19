@@ -75,13 +75,11 @@ class FamilyRelease:
 		folder  where releases are written
 		hooks   the DAT with the hooks of the developer, or None
 
-		What is released as one .tox is the Package COMP of the family: the family itself when
-		it is empty (or the family is older than that parameter), else a COMP the family is
-		inside of. Only what refers outside of it is a problem.
+		Release the same package Studio opened, including inferred legacy wrappers.
 		"""
 		self.store, self.rules, self.hooks = store, rules, hooks
-		par = store.family.par['Packagecomp']
-		self.package = (par.eval() if par is not None else None) or store.family
+		self.package = store.package
+		self.operator_folder = rules.operator_folder(store.family)
 		self.refused = store.refused
 		self.home = os.path.join(folder, tdu.validName(store.name)).replace('\\', '/')
 		self.findings = []
@@ -105,6 +103,7 @@ class FamilyRelease:
 	def Overview(self):
 		"""What is known without preparing anything."""
 		return {'folder': self.home, 'hooks': self.hooks.path if self.hooks else '', 'package': self.package.path,
+		        'file': self.package.name + '.tox', 'external': self.operator_folder,
 		        'records': [self._summary(r) for r in reversed(self.Records())]}
 
 	def Prepare(self):
@@ -138,7 +137,8 @@ class FamilyRelease:
 			'written': datetime.datetime.now().isoformat(timespec='seconds'), 'td_build': app.build,
 			'tdxfam_version': str(self._value('Packageversion')), 'notes': notes,
 			'files': {name: {'bytes': len(data), 'sha256': hashlib.sha256(data).hexdigest()} for name, data in files.items()},
-			'package': self.package.name, 'family_path': family_path,
+			'package': self.package.name, 'family_path': family_path, 'operator_folder': self.operator_folder,
+			'registry': self.store.layout.registry_name(self.store.family),
 			'operators': operators, 'accepted': sorted(described(f) for f in self.findings if f['level'] == 'warning'),
 		}
 		self._write(record, files)
@@ -213,6 +213,9 @@ class FamilyRelease:
 	def _check_package(self):
 		package, family = self.package, self.store.family
 		show = {'type': 'locate', 'path': family.path, 'label': 'Show %s' % family.name}
+		par = family.par['Packagecomp']
+		if par is not None and par.eval() is None and (par.mode != ParMode.CONSTANT or par.val):
+			raise self.refused('Package COMP on %s does not resolve. Fix or clear it before release.' % family.path, show)
 		if not package.valid or not package.isCOMP:
 			raise self.refused('The Package COMP of %s is not a COMP any more. Point it at a COMP the family is in, '
 			                   'or leave it empty to release the family.' % family.path, show)
@@ -294,8 +297,7 @@ class FamilyRelease:
 				return staged
 			operators = package.op(stage.operators_path) if stage.operators_path else None
 			masters = stage.masters_in(operators)
-			if not family.op('TDXFamRegistry'):
-				self._error('', 'The packed family has no bundled TDXFamRegistry.')
+			self._verify_layout(package, family)
 			if 'Devmode' in [p.name for p in family.customPars] and family.par.Devmode.eval():
 				self._error('', 'Dev mode is on in the packed family.')
 			found = str(family.par.Family.eval()), str(family.par.Version.eval())
@@ -316,6 +318,28 @@ class FamilyRelease:
 		finally:
 			holder.destroy()
 		return staged
+
+	def _verify_layout(self, package, family):
+		"""Verify the entry point and the actual family references after the .tox round trip."""
+		live, layout = self.store.family, self.store.layout
+		expected = layout.registry_name(live)
+		if not expected or layout.registry_name(family) != expected:
+			self._error('', 'The packed family must still bundle %s.' % expected)
+		par = family.par['Packagecomp']
+		if (live.par['Packagecomp'] is not None and package != family
+				and (par is None or par.mode != ParMode.CONSTANT or par.val != family.relativePath(package))):
+			self._error('', 'The packed Package COMP must refer to its enclosing COMP by a relative path.')
+		if layout.package_of(family) != package:
+			self._error('', 'The packed family lost its package reference.')
+		for name in ('Opcomp', 'Callbackdat'):
+			target = live.par[name].eval()
+			if target is not None:
+				relative = target.path[len(self.package.path) + 1:]
+				packed = package.op(relative) if relative else package
+				if not self.rules.is_inside(target.path, self.package.path) or packed is None or family.par[name].eval() != packed:
+					self._error('', '%s no longer points at the packaged %s.' % (name, relative))
+		if live.par.Opfolder.mode == ParMode.CONSTANT and family.par.Opfolder.eval() != self.operator_folder:
+			self._error('', 'Opfolder no longer points at the distributed operators folder.')
 
 	def _stop_on_findings(self, accepted):
 		errors = [f for f in self.findings if f['level'] == 'error']
@@ -357,6 +381,8 @@ class FamilyRelease:
 		partial = target + '.partial'
 		if os.path.isdir(partial):      # left from a write that failed
 			shutil.rmtree(partial)
+		if self.operator_folder:
+			os.makedirs(os.path.join(partial, self.operator_folder), exist_ok=True)
 		for name, data in files.items():
 			path = os.path.join(partial, *name.split('/'))
 			os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -388,10 +414,9 @@ class FamilyRelease:
 
 	def _quiet(self, name):
 		quiet = op('/sys/quiet')
-		if quiet.op(name):
-			quiet.op(name).destroy()
+		# TouchDesigner uniquifies the name if another operation is already staging a copy.
 		holder = quiet.create(baseCOMP, name)
-		holder.allowCooking = False
+		holder.allowCooking = 0
 		return holder
 
 	def _load(self, holder, data, name):
@@ -489,7 +514,10 @@ class Stage:
 
 	def _load_file(self, row, entry, root):
 		def released_as(path):
-			return 'operators/' + os.path.relpath(path, root).replace('\\', '/')
+			relative = os.path.relpath(path, root).replace('\\', '/')
+			if not self.release.operator_folder or relative == '..' or relative.startswith('../'):
+				raise self.store.refused('The operator folder changed. Refresh Studio before packing %s.' % path)
+			return self.release.operator_folder + '/' + relative
 
 		name = row['type']
 		with open(entry['path'], 'rb') as f:
@@ -516,6 +544,9 @@ class Stage:
 	def _clean(self, top, masters, live_path, operators, name='', family=None):
 		"""Returns True if something was put right."""
 		found = self.rules.clean(top, masters, live_path, self._read_file, operators, name, family)
+		if family is not None:
+			self.store.layout.update_package_help(family.par['Packagecomp'])
+			self.store.layout.detach_template(family)
 		self.release.findings.extend(found)
 		# Last, so the scripts see what would be released: the operators, the family, the package
 		owners = []

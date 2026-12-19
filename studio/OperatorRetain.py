@@ -44,7 +44,7 @@ class OperatorRetain:
 		par = self._pars(child, name)[0]
 		if par.isPulse:
 			return 'A pulse has no value to keep.'
-		if not child and self.helpers.is_source_owned(par):
+		if not child and hasattr(self.helpers, 'is_source_owned') and self.helpers.is_source_owned(par):
 			return 'Always comes from the master.'
 		if getattr(par, 'sequence', None) is not None:
 			return 'Part of a sequence, which is kept or not as a whole.'
@@ -122,7 +122,8 @@ class OperatorRetain:
 
 	def _retained(self, child, scenario):
 		if not child:
-			return self.helpers.get_self_pars_to_retain(self.master, scenario, self._list(self._key('')))
+			# TDFam returned a list, newer registries return a set.
+			return set(self.helpers.get_self_pars_to_retain(self.master, scenario, self._list(self._key(''))))
 		target, found = self.master.op(child), set()
 		for key in self.rules:
 			if key not in ('.', '') and target in self.master.ops(key):
