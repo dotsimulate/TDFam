@@ -28,6 +28,29 @@ labels, groups and menu settings. **Labels** and **Compatibility** also show
 the preview by default. Choose **OP Create preview** on any other settings tab.
 Changing an operator source takes effect after you save.
 
+### Edit an operator
+
+Select an entry and choose **Edit operator**, double-click it, or press **F2**
+on a focused entry. With the keyboard, press Enter to select a search result
+and Enter again to edit it. Selecting an entry never places an operator in
+the network. Locked entries offer **View operator**.
+
+- Use **Details** to change the label, summary, group, search words or
+  documentation link. The operator type ID stays the same. Leaving a field
+  saves its value to the operator. Press Escape while typing to cancel that
+  field. Discarding the family settings draft leaves saved operator edits intact.
+- Right-click an entry, choose **More** or press **Shift + F10** to jump to
+  **Parameters**, **Shortcuts & state** or **Copies**. You can also locate
+  the master or file, copy its type, or add or edit a compatibility rule.
+  Choose **Save family settings** to apply compatibility rules and group mappings.
+- In **Shortcuts & state**, choose **Save manifest** to apply your changes.
+  Studio asks before discarding unsaved changes when you leave or switch operators.
+- **Previous** and **Next** follow the filtered list in its original order,
+  even if a label edit changes how the preview sorts the operators.
+  **Back to preview** returns to the last operator with your pending family
+  settings and group undo history intact. The preview keeps your search unless
+  it would hide the edited operator.
+
 ### Edit group rows
 
 - Click **+ Add operator** in a group to browse the family. To narrow the list,
@@ -74,7 +97,8 @@ internal names.
 
 An operator’s own `OpInfo.op_group` takes priority. You can reorder it within
 that group. To change the group, follow **Operator Details** and edit or clear
-its Group field. Save or discard a draft first so it is safe to leave Settings.
+its **Group** field. Clearing it restores the family mapping, folder category
+or ungrouped behavior.
 
 **Undo move** restores the previous assignment and sort setting for each
 consecutive picker or preview edit. Other form edits, imports and saves start
