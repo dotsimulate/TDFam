@@ -6,7 +6,10 @@ back with full operators. Used for performance optimization.
 """
 import re
 import json
-from RegistryHelpers import get_op_type_from_manifest, resolve_op_type, ensure_manifest_tags, apply_family_color, get_params_to_retain, get_self_pars_to_retain, capture_state_retain, restore_state_retain
+from RegistryHelpers import get_op_type_from_manifest, resolve_op_type, ensure_manifest_tags, color_replacement, get_params_to_retain, get_self_pars_to_retain, capture_state_retain, restore_state_retain
+
+# Operator flags a stub hands back to the operator that replaces it
+RETAINED_FLAGS = ('viewer', 'render', 'cloneImmune', 'activeViewer', 'display', 'showDocked', 'export', 'componentCloneImmune', 'pickable')
 
 class StubManager:
 	"""
@@ -115,7 +118,7 @@ class StubManager:
 		# Store state
 		comp.store('cooking', comp.allowCooking)
 		comp.store('bypass', comp.bypass)
-		for _flag in ('render', 'cloneImmune', 'activeViewer', 'display', 'showDocked', 'export', 'componentCloneImmune', 'pickable'):
+		for _flag in RETAINED_FLAGS:
 			if hasattr(comp, _flag):
 				comp.store(_flag, getattr(comp, _flag))
 
@@ -376,17 +379,15 @@ class StubManager:
 			children_data = stub.fetch('children_params', {})
 			extra_info = stub.fetch('extra_info', {})
 
-			# Self params: default = all custom pars, filtered by '.' rules if present
+			# Self params: all custom and built-in pars, filtered by '.' rules if present
 			self_key = next((k for k in ['.', ''] if k in par_retain_data), None)
-			if self_key is not None:
-				pars_to_retain = get_self_pars_to_retain(new_comp, 'stub', par_retain_data[self_key])
-			else:
-				pars_to_retain = {p.name for p in new_comp.customPars if p.page is not None}
+			self_rules = par_retain_data[self_key] if self_key is not None else ()
+			pars_to_retain = get_self_pars_to_retain(new_comp, 'stub', self_rules)
 			filtered_params = {k: v for k, v in params.items() if k in pars_to_retain}
 			# sequences are keyed by sequence name, not parameter name, so we must
 			# check whether any parameter belonging to the sequence is in pars_to_retain
 			seq_par_names = {}
-			for _p in new_comp.customPars:
+			for _p in new_comp.pars():
 				if hasattr(_p, 'sequence') and _p.sequence and _p.page is not None:
 					seq_par_names.setdefault(_p.sequence.name, set()).add(_p.name)
 			filtered_seqs = {k: v for k, v in sequences.items() if k in seq_par_names and seq_par_names[k] & pars_to_retain}
@@ -424,22 +425,12 @@ class StubManager:
 			# Restore state
 			new_comp.allowCooking = stub.fetch('cooking', 1)
 			new_comp.bypass = stub.fetch('bypass', False)
-			for _flag in ('render', 'cloneImmune', 'activeViewer', 'display', 'showDocked', 'export', 'componentCloneImmune', 'pickable'):
+			for _flag in RETAINED_FLAGS:
 				_val = stub.fetch(_flag, None)
 				if _val is not None and hasattr(new_comp, _flag):
 					setattr(new_comp, _flag, _val)
 
-			# Apply family color for file-based ops
-			if source_type == 'file' and hasattr(installer, 'ownerComp'):
-				op_color = None
-				_m = new_comp.op('FamManifest')
-				if _m and _m.op('OpInfo'):
-					try:
-						_oi = json.loads(_m.op('OpInfo').text)
-						op_color = _oi.get('op_color')
-					except:
-						pass
-				apply_family_color(installer.ownerComp, new_comp, op_color=op_color)
+			color_replacement(installer.ownerComp, new_comp, stub.color, source_type == 'file')
 
 			# Hook: PostReplace
 			self.registry.CallHook(family_name, '_PostReplace', new_comp, stub, extra_info)

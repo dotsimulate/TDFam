@@ -30,5 +30,6 @@ jobs:
           tag_name: ${{ github.ref_name }}
           files: |
             modules/release/TDXFamRegistry.tox
-            modules/release/TDFam_create.tox
+            modules/release/TDXFam_create.tox
+            modules/release/TDXFam_studio.tox
           fail_on_unmatched_files: true

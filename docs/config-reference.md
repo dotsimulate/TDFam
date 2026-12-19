@@ -1,10 +1,135 @@
 # Config Reference
 
-TDFam uses table DATs for visual family configuration and JSON for portability. The tables are the editable surface; TDFam syncs them into runtime config when building the family menu.
+Studio's **Settings** page edits the same DATs that the menu and callbacks use.
+New packages store `family_info`, `settings`, `group_mapping`, `label_replacements`
+and `os_incompatible` in the sibling `TDXFam_Info` COMP. The path above the
+editor opens the active data location in TouchDesigner.
 
 Manifest fields are the preferred place for per-operator metadata. Config tables define family-level defaults and bulk presentation behavior.
 
-> **Note:** Changes to config tables take effect after reinitializing the extension or uncooking and recooking the `TDFam_create` component.
+The updated runtime watches the active DATs and keeps hidden copies inside
+the family for older registries. Edit the linked DATs or use `ImportConfig`.
+When the link is empty or absent, the family uses its internal DATs. Older
+runtimes may require a recook after direct edits.
+
+On the **Family** parameter page, pulse **Create Info COMP** under **Info COMP**
+to copy the five internal DATs into a sibling and link it. This works without
+Studio. An existing sibling stays untouched, so a second family in the same
+network can get `TDXFam_Info2`. The pulse is disabled while a COMP is linked.
+If you delete the linked COMP, pulse again to rebuild it from the internal
+copies. To keep the current sibling and make another copy, clear **Info COMP**
+first. Save the enclosing package so the link travels with the family.
+
+## Preview and arrange OP Create
+
+Open **Settings → Groups** in Studio. The preview shows the selected family
+and its currently loaded operators. It updates as you edit the family color,
+labels, groups and menu settings. **Labels** and **Compatibility** also show
+the preview by default. Choose **OP Create preview** on any other settings tab.
+Changing an operator source takes effect after you save.
+
+### Edit an operator
+
+Select an entry and choose **Edit operator**, double-click it, or press **F2**
+on a focused entry. With the keyboard, press Enter to select a search result
+and Enter again to edit it. Selecting an entry never places an operator in
+the network. Locked entries offer **View operator**.
+
+- Use **Details** to change the label, summary, group, search words or
+  documentation link. Editing a label preserves the type ID. Leaving a field
+  saves its value to the operator. Press Escape while typing to cancel that
+  field. Discarding the family settings draft leaves saved operator edits intact.
+- Right-click an entry, choose **More** or press **Shift + F10** to jump to
+  **Parameters**, **Shortcuts & state** or **Copies**. You can also locate
+  the master or file, copy its type, or add or edit a compatibility rule.
+  Choose **Save family settings** to apply compatibility rules and group mappings.
+- In **Shortcuts & state**, choose **Save manifest** to apply your changes.
+  Studio asks before discarding unsaved changes when you leave or switch operators.
+- **Previous** and **Next** follow the filtered list in its original order,
+  even if a label edit changes how the preview sorts the operators.
+  **Back to preview** returns to the last operator with your pending family
+  settings and group undo history intact. The preview keeps your search unless
+  it would hide the edited operator.
+
+### Rename an operator type
+
+Open an operator and choose **Rename type…** beside its ID. In OP Create
+you can also right-click an entry or select it and choose **More → Rename type…**.
+Save or discard any pending **Shortcuts & state** edits first.
+
+Enter an unused type such as `tape_delay`. Use lowercase letters, digits and
+underscores. Start with a letter and finish with a letter or underscore.
+Choose **Review rename** to see the affected masters, placed copies, stubs,
+group entries, compatibility rules, shortcuts and files. Choose **Rename type**
+to apply the review. The change takes effect immediately. Pending group moves
+and compatibility edits follow the new ID and stay in the family draft.
+
+- A master named after the type follows the rename, including any numeric
+  suffix. Placed node names and custom display labels stay the same.
+- For folder operators, check every listed version, including any
+  `.tox.previous`, JSON sidecar and shared manifest. Studio repacks files
+  containing the old type in their internal metadata. The current TouchDesigner
+  build writes those files, which can affect compatibility with older builds.
+- **Undo** restores the original values and files. If a target has changed
+  independently or new copies exist, review a new rename instead.
+- Scripts, callbacks, other projects and earlier releases can still refer to
+  the old ID. Check those references before distributing the family.
+  Release comparisons use the new ID.
+
+### Edit group rows
+
+- Click **+ Add operator** in a group to browse the family. To narrow the list,
+  type a label, operator type, internal name or keyword. Click a result or use
+  the arrow keys and Enter. **Move from** shows which group an operator will
+  leave. The list stays open for more choices. Escape closes it. When you
+  name a new group, press Enter to open its picker.
+- Drag an operator label within its row or into another group. The line
+  shows where it will land. Drop on **+ Add operator** to put it last.
+  Hold near the top or bottom of the window to scroll. Press Escape to cancel.
+- With a label focused, use **Alt + Left** or **Alt + Right** to reorder it.
+  **Alt + Up** and **Alt + Down** move it to the end of the adjacent group.
+  A locked operator can move within its own group.
+- Click **×** beside a label to remove its mapping. The operator stays in the
+  family and follows its folder or the ungrouped settings. A lock marks a
+  group set in **Operator Details**.
+- Choose **Edit as text** to paste comma-separated types, including operators
+  that are not loaded. **Use picker** switches back.
+
+### Arrange the preview
+
+- Drag a group header or use its arrows to move the column. Empty columns are
+  drop targets in the editor. The live dialog skips them.
+- Drag an operator into a column, or click it and choose **Group → New group…**
+  or an existing group. **Automatic** clears the mapping and restores the
+  folder category or the ungrouped behavior.
+- Drag within a column or use the up and down buttons to change its row order.
+- Search by label, type, internal name or keyword. Use the arrow keys to
+  navigate and Enter to select. Clear the search to reorder the full list.
+- Switch between **Windows** and **Mac** to check platform availability.
+  Click the hidden count to inspect excluded or hidden ungrouped operators.
+  Searching, switching platforms and selecting an operator only affect the preview.
+- In **Compatibility**, select an operator and choose **Add rule** to fill
+  in its internal name. **Edit rule** jumps to an existing row. This also
+  works on operators in the hidden column.
+
+### Sorting and undo
+
+Placing a label among other operators in a group row or reordering a preview
+column's contents switches **Sort** to **Order in Groups** for the family.
+Moving a label into an empty row keeps the current sort setting. To return to
+automatic sorting, choose **Alphabetical** for labels or **By name** for
+internal names.
+
+An operator’s own `OpInfo.op_group` takes priority. You can reorder it within
+that group. To change the group, follow **Operator Details** and edit or clear
+its **Group** field. Clearing it restores the family mapping, folder category
+or ungrouped behavior.
+
+**Undo move** restores the previous assignment and sort setting for each
+consecutive picker or preview edit. Other form edits, imports and saves start
+a new undo history. Choose **Save family settings**
+to apply the draft, or **Discard changes** to drop it. The preview uses the same
+configuration as [JSON import and export](#json-importexport).
 
 ## Config Tables
 
@@ -17,7 +142,7 @@ Key/value pairs controlling menu behavior.
 | `sort_within_group` | `alphabetical`, `by_name`, `custom` | `alphabetical` | How operators are sorted within groups. `custom` uses row order in `group_mapping`. |
 | `ungrouped_label` | any string | `Other` | Group header for operators not assigned to any group. |
 | `show_ungrouped` | `0`, `1` | `1` | Whether to show ungrouped operators in the menu. |
-| `exclude_behavior` | `hide`, `disable` | `hide` | What to do with excluded/incompatible operators: hide them or show them disabled. |
+| `exclude_behavior` | `hide`, `disable` | `hide` | Hide excluded operators or show them disabled. Platform incompatibility alone disables an operator. |
 
 ### `group_mapping`
 
@@ -27,6 +152,10 @@ Controls default operator grouping and optional custom sort order.
 - Column order determines display order.
 - Rows 1+ contain operator names under each group.
 - Empty cells are ignored.
+
+The registry looks up membership by operator type and custom order by
+`op_name`. If they differ, a manual reorder can put both names in the
+same column. They refer to one operator in the picker, preview and live dialog.
 
 Example:
 
@@ -59,18 +188,23 @@ OS compatibility and exclusion flags. Only operators that deviate from the defau
 
 | Column | Type | Description |
 |--------|------|-------------|
-| `operator_name` | string | Operator name. |
+| `operator_name` | string | Internal name (`op_name`) in the OP Create dialog. |
 | `windows` | `0`/`1` | `1` = compatible with Windows, `0` = incompatible. |
 | `mac` | `0`/`1` | `1` = compatible with Mac, `0` = incompatible. |
 | `exclude` | `0`/`1` | `1` = excluded from menu regardless of OS. |
 
-Operators not listed default to `windows=1`, `mac=1`, `exclude=0`. Incompatible or excluded operators are handled according to `settings.exclude_behavior`.
+Operators not listed default to `windows=1`, `mac=1`, `exclude=0`. An unsupported platform disables the operator. The `exclude` flag applies `settings.exclude_behavior` on both platforms.
+
+If `op_type` differs from `op_name`, the family can also hide the operator
+by type before the registry builds the dialog. Use the internal name for
+platform restrictions and disabled rows. Studio links to both rules if a
+separate type rule already exists.
 
 ## Manifest-Driven Menu Data
 
 Use `family_info` for family-level menu data and `OpInfo` for per-operator menu data.
 
-`family_info` is a JSON DAT on the owner comp:
+The initial `family_info` document has four standard fields.
 
 ```json
 {
@@ -108,19 +242,47 @@ Use `family_info` for family-level menu data and `OpInfo` for per-operator menu 
 | `Version` | Family version string (e.g. `1.2.0`). This is inherited by operator manifests as `fam_version`, and fills `op_version` for any operator that does not define its own version. **Keep this updated when releasing a new version of your family.** When packaging the family component for distribution, consider promoting `Version` to the top level so users can see it without opening the component. |
 | `Index` | Absolute position of this family in the OP Create menu tab bar, including built-in families. A custom family with `Index=3` appears at slot 3, allowing insertion between built-ins. Multiple families at the same index are sorted alphabetically. Set to `-1` to auto-assign: the family fills the next available slot after all built-ins, in alphabetical order among other wildcard families. |
 | `Colorr`, `Colorg`, `Colorb` | Family menu/network color. Existing placed ops are updated only when they still match the old family color; custom colors are preserved. |
+| `Enforceopcolors` | On (default): installing the family or changing its color recolors the operators in `Opcomp` and the placed ones, and stub replacement and updates reset the operator color. Off: operators that already exist always keep their color. Newly placed operators are still colored by `Colorfileops` and `OpInfo.op_color`. |
 | `Colorfileops` | Applies the family color to file-based operators when they do not define `OpInfo.op_color`. |
 | `Opcomp` | Embedded operator source container. |
 | `Opfolder` | External `.tox` source folder. |
+| `Infocomp` | Optional sibling holding all five family DATs. Keep it inside the release package. |
+| `Createinfocomp` | Creates and links a sibling from the internal DATs if the link is empty or missing. |
 | `Namingconvention` | Regex used to parse file-based operator names and versions. |
 | `Compatibletypes` | Family-level append/connect compatibility types. |
 | `Ensuremanifests` | Validates embedded manifests and updates existing external manifest JSON entries. |
+| `Packagecomp` | The enclosing COMP to release. Studio keeps a relative reference in the packed family. If the parameter is empty or absent, sibling masters or callbacks identify a legacy wrapper. Otherwise Studio releases the family COMP. [Layout and folder behavior](tdx-integration.md#opening-and-releasing-families) |
 
 ## JSON Import/Export
 
-Use `ExportConfig()` and `ImportConfig()` to move family config in and out of JSON.
+In **Settings → Import / export JSON**, copy the document or paste JSON
+and choose **Import into form**. Review the draft, then choose **Save
+family settings**. The document contains family menu data. Wizard parameters
+such as the family name and source paths stay on the family COMP.
+
+Callbacks on the updated runtime can use the same document. Read the current
+section first to preserve custom fields. This example takes the family COMP
+as an argument so it works with both layouts.
+
+```python
+def set_summary(family, summary):
+    data = family.ExportConfig()
+    data['family_info']['summary'] = summary
+    ok, message = family.ImportConfig({'family_info': data['family_info']})
+    if not ok:
+        raise RuntimeError(message)
+```
+
+An exported config can contain all five sections in one file.
 
 ```json
 {
+  "family_info": {
+    "summary": "Generators and filters",
+    "doc_url": "",
+    "support_url": "",
+    "PopMenu": []
+  },
   "tables": {
     "group_mapping": {
       "Generators": ["noise_gen", "color_ramp"],
@@ -150,7 +312,9 @@ Use `ExportConfig()` and `ImportConfig()` to move family config in and out of JS
 
 ### Notes
 
-- `ImportConfig` replaces each top-level key present in the JSON but leaves absent keys unchanged.
-- All table fields are optional. Omitted tables are left unchanged.
+- `ImportConfig` accepts a dict, a JSON string or a file path and returns `(ok, message)`.
+- Each supplied section replaces that section. Omitted sections and individual omitted tables stay unchanged. Use an empty object to clear a section.
+- `tables.replace_index` is accepted for older configs. New exports use `tables.label_replacements`.
 - `ExportConfig()` with no arguments returns a Python dict.
 - Passing a file path to `ExportConfig(path)` writes JSON to disk.
+- Older distributed families keep their original Python API until their runtime is upgraded. Older exports without `family_info` still load in Studio.

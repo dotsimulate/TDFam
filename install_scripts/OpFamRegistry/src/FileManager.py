@@ -50,6 +50,7 @@ class FileManager:
 
 		if not operators_folder or not os.path.isdir(operators_folder):
 			installer.Properties['folder_cache'] = new_cache
+			self.registry.RefreshLegacyCOMPCollection(installer.ownerComp)
 			return
 
 		# Load root-level manifest.json (covers all ops as fallback)
@@ -76,7 +77,7 @@ class FileManager:
 								'manifest': manifest_data
 							}
 							optype_key = (((manifest_data or {}).get('OpInfo') or {}).get('op_type') or '').lower()
-							new_cache[optype_key if optype_key else key] = entry
+							self._keep_newest(new_cache, optype_key if optype_key else key, entry)
 
 			elif item.endswith('.tox'):
 				# Loose file = no category
@@ -92,10 +93,24 @@ class FileManager:
 						'manifest': manifest_data
 					}
 					optype_key = (((manifest_data or {}).get('OpInfo') or {}).get('op_type') or '').lower()
-					new_cache[optype_key if optype_key else key] = entry
+					self._keep_newest(new_cache, optype_key if optype_key else key, entry)
 
 		installer.Properties['folder_cache'] = new_cache
 		self.refresh_search_words_cache(family_name, folder_cache_override=new_cache)
+		self.registry.RefreshLegacyCOMPCollection(installer.ownerComp)
+
+	def _keep_newest(self, cache, key, entry):
+		"""
+		Put a file entry in the cache unless a higher version is already there.
+		A folder can hold several versions of one operator, e.g. after a release is
+		unpacked over the previous one. Files without a version rank lowest.
+		"""
+		current = cache.get(key)
+		if current:
+			current_version = self._parse_version(current['version']) or ()
+			if current_version > (self._parse_version(entry['version']) or ()):
+				return
+		cache[key] = entry
 
 	def refresh_search_words_cache(self, family_name, folder_cache_override=None):
 		"""
@@ -235,6 +250,16 @@ class FileManager:
 		except:
 			return None
 
+	def _get_manifest_version(self, master):
+		"""Return OpInfo.op_version of an embedded master as a tuple, or None if it has none."""
+		opinfo_dat = master.op('FamManifest/OpInfo') if master.isCOMP else None
+		if not opinfo_dat:
+			return None
+		try:
+			return self._parse_version(json.loads(opinfo_dat.text).get('op_version'))
+		except Exception:
+			return None
+
 	def _get_manifest_index(self, family_name):
 		"""Return {op_type_lower: [master_op, ...]} for the family's embedded masters.
 
@@ -299,7 +324,7 @@ class FileManager:
 
 		Args:
 			family_name: The family name
-			lookup_name: Operator name to find (lowercase)
+			lookup_name: Operator name or op_type to find, in any case
 
 		Returns:
 			tuple: ('embedded', op) or ('file', path) or None
@@ -319,18 +344,7 @@ class FileManager:
 				"""Return the op with the highest op_version; trailing number breaks ties."""
 				def _score(c):
 					trailing = int(m.group(1)) if (m := re.search(r'(\d+)$', c.name)) else 0
-					version = (0, 0, 0)
-					manifest = c.op('FamManifest')
-					if manifest:
-						opinfo_dat = manifest.op('OpInfo')
-						if opinfo_dat:
-							try:
-								parsed = self._parse_version(json.loads(opinfo_dat.text).get('op_version'))
-								if parsed:
-									version = parsed
-							except:
-								pass
-					return (version, trailing)
+					return (self._get_manifest_version(c) or (0, 0, 0), trailing)
 				return max(ops, key=_score) if ops else None
 
 			# Indexed manifest lookup — built once per family, reused for every lookup
@@ -348,26 +362,28 @@ class FileManager:
 			else:
 				embedded = manifested
 
-		# Find external .tox
+		# Find external .tox (file names and cache keys are compared in lowercase)
 		external_info = None
+		file_key = lookup_name.strip().lower()
 		if dynamic_refresh and operators_folder:
 			# Live scan
+			found = {}
 			if os.path.isdir(operators_folder):
 				for f in os.listdir(operators_folder):
 					if not f.endswith('.tox'):
 						continue
 					name, version = self._parse_tox_info(installer, f)
-					if name and name.lower() == lookup_name:
-						external_info = {
+					if name and name.lower() == file_key:
+						self._keep_newest(found, file_key, {
 							'path': os.path.join(operators_folder, f),
 							'version': version
-						}
-						break
+						})
+			external_info = found.get(file_key)
 		else:
 			# Use cache from Properties
 			folder_cache = installer.Properties['folder_cache']
 			if folder_cache:
-				external_info = folder_cache.get(lookup_name)
+				external_info = folder_cache.get(file_key)
 
 		# Resolution logic
 		if external_info and not embedded:
@@ -390,6 +406,8 @@ class FileManager:
 		embedded_version = None
 		if hasattr(embedded.par, 'Version'):
 			embedded_version = self._parse_version(str(embedded.par.Version.eval()))
+		if embedded_version is None:
+			embedded_version = self._get_manifest_version(embedded)
 
 		external_ver_tuple = self._parse_version(external_version)
 

@@ -5,7 +5,7 @@ Handles updating operators to newer versions while preserving
 connections and parameter values.
 """
 import json
-from RegistryHelpers import get_op_type_from_manifest, resolve_op_type, ensure_manifest_tags, apply_family_color, get_params_to_retain, get_self_pars_to_retain, capture_state_retain, restore_state_retain
+from RegistryHelpers import get_op_type_from_manifest, resolve_op_type, ensure_manifest_tags, color_replacement, get_params_to_retain, get_self_pars_to_retain, capture_state_retain, restore_state_retain
 
 class UpdateManager:
 	"""
@@ -188,20 +188,20 @@ class UpdateManager:
 			new_retain = _read_par_retain(new_comp)
 			par_retain_data = {**old_retain, **new_retain}
 
-			# Determine which top-level params to retain (None = retain all)
+			# Determine which top-level params to retain
 			self_key = next((k for k in ['.', ''] if k in par_retain_data), None)
-			pars_to_retain = get_self_pars_to_retain(new_comp, 'update', par_retain_data[self_key]) if self_key is not None else None
+			self_rules = par_retain_data[self_key] if self_key is not None else ()
+			pars_to_retain = get_self_pars_to_retain(new_comp, 'update', self_rules)
 
 			# 1. Synchronize sequences first
 			processed_seqs = set()
-			skip_seqs = {'ext', 'iop'}
 
 			for p in new_comp.pars():
 				if hasattr(p, 'sequence') and p.sequence:
 					seq_name = p.sequence.name
-					if seq_name in skip_seqs or seq_name in processed_seqs:
+					if seq_name in processed_seqs:
 						continue
-					if pars_to_retain is not None and seq_name not in pars_to_retain:
+					if seq_name not in pars_to_retain:
 						continue
 					processed_seqs.add(seq_name)
 
@@ -210,15 +210,12 @@ class UpdateManager:
 						p.sequence.numBlocks = old_pars[0].sequence.numBlocks
 
 			# 2. Copy top-level parameters (now that sequences are sized)
-			skip_pars = {'Version', 'Copyright', 'opshortcut', 'parentshortcut'}
+			# Resizing sequences added block pars that the rules have not seen yet
+			pars_to_retain = get_self_pars_to_retain(new_comp, 'update', self_rules)
 			copied_top = []
 			skipped_top = []
 			for p in new_comp.pars():
-				if p.name in skip_pars:
-					continue
-				if hasattr(p, 'sequence') and p.sequence and p.sequence.name in skip_seqs:
-					continue
-				if pars_to_retain is not None and p.name not in pars_to_retain:
+				if p.name not in pars_to_retain:
 					skipped_top.append(p.name)
 					continue
 
@@ -286,20 +283,10 @@ class UpdateManager:
 					except:
 						pass
 
+			color_replacement(installer.ownerComp, new_comp, old_comp.color, is_file_loaded)
+
 			old_comp.destroy()
 			new_comp.name = old_name
-
-			# Apply family color for file-based ops
-			if is_file_loaded and hasattr(installer, 'ownerComp'):
-				op_color = None
-				_m = new_comp.op('FamManifest')
-				if _m and _m.op('OpInfo'):
-					try:
-						_oi = json.loads(_m.op('OpInfo').text)
-						op_color = _oi.get('op_color')
-					except:
-						pass
-				apply_family_color(installer.ownerComp, new_comp, op_color=op_color)
 
 			# Hook: PostUpdate
 			self.registry.CallHook(family_name, '_PostUpdate', new_comp, extra_info)
