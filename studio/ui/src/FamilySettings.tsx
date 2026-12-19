@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { CallbackField, CallbackHeading } from './Callbacks';
 import { JsonEditor, Modal, Rows, object, unique, useDraft } from './Editors';
 import { COLORS, nameProblem, rgb } from './NewFamily';
+import { OpCreatePreview } from './OpCreatePreview';
+import { splitTypes } from './opCreate';
 import { Select } from './Select';
 import type { Compatibility, FamilyConfig, FamilyValues, MenuEntry, Settings, Studio } from './studio';
 
@@ -30,7 +32,7 @@ function documentOf(data: Form): FamilyConfig {
   return {
     family_info: data.info, settings: { ...data.settings, ...unique(data.custom, 'custom settings') },
     tables: {
-      group_mapping: unique(data.groups.map(([key, text]) => [key, text.split(/[,\n]/).map(s => s.trim()).filter(Boolean)]), 'groups'),
+      group_mapping: unique(data.groups.map(([key, text]) => [key, splitTypes(text)]), 'groups'),
       label_replacements: unique(data.labels, 'label replacements'),
       os_incompatible: unique(data.systems, 'compatibility'),
     },
@@ -72,6 +74,8 @@ export function FamilySettings({ studio, live }: { studio: Studio; live: Setting
   const edit = useDraft(studio, live, form);
   const { value: data, base } = edit;
   const [tab, setTab] = useState<typeof tabs[number]>('Family');
+  const [preview, setPreview] = useState<boolean>();
+  const showPreview = preview ?? (tab === 'Groups' || tab === 'Labels' || tab === 'Compatibility');
   const [move, setMove] = useState<Settings | null>(null);
   const [json, setJson] = useState<{ config: FamilyConfig; base: Settings; form: Form } | null>(null);
   const { values, settings, info } = data;
@@ -110,8 +114,13 @@ export function FamilySettings({ studio, live }: { studio: Studio; live: Setting
     </div>
     <div className="tabs" aria-label="Family settings">
       {tabs.map(name => <button key={name} aria-selected={tab === name} onClick={() => setTab(name)}>{name}</button>)}
+      <button type="button" className="push" aria-expanded={showPreview}
+        onClick={() => setPreview(!showPreview)}>{showPreview ? 'Hide preview' : 'OP Create preview'}</button>
     </div>
     <fieldset disabled={edit.busy}>
+      {showPreview && <OpCreatePreview draft={data} operators={studio.snap?.operators ?? []}
+        platform={studio.snap?.platform ?? 'windows'} organize={tab === 'Groups'}
+        sourcesChanged={values.Opcomp !== base.values.Opcomp || values.Opfolder !== base.values.Opfolder} />}
       {tab === 'Family' && <>
         {live.moveTo && <div className="bar">
           <button type="button" className="btn" disabled={edit.dirty || studio.link !== 'open'}

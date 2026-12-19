@@ -13,7 +13,7 @@ globalThis.matchMedia = () => ({ addEventListener() {} });
 export function exportsOf(file) {
   const { outputFiles } = buildSync({
     entryPoints: [`src/${file}`], bundle: true, write: false, format: 'cjs',
-    platform: 'node', packages: 'external', jsx: 'automatic',
+    platform: 'node', packages: 'external', jsx: 'automatic', loader: { '.css': 'empty' },
   });
   const mod = {};
   new Function('module', 'require', outputFiles[0].text)(mod, createRequire(import.meta.url));

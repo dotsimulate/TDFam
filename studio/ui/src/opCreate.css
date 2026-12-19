@@ -1,0 +1,66 @@
+/* Follow website/static/site.css on website-redesign, inside the Studio editor.
+   Each group starts a fresh column as in the TD registry. */
+.op-create {
+  --op-tint: color-mix(in srgb, var(--op-key) 42%, #17171b);
+  container-type: inline-size;
+  background: #1e1f23;
+  color: #ececef;
+  color-scheme: dark;
+  border: 1px solid #57585e;
+  margin-bottom: 16px;
+  line-height: 1.3;
+}
+.op-create :focus-visible { outline: 2px solid #fff; outline-offset: -2px; border-radius: 0; }
+.op-create button { cursor: pointer; border: 0; background: none; }
+.op-title {
+  display: flex; align-items: center; gap: 10px; padding-left: 10px;
+  background: #3b4762; color: #d3dbee; border-bottom: 1px solid #57617b;
+}
+.op-title h3 { margin: 0; font-size: 15px; font-weight: 600; }
+.op-title > span { font-size: 12px; }
+.op-platform { display: flex; margin-left: auto; }
+.op-platform button { border-left: 1px solid #57617b; padding: 7px 12px; font-size: 12.5px; }
+.op-platform button:hover { background: #ffffff10; }
+.op-platform button[aria-pressed=true] { background: #ffffff22; color: white; box-shadow: inset 0 -2px #c7d9ff; }
+.op-tools, .op-strip { display: flex; align-items: center; gap: 12px; padding: 6px; font-size: 13px; color: #babbc1; }
+.op-tools span { flex: none; }
+.op-tools input {
+  flex: 0 1 232px; min-width: 0; padding: 0 7px; height: 27px; color: #fff;
+  border: 1px solid #74757c; border-radius: 0; background: #131417;
+}
+.op-tools input::placeholder { color: #a3a4ab; }
+.op-tools .op-hidden { text-decoration: underline; text-underline-offset: 3px; flex: none; color: #ececef; padding: 3px; }
+.op-hidden[aria-pressed=true] { background: #464850; }
+.op-strip { padding-top: 0; border-bottom: 1px solid #45464c; }
+.op-strip strong {
+  background: var(--op-key); color: var(--op-ink); padding: 4px 10px; min-width: min(105px, 42%);
+  max-width: 45%; font-size: 15px; font-weight: 600; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.op-results {
+  display: flex; gap: 2px; padding: 5px 6px; min-height: 116px; max-height: clamp(150px, 35vh, 410px);
+  overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #5c5d63 transparent;
+}
+.op-column { min-width: min(148px, 100%); flex: 1 0 148px; max-width: 210px; }
+.op-column .op-entry, .op-group, .op-vacant {
+  display: block; width: 100%; padding: 0 8px; height: 26px; line-height: 25px; white-space: nowrap;
+  text-align: left; text-overflow: ellipsis; overflow: hidden; border-bottom: 1px solid #0003;
+}
+.op-group { background: #2b2c31; color: #cfd0d6; font-size: 13px; font-weight: 600; letter-spacing: .025em; }
+.op-column .op-entry { background: var(--op-tint); color: #f4f4f6; font-size: 14px; }
+.op-column .op-muted { color: #a5a6af; background: #292a2e; }
+.op-column .op-entry[aria-pressed=true] { background: #e8e8ec; color: #111114; }
+.op-column .op-entry:is(:hover, :focus-visible) { background: color-mix(in srgb,var(--op-key) 40%,#e6e6ea); color: #101014; }
+.op-entry:focus-visible { box-shadow: inset 0 0 0 2px #101014; }
+.op-empty, .op-vacant { color: #aeb0b9; font-size: 13px; }
+.op-empty { padding: 0 8px; align-self: center; margin: 0; }
+.op-vacant { border: 1px dashed #515259; font-style: italic; }
+.op-help { padding: 9px 12px; background: #2b2c31; border-top: 1px solid #45464c; min-height: 57px; overflow-wrap: anywhere; }
+.op-help strong { font-weight: 600; color: white; }
+.op-help span { display: -webkit-box; color: #babbc1; margin-top: 2px; font-size: 13px; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+@container (max-width: 480px) {
+  .op-column { min-width: 132px; flex-basis: 132px; }
+  .op-title > span { display: none; }
+  .op-title, .op-tools { gap: 5px; }
+  .op-platform button { padding-inline: 8px; }
+  .op-tools input { flex: 1; }
+}

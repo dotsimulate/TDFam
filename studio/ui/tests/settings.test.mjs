@@ -26,6 +26,52 @@ function setup() {
   return { view, studio, live, sent, field, type };
 }
 
+function preview() {
+  const ctx = setup();
+  const { studio, live, view } = ctx;
+  studio.snap.operators = ['simple', 'low', 'high', 'extra'].map(type => ({ id: 'embedded:' + type, type,
+    label: type[0].toUpperCase() + type.slice(1), group: type === 'extra' ? 'Fixed' : '',
+    summary: 'About ' + type, words: type === 'low' ? 'bass' : '' }));
+  view.update({ studio, live });
+  view.click('Groups');
+  return ctx;
+}
+
+test('OP Create follows unsaved family, group, label and platform settings and never sends preview actions', () => {
+  const { view, sent, field, type } = preview();
+  const names = () => view.root.findAll(node => !!node.props['data-op-id']).map(btn => btn.children.join(''));
+  const cols = () => view.root.findAll(node => 'data-group' in node.props).map(col => col.props['data-group']);
+  const search = { 'aria-label': 'Search OP Create' };
+  assert.deepEqual(cols(), ['Basic', 'Filters', 'Fixed', 'Other']);
+  type(search, 'bass');
+  assert.deepEqual(names(), ['Low']);
+  type(search, 'nothing');
+  assert.deepEqual(names(), []);
+  type(search, '');
+  type({ 'aria-label': 'Operator types 1' }, 'simple,high');
+  assert.deepEqual(names(), ['High', 'Simple', 'Low', 'Extra']);
+  view.click('Labels');
+  type({ 'aria-label': 'Find 1' }, 'igh');
+  type({ 'aria-label': 'Replace with 1' }, 'i');
+  assert.equal(names()[0], 'Hi');
+  view.click('Compatibility');
+  view.click('Mac');
+  assert.match(field({ 'aria-label': 'Select simple' }).props.title, /Unavailable on Mac/);
+  view.click('Windows');
+  assert.doesNotMatch(field({ 'aria-label': 'Select simple' }).props.title, /Unavailable/);
+  view.click('Family');
+  type({ id: 'edit-family-name' }, 'Next');
+  view.click('OP Create preview');
+  assert.equal(field({ className: 'op-strip' }).findByType('strong').children[0], 'Next');
+  view.click('Hide preview');
+  assert.deepEqual(names(), []);
+  assert.equal(sent.length, 0);
+  view.click('Discard changes');
+  view.click('OP Create preview');
+  assert.deepEqual(cols(), ['Basic', 'Filters', 'Fixed', 'Other']);
+  view.close();
+});
+
 test('open the assigned callbacks DAT from Menu without saving or discarding a draft', () => {
   const { view, studio, live, sent, type, field } = setup();
   studio.snap.callbacks = { path: '/Wave/actions', target: 'selected-dat' };
