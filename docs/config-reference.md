@@ -28,25 +28,33 @@ labels, groups and menu settings. **Labels** and **Compatibility** also show
 the preview by default. Choose **OP Create preview** on any other settings tab.
 Changing an operator source takes effect after you save.
 
+### Edit group rows
+
 - Click **+ Add operator** in a group to browse the family. To narrow the list,
   type a label, operator type, internal name or keyword. Click a result or use
   the arrow keys and Enter. **Move from** shows which group an operator will
   leave. The list stays open for more choices. Escape closes it. When you
   name a new group, press Enter to open its picker.
+- Drag an operator label within its row or into another group. The line
+  shows where it will land. Drop on **+ Add operator** to put it last.
+  Hold near the top or bottom of the window to scroll. Press Escape to cancel.
+- With a label focused, use **Alt + Left** or **Alt + Right** to reorder it.
+  **Alt + Up** and **Alt + Down** move it to the end of the adjacent group.
+  A locked operator can move within its own group.
 - Click **×** beside a label to remove its mapping. The operator stays in the
   family and follows its folder or the ungrouped settings. A lock marks a
   group set in **Operator Details**.
 - Choose **Edit as text** to paste comma-separated types, including operators
   that are not loaded. **Use picker** switches back.
+
+### Arrange the preview
+
 - Drag a group header or use its arrows to move the column. Empty columns are
   drop targets in the editor. The live dialog skips them.
 - Drag an operator into a column, or click it and choose **Group → New group…**
   or an existing group. **Automatic** clears the mapping and restores the
   folder category or the ungrouped behavior.
-- Drag within a column or use the up and down buttons to set its row order.
-  This switches **Sort** to **Order in Groups** for the family. To return to
-  automatic sorting, choose **Alphabetical** for labels or **By name** for
-  internal names.
+- Drag within a column or use the up and down buttons to change its row order.
 - Search by label, type, internal name or keyword. Use the arrow keys to
   navigate and Enter to select. Clear the search to reorder the full list.
 - Switch between **Windows** and **Mac** to check platform availability.
@@ -56,13 +64,22 @@ Changing an operator source takes effect after you save.
   in its internal name. **Edit rule** jumps to an existing row. This also
   works on operators in the hidden column.
 
+### Sorting and undo
+
+Placing a label among other operators in a group row or reordering a preview
+column's contents switches **Sort** to **Order in Groups** for the family.
+Moving a label into an empty row keeps the current sort setting. To return to
+automatic sorting, choose **Alphabetical** for labels or **By name** for
+internal names.
+
 An operator’s own `OpInfo.op_group` takes priority. You can reorder it within
 that group. To change the group, follow **Operator Details** and edit or clear
 its Group field. Save or discard a draft first so it is safe to leave Settings.
 
-**Undo move** reverses consecutive picker and preview edits. Other form edits,
-imports and saves start a new undo history. Choose **Save family settings** to apply
-the draft, or **Discard changes** to drop it. The preview uses the same
+**Undo move** restores the previous assignment and sort setting for each
+consecutive picker or preview edit. Other form edits, imports and saves start
+a new undo history. Choose **Save family settings**
+to apply the draft, or **Discard changes** to drop it. The preview uses the same
 configuration as [JSON import and export](#json-importexport).
 
 ## Config Tables
