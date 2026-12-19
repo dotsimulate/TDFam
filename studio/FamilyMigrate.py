@@ -122,8 +122,9 @@ class FamilyMigrate:
 		settings = self.studio.op('FamilySettings')
 		if settings is None:
 			raise self.refused('Run scripts/migrations/studio_authoring.py to install the Studio family editor.')
-		if legacy.par['Infocomp'] is not None:
-			raise self.refused('The original family has a custom Infocomp parameter. Resolve the name conflict first.')
+		for key in ('Infocomp', 'Createinfocomp'):
+			if legacy.par[key] is not None:
+				raise self.refused('The original family has a custom %s parameter. Resolve the name conflict first.' % key)
 		name = settings.module.INFO
 		if state['wrap']:
 			spot = (400, 0)
@@ -135,7 +136,8 @@ class FamilyMigrate:
 			info.name = name
 			staged.par.Infocomp.val = staged.relativePath(info)
 		if state['wrap']:
-			settings.module.annotate(staged.parent(), 'family_package', 'Family package', staged.parent().children)
+			self.studio.op('FamilyConfig').module.annotate(staged.parent(), 'family_package', 'Family package',
+			                                              staged.parent().children)
 		state['infoName'] = name
 		return posixpath.dirname(state['destination']).rstrip('/') + '/' + name
 
@@ -183,6 +185,9 @@ class FamilyMigrate:
 			if staged.par.Family.eval() != name:
 				raise self.refused('The family name does not resolve in the template. Use a constant name before migrating.')
 			info_path = self._stage_info(legacy, staged, state) if wrap or package != legacy else ''
+			# In-place migrations keep the internal DATs. The author can choose a sibling later.
+			if not info_path and legacy.par['Infocomp'] is None and legacy.par['Createinfocomp'] is None:
+				self.studio.op('FamilySettings').module.prepare_internal_info(self.studio, staged, self.refused)
 			notes = []
 			if wrap:
 				notes.append('The family path changes. Check scripts and expressions outside the package that use the old path.')

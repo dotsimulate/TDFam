@@ -269,6 +269,9 @@ class OpFamExt(ChainedCallbacksExt, OpFamCreateExt):
     def onParInfocomp(self):
         self.config.sync_tables_to_config()
 
+    def onParCreateinfocomp(self):
+        self.config.create_info_comp()
+
     def onParOpfolder(self):
         self.Properties['operators_folder'] = self.ownerComp.par.Opfolder.eval()
         self._refresh_folder()

@@ -16,9 +16,11 @@ exec(open(project.folder + '/scripts/migrations/studio_authoring.py', encoding='
 The script finds the source-linked development family and Studio. It adds
 the Studio modules for family settings and migration, refreshes stale linked
 Studio sources and stock runtime DATs, copies the five family DATs to a
-sibling `TDXFam_Info` and verifies the link and config. Running it
-again reuses the linked data. It leaves installed user families and releases
-alone. If a sibling already owns that name, check the conflict before retrying.
+sibling `TDXFam_Info` and verifies the link and config. If you already ran
+this script before **Create Info COMP** was added, run it again to add the
+pulse on the Family page. It reuses the linked data and leaves installed user
+families and releases alone. If a sibling already owns that name, check the
+conflict before retrying.
 
 In TD 2023, check that **Settings** shows the new data path. Save the changed
 registry, family and Studio suspects in Private Investigator, then save the
@@ -130,6 +132,10 @@ TDX package can opt into **Move data to TDXFam_Info…** when the sibling name
 is free. Studio checks the stock config reader and DAT Execute callback,
 copies the current data, and verifies the result. It refuses to overwrite
 custom runtime code or file links. Keep the whole package when saving it.
+
+You can also use **Family → Create Info COMP** directly on an updated family.
+It copies the internal data and links a new sibling when **Info COMP** is
+empty or missing. See the [config reference](config-reference.md) for recovery.
 
 ### Editing and adopting operators
 

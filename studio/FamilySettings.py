@@ -10,10 +10,11 @@ import re
 INFO = 'TDXFam_Info'
 INFO_HELP = ('Holds family_info, settings, group_mapping, label_replacements and os_incompatible. '
              'When empty the family uses the DATs inside it.')
-POSITIONS = {'family_info': (0, 0), 'settings': (200, 0), 'group_mapping': (400, 0),
-             'label_replacements': (200, -200), 'os_incompatible': (400, -200)}
+INFO_DATS = ('family_info', 'settings', 'group_mapping', 'label_replacements', 'os_incompatible')
 # Stock v1.0.1 TDX template. Keep custom code (including its comments) intact.
 STOCK_CONFIG = 'f516f16aa1908c8dc2e3b56372527993b08798b691ca7663d9dd2eb5e17c01b0'
+# An earlier authoring migration added the Info COMP link without a native pulse.
+PRE_PULSE_CONFIG = 'ae0363d45a5c5a7135ec1f0c2f18556121a6c08f2a318cc9e318476381c707dd'
 STOCK_WATCH = '92e1367300dbb78d34235a3652a5293b95d9e2da740dc645c401d11d4da4a23b'
 STOCK_MANAGERS = (
 	('OpManager', 'd4b65f082ecbd0a2a551597276c0a35a3be1a3f1b4afdaed7092416ff2bf4232'),
@@ -35,6 +36,7 @@ def prepare_template(studio: COMP, staged: COMP, refused: type) -> None:
 	# mistaken for parameter names. Carry the fixes into clean receiving projects too.
 	sources = [('TDXFamRegistry/' + name, 'Family' + name, stock) for name, stock in STOCK_MANAGERS]
 	sources.extend((('src/config_system', 'FamilyConfig', STOCK_CONFIG),
+	                ('src/config_system', 'FamilyConfig', PRE_PULSE_CONFIG),
 	                ('config_datexec_dat', 'FamilyWatch', STOCK_WATCH)))
 	for path, name, stock in sources:
 		dat = staged.op(path)
@@ -46,11 +48,19 @@ def prepare_template(studio: COMP, staged: COMP, refused: type) -> None:
 		dat.text = module.text
 
 
-def check_info(family: COMP, config: DAT, watch: DAT, refused: type) -> COMP | None:
-	"""The only existing sibling we can use is one the family explicitly owns."""
+def _info_controls(family: COMP, refused: type) -> tuple:
 	par = family.par['Infocomp']
+	pulse = family.par['Createinfocomp']
+	if pulse is not None and (par is None or pulse.style != 'Pulse' or pulse.label != 'Create Info COMP'):
+		raise refused('Resolve the custom Createinfocomp parameter on %s first.' % family.path)
 	if par is not None and (par.style != 'COMP' or par.mode != ParMode.CONSTANT):
 		raise refused('Keep the Info COMP parameter in constant mode before moving family data.')
+	return par, pulse
+
+
+def check_info(family: COMP, config: DAT, watch: DAT, refused: type) -> COMP | None:
+	"""The only existing sibling we can use is one the family explicitly owns."""
+	par, _ = _info_controls(family, refused)
 	linked = par.eval() if par is not None else None
 	if linked is None and par is not None and par.val:
 		raise refused('The Info COMP on %s is missing. Restore the link before moving data.' % family.path)
@@ -58,15 +68,16 @@ def check_info(family: COMP, config: DAT, watch: DAT, refused: type) -> COMP | N
 		raise refused('The Info COMP must be a sibling of %s.' % family.path)
 	if linked is None and family.parent().op(INFO) is not None:
 		raise refused('%s is occupied. No family data was replaced.' % family.parent().op(INFO).path)
-	for path, module, stock in (('src/config_system', config, STOCK_CONFIG), ('config_datexec_dat', watch, STOCK_WATCH)):
+	for path, module, stock in (('src/config_system', config, (STOCK_CONFIG, PRE_PULSE_CONFIG)),
+	                            ('config_datexec_dat', watch, (STOCK_WATCH,))):
 		dat = family.op(path)
 		if dat is None or not dat.isDAT:
 			raise refused('The template is missing %s.' % path)
-		if _hash(dat) != _hash(module) and _hash(dat) != stock:
+		if _hash(dat) != _hash(module) and _hash(dat) not in stock:
 			raise refused('%s has custom code. Use a stock TDXFam_create template to keep those edits safe.' % dat.path)
 		if _hash(dat) != _hash(module) and dat.par['file'] is not None and dat.par.file.eval():
 			raise refused('Reload the linked file on %s before moving family data.' % dat.path)
-	for name in POSITIONS:
+	for name in INFO_DATS:
 		for owner in (family, linked) if linked else (family,):
 			dat = owner.op(name)
 			if not dat or not dat.isDAT or (name != 'family_info' and not dat.isTable):
@@ -76,69 +87,58 @@ def check_info(family: COMP, config: DAT, watch: DAT, refused: type) -> COMP | N
 	return linked
 
 
-def annotate(owner: COMP, name: str, title: str, children: list) -> None:
-	"""Copy the stock annotation without stealing keyboard focus."""
-	master = getattr(op, 'TDAnnotate', None)
-	if not children or not master or not master.op('annotate'):
-		return
-	box = owner.copy(master.op('annotate'), name=name)
-	box.utility = True
-	box.par.Titletext = title
-	box.nodeX = min(c.nodeX for c in children) - 70
-	box.nodeY = min(c.nodeY for c in children) - 70
-	box.nodeWidth = max(c.nodeX + c.nodeWidth for c in children) - box.nodeX + 70
-	box.nodeHeight = max(c.nodeY + c.nodeHeight for c in children) - box.nodeY + 170
+def prepare_internal_info(studio: COMP, family: COMP, refused: type) -> None:
+	"""An unwrapped migration can use internal data even with an older or custom runtime."""
+	for path, module in (('src/config_system', 'FamilyConfig'), ('config_datexec_dat', 'FamilyWatch')):
+		dat, current = family.op(path), studio.op(module)
+		if not dat or not current or _hash(dat) != _hash(current):
+			return
+	install_info_controls(family, refused)
+
+
+def install_info_controls(family: COMP, refused: type) -> None:
+	"""The same Family page and live DAT targets work with or without a sibling."""
+	par, pulse = _info_controls(family, refused)
+	if par is None:
+		par = family.par.Opcomp.page.appendCOMP('Infocomp', label='Info COMP', replace=False)[0]
+		par.order = family.par.Opcomp.order - 0.5
+		par.help = INFO_HELP
+	if pulse is None:
+		par.startSection = True
+		pulse = par.page.appendPulse('Createinfocomp', label='Create Info COMP', replace=False)[0]
+		pulse.order = par.order + 0.25
+		pulse.help = ('Copy the five internal family DATs to a new sibling and link it here. '
+		              'Clear Info COMP first to make another copy. Existing COMPs stay unchanged.')
+	enable = 'me.par.Infocomp.mode == ParMode.CONSTANT and me.par.Infocomp.eval() is None'
+	if pulse.enableExpr != enable:
+		pulse.enableExpr = enable
+	watcher = family.op('config_datexec_dat')
+	expr = ("' '.join((parent().par.Infocomp.eval() or parent()).path + '/' + n for n in %r)"
+	        % (INFO_DATS,))
+	if watcher.par.dat.expr != expr:
+		watcher.par.dat.expr = expr
+	watcher.par.dat.mode = ParMode.EXPRESSION
 
 
 def attach_info(studio: COMP, family: COMP, spot: tuple, refused: type) -> COMP:
 	"""Create from the original values once. Replaying only updates wiring and stock code."""
 	config, watch = studio.op('FamilyConfig'), studio.op('FamilyWatch')
-	if config is None or watch is None:
+	if config is None or watch is None or not hasattr(config.module, 'create_info_comp'):
 		raise refused('Run scripts/migrations/studio_authoring.py to install the Studio family editor.')
 	linked = check_info(family, config, watch, refused)
-	owner = linked or family.parent().create(baseCOMP, INFO)
-	try:
-		if not linked:
-			owner.nodeX, owner.nodeY = spot
-			owner.comment = 'Edit these DATs here or in Studio. Callbacks can use ExportConfig and ImportConfig.'
-			for name, position in POSITIONS.items():
-				dat = owner.copy(family.op(name), name=name)
-				dat.nodeX, dat.nodeY = position
-				dat.expose = True
-				dat.tags.clear()
-				if config.module.contents(dat) != config.module.contents(family.op(name)):
-					raise refused('The copy of %s lost data.' % name)
-			annotate(owner, 'family_data', 'Family settings', owner.children)
-		for path, module in (('src/config_system', config), ('config_datexec_dat', watch)):
-			dat = family.op(path)
-			if _hash(dat) != _hash(module):
-				dat.text = module.text
-		par = family.par['Infocomp']
-		if par is None:
-			page = family.par.Opcomp.page
-			par = page.appendCOMP('Infocomp', label='Info COMP', replace=False)[0]
-			par.order = family.par.Opcomp.order - 0.5
-			par.help = INFO_HELP
-		if not linked:
-			par.val = family.relativePath(owner)
-		if par.eval() != owner:
-			raise refused('The family could not resolve its Info COMP.')
-		watcher = family.op('config_datexec_dat')
-		expr = ("' '.join((parent().par.Infocomp.eval() or parent()).path + '/' + n for n in %r)"
-		        % (tuple(POSITIONS),))
-		if watcher.par.dat.expr != expr:
-			watcher.par.dat.expr = expr
-		watcher.par.dat.mode = ParMode.EXPRESSION
-		for name in POSITIONS:
-			# Retain a hidden, readable fallback for old registries and detached .tox files.
+	install_info_controls(family, refused)
+	for path, module in (('src/config_system', config), ('config_datexec_dat', watch)):
+		dat = family.op(path)
+		if _hash(dat) != _hash(module):
+			dat.text = module.text
+	if linked:
+		for name in INFO_DATS:
 			family.op(name).expose = False
-		return owner
-	except Exception:
-		if not linked:
-			if family.par['Infocomp'] is not None and family.par.Infocomp.eval() == owner:
-				family.par.Infocomp = ''
-			owner.destroy()
-		raise
+		return linked
+	try:
+		return config.module.create_info_comp(family, spot)
+	except Exception as exc:
+		raise refused('Could not create the Info COMP. %s' % exc) from exc
 
 
 # The authoring controls a developer can change after the creation wizard.
@@ -200,7 +200,9 @@ def move_info(store, studio, maker, expected: str) -> COMP:
 		raise store.refused('The DAT Execute target is driven externally. Keep this family’s current layout.')
 	mode, expression, value = target.mode, target.expr, target.val
 	had_par = family.par['Infocomp'] is not None
-	exposed = [(family.op(name), family.op(name).expose) for name in POSITIONS]
+	section = family.par.Infocomp.startSection if had_par else False
+	had_pulse = family.par['Createinfocomp'] is not None
+	exposed = [(family.op(name), family.op(name).expose) for name in INFO_DATS]
 	sources = [(dat, dat.text) for dat in (family.op('src/config_system'), watcher)]
 	info = None
 	try:
@@ -220,6 +222,10 @@ def move_info(store, studio, maker, expected: str) -> COMP:
 		for dat, source in sources:
 			if dat.text != source:
 				dat.text = source
+		if not had_pulse and family.par['Createinfocomp'] is not None:
+			family.par.Createinfocomp.destroy()
+		if had_par:
+			family.par.Infocomp.startSection = section
 		if not had_par and family.par['Infocomp'] is not None:
 			family.par.Infocomp.destroy()
 		if info is not None and info.valid:

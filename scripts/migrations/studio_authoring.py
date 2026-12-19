@@ -20,7 +20,9 @@ def _stock_reloads(family, helpers, file_of, load):
     digest = helpers['_hash']
     targets = [
         ('src/config_system', 'src/config_system.py', helpers['STOCK_CONFIG']),
+        ('src/config_system', 'src/config_system.py', helpers['PRE_PULSE_CONFIG']),
         ('OpFamExt', 'OpFamExt.py', '2f4c65a3fb4ac99a000bf678c38097fac0ea3e766e18600546243a0764c9b4b3'),
+        ('OpFamExt', 'OpFamExt.py', 'c0317de72d6625783fd34d4a75b5a67f509108c0f64b8db46fb902a5ca39e03f'),
         ('pre_release', 'pre_release.py', '202d59b035506cfbf95a4bc6d1c0ad70b9e491e79057ff3a4e94ce5c6e4a0b51'),
         ('TDXFamRegistry/OpFamRegistryExt', 'OpFamRegistry/OpFamRegistryExt.py',
          'a9e4a8c0f77865ae5ba617dc0fcbd1b8639355fa589ffec84d2d2342d5c79bbf'),
@@ -114,7 +116,7 @@ def migrate_studio_authoring(dry_run: bool = DRY_RUN) -> dict:
     plan = dict(family=family.path, studio=studio.path, add=[m[0] for m in modules if not studio.op(m[0])],
                 reload=[dat.path for dat in refresh] + [studio.op(m[0]).path for m in modules if studio.op(m[0])],
                 info=current.path if current else family.parent().path.rstrip('/') + '/' + helpers['INFO'],
-                create=current is None, position=spot)
+                create=current is None, position=spot, addPulse=family.par['Createinfocomp'] is None)
     if not registry.children:
         plan['checkOnLoad'] = registry.path
     print('[Studio authoring] %s%s' % ('Preview ' if dry_run else '', plan))
@@ -132,6 +134,8 @@ def migrate_studio_authoring(dry_run: bool = DRY_RUN) -> dict:
             raise RuntimeError('Wait for the development registry to load, then rerun the script before saving.')
         reload_stock()
     family.ext.OpFamExt.config.sync_tables_to_config()
+    if family.par['Createinfocomp'] is None or not hasattr(family.ext.OpFamExt, 'onParCreateinfocomp'):
+        raise RuntimeError('Create Info COMP is not wired. Check the linked family sources before saving.')
     if family.par.Infocomp.eval() != info or family.ExportConfig() != studio.op('FamilyConfig').module.read_document(family):
         raise RuntimeError('Config verification failed. Check the linked config_system DAT before saving.')
     print('[Studio authoring] Ready. The family now reads ' + info.path + '.')

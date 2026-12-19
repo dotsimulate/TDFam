@@ -4,7 +4,7 @@ from pathlib import Path
 import runpy
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace as NS
-from unittest.mock import Mock
+from unittest.mock import Mock, create_autospec
 
 from studio_menu import Op, Pars, refused
 
@@ -69,8 +69,10 @@ def test_migrate():
         lookup.FAMREGISTRY = registry
         env = dict(op=lookup, ParMode=MODE, project=NS(folder=folder), tdu=NS(validName=lambda name: name))
         layout = NS(**runpy.run_path('studio/FamilyLayout.py', init_globals=env))
-        settings = NS(INFO='TDXFam_Info', annotate=Mock(), attach_info=Mock(return_value=NS(name='TDXFam_Info')))
-        studio.op = lambda name: NS(module=settings if name == 'FamilySettings' else layout)
+        annotate = create_autospec(runpy.run_path('install_scripts/src/config_system.py')['annotate'])
+        settings = NS(INFO='TDXFam_Info', annotate=annotate, prepare_internal_info=Mock(),
+                      attach_info=Mock(return_value=NS(name='TDXFam_Info')))
+        studio.op = lambda name: NS(module=settings if name in ('FamilySettings', 'FamilyConfig') else layout)
         source = runpy.run_path('studio/FamilySource.py', init_globals=env)['FamilySource'](studio, {}, ValueError, lambda *a: (200, 200))
         source.Downloaded = lambda: {}
         @contextmanager
@@ -92,11 +94,13 @@ def test_migrate():
         assert migrator._shortcuts(registry, 'OLD') == {'ctrl.b': {('OLD', 'box'): 'Bypass'}}
         old.op('default_callbacks').text += '\n# edited by the author'
         plan = preview()
+        settings.prepare_internal_info.assert_called_once()
         assert 'default_callbacks' in plan['tables'] and plan['callbacks'].endswith('/default_callbacks')
         assert plan['installed'] and plan['package'] == old.path and plan['folder'] == 'operators/live'
         assert not Path(plan['backup']).exists()
         # A wrapper is optional and its changed paths are part of the review, even on a legacy project.
         wrapped = migrator.Check(old, str(template), wrap=True)
+        assert annotate.call_args.args[1:3] == ('family_package', 'Family package')
         assert wrapped['package'] == '/work/OLD' and wrapped['destination'] == '/work/OLD/OLD_FAM'
         assert wrapped['info'] == '/work/OLD/TDXFam_Info'
         assert wrapped['callbacks'] == '/work/OLD/OLD_FAM/default_callbacks'

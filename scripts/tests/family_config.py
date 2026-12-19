@@ -1,9 +1,13 @@
 """Exercise the same five DATs through callback, Studio and legacy layouts."""
+from copy import deepcopy
 from pathlib import Path
 import json
 import runpy
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace as NS
+from unittest.mock import Mock
+
+from studio_menu import Op, Pars, par, refused
 
 
 class Dat:
@@ -70,6 +74,16 @@ def test_template():
     newer = modules['TDXFamRegistry/OpManager'] = script('old code')
     prepare(studio, staged, ValueError)
     assert newer.text == 'old code'
+    controls = Mock()
+    internal = api['prepare_internal_info']
+    internal.__globals__['install_info_controls'] = controls
+    modules['config_datexec_dat'] = studio.op('FamilyWatch')
+    modules['src/config_system'] = script('custom config')
+    internal(studio, staged, ValueError)
+    controls.assert_not_called()
+    modules['src/config_system'] = studio.op('FamilyConfig')
+    internal(studio, staged, ValueError)
+    controls.assert_called_once_with(staged, ValueError)
 
 
 def test_linked_sources():
@@ -86,6 +100,8 @@ def test_linked_sources():
 
     synced = True
     assert reloads() == [dat]
+    helpers['PRE_PULSE_CONFIG'], helpers['STOCK_CONFIG'] = helpers['STOCK_CONFIG'], 'different'
+    assert reloads() == [dat]  # replay the previous version of studio_authoring.py
     assert not reloads(source=dat.text)
     assert not reloads(link='custom.py')
     synced = False
@@ -93,6 +109,71 @@ def test_linked_sources():
     synced = True
     dat.text += '\n# user modification'
     assert not reloads()
+
+
+def test_info_pulse():
+    mode, ui = NS(CONSTANT='constant'), Mock()
+    env = dict(ParMode=mode, ui=ui, baseCOMP=object, op=NS())
+    api = runpy.run_path('install_scripts/src/config_system.py', init_globals=env)
+    network = Op('/package')
+    occupied = Op('/package/TDXFam_Info', network)
+    occupied.OPType, occupied.nodeX, occupied.nodeY = 'baseCOMP', 200, 0
+    occupied.nodeWidth, occupied.nodeHeight = 160, 130
+    family = Family(api)
+    family.path, family.nodeX, family.nodeY = '/package/family', 0, 0
+    family.parent = lambda: network
+    family.relativePath = lambda target: target.name
+    link = NS(mode=mode.CONSTANT, val='', style='COMP', eval=lambda: network.op(link.val))
+    family.par = Pars(Infocomp=link, Createinfocomp=NS(isPulse=True, label='Create Info COMP'))
+    family.op('settings').appendRow(['user', 'two\twords'])
+    for name in api['DATA']:
+        dat = family.op(name)
+        dat.isDAT, dat.expose, dat.par, dat.tags = True, True, Pars(), {'tracked'}
+
+    def create(kind, name):
+        assert network.op(name) is None
+        comp = Op('/package/' + name, network)
+        comp.destroy = lambda: network.children.remove(comp)
+        def copy(source, name):
+            dat = deepcopy(source)
+            dat.name = name
+            comp.children.append(dat)
+            if broken and name == 'settings':
+                dat.clear()
+            return dat
+        comp.copy = copy
+        return comp
+
+    network.create = create
+    installer = NS(ownerComp=family)  # 1.0.1 dispatcher without a built-in handler
+    manager = api['ConfigManager'](installer)
+    manager.ensure_tables_exist()
+    broken = False
+    installer.onParCreateinfocomp()
+    ui.messageBox.assert_not_called()
+    owner = link.eval()
+    assert (owner.name, owner.nodeX, owner.nodeY) == ('TDXFam_Info2', 400, 0)
+    assert network.op('TDXFam_Info') is occupied and not occupied.children
+    assert api['read_document'](family)['settings'] == {'user': 'two\twords'}
+    assert all(not family.op(n).expose and owner.op(n).expose and not owner.op(n).tags for n in api['DATA'])
+    installer.onParCreateinfocomp()
+    assert link.eval() is owner and len(network.children) == 2
+    ui.undo.endBlock.assert_called_once()
+    owner.destroy()
+    broken = True
+    refused(lambda: api['create_info_comp'](family), 'lost data')
+    assert network.children == [occupied] and link.val == 'TDXFam_Info2'
+    broken = False
+    installer.onParCreateinfocomp()
+    assert link.eval() is not owner and link.eval().name == 'TDXFam_Info2'
+    link.val = ''
+    link.mode = 'expression'
+    refused(lambda: api['create_info_comp'](family), 'constant mode')
+    link.mode = mode.CONSTANT
+    family.op('settings').path = 'settings'
+    family.op('settings').par.file = par('external.tsv')
+    refused(lambda: api['create_info_comp'](family), 'Unlink')
+    assert len(network.children) == 2
 
 
 def test_config():
@@ -165,5 +246,6 @@ def test_config():
 if __name__ == '__main__':
     test_template()
     test_linked_sources()
+    test_info_pulse()
     test_config()
-    print('Passed stock template guards, internal and sibling config, callback edits, JSON, legacy tables and rollback')
+    print('Passed stock template guards, Create Info COMP, sibling config, callback edits, JSON, legacy tables and rollback')

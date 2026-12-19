@@ -19,6 +19,8 @@ HEADERS = {
 TABLES = ('group_mapping', 'label_replacements', 'os_incompatible')
 DATA = (*HEADERS, 'family_info')
 DEFAULT_INFO = {'summary': '', 'doc_url': '', 'support_url': '', 'PopMenu': []}
+INFO_POSITIONS = {'family_info': (0, 0), 'settings': (200, 0), 'group_mapping': (400, 0),
+                  'label_replacements': (200, -200), 'os_incompatible': (400, -200)}
 
 
 def info_comp(family: COMP) -> COMP:
@@ -45,6 +47,84 @@ def write(dat: DAT, data: list | str) -> None:
         dat.clear()
         for row in data:
             dat.appendRow(row)
+
+
+def annotate(owner: COMP, name: str, title: str, children: list) -> None:
+    """Copy the stock annotation without stealing keyboard focus."""
+    master = getattr(op, 'TDAnnotate', None)
+    if not children or not master or not master.op('annotate'):
+        return
+    box = owner.copy(master.op('annotate'), name=name)
+    box.utility = True
+    box.par.Titletext = title
+    box.nodeX = min(c.nodeX for c in children) - 70
+    box.nodeY = min(c.nodeY for c in children) - 70
+    box.nodeWidth = max(c.nodeX + c.nodeWidth for c in children) - box.nodeX + 70
+    box.nodeHeight = max(c.nodeY + c.nodeHeight for c in children) - box.nodeY + 170
+
+
+def _info_spot(family: COMP) -> tuple:
+    siblings = [c for c in family.parent().children if c.OPType != 'annotateCOMP']
+    for row in range(12):
+        y = round(family.nodeY / 200) * 200 - row * 200
+        for column in range(1, 7):
+            x = (round(family.nodeX / 200) + column) * 200
+            if not any(x < c.nodeX + c.nodeWidth + 20 and x + 180 > c.nodeX
+                       and y < c.nodeY + c.nodeHeight + 20 and y + 150 > c.nodeY for c in siblings):
+                return x, y
+    raise ValueError('Make space beside the family for an Info COMP.')
+
+
+def create_info_comp(family: COMP, spot: tuple | None = None) -> COMP:
+    """Shared by the Family pulse and Studio. Only ever write to a new sibling."""
+    par = family.par.Infocomp
+    if par.mode != ParMode.CONSTANT:
+        raise ValueError('Set Info COMP to constant mode before creating one.')
+    linked = par.eval()
+    if linked is not None:
+        return linked
+    old_path = par.val or ''  # An unresolved authored path must survive a failed attempt.
+    sources = {}
+    for name in INFO_POSITIONS:
+        dat = family.op(name)
+        if not dat or not dat.isDAT or (name != 'family_info' and not dat.isTable):
+            raise ValueError('Missing or incompatible %s in %s.' % (name, family.path))
+        if dat.par['file'] is not None and dat.par.file.eval():
+            raise ValueError('Unlink the file on %s before copying it.' % dat.path)
+        sources[name] = (dat, dat.expose)
+
+    parent_comp = family.parent()
+    spot = spot or _info_spot(family)
+    name, number = 'TDXFam_Info', 1
+    if old_path.startswith(name) and old_path[len(name):].isdigit() and not parent_comp.op(old_path):
+        name = old_path
+    while parent_comp.op(name):
+        number += 1
+        name = 'TDXFam_Info%d' % number
+    owner = parent_comp.create(baseCOMP, name)
+    try:
+        owner.nodeX, owner.nodeY = spot
+        owner.comment = 'Edit these DATs here or in Studio. Callbacks can use ExportConfig and ImportConfig.'
+        for name, (source, _) in sources.items():
+            dat = owner.copy(source, name=name)
+            dat.nodeX, dat.nodeY = INFO_POSITIONS[name]
+            dat.expose = True
+            dat.tags.clear()
+            if contents(dat) != contents(source):
+                raise ValueError('The copy of %s lost data.' % name)
+        annotate(owner, 'family_data', 'Family settings', owner.children)
+        par.val = family.relativePath(owner)
+        if par.eval() != owner:
+            raise ValueError('The family could not resolve its Info COMP.')
+        for source, _ in sources.values():
+            source.expose = False
+        return owner
+    except Exception:
+        par.val = old_path
+        for source, visible in sources.values():
+            source.expose = visible
+        owner.destroy()
+        raise
 
 
 def read_info(dat: DAT | None) -> dict:
@@ -153,6 +233,21 @@ class ConfigManager:
         self.ownerComp = installer.ownerComp
         self._syncing = False
 
+    def create_info_comp(self) -> None:
+        """Native pulse handler. No Studio or installed registry is required."""
+        par = self.ownerComp.par['Infocomp']
+        if par is None or par.style != 'COMP' or par.eval() is not None:
+            return
+        try:
+            ui.undo.startBlock('Create Info COMP')
+            try:
+                owner = create_info_comp(self.ownerComp)
+            finally:
+                ui.undo.endBlock()
+            ui.status = 'Created ' + owner.path
+        except Exception as exc:
+            ui.messageBox('Create Info COMP', str(exc), buttons=['OK'])
+
     def _sync(self, name: str) -> None:
         dat = data_dat(self.ownerComp, name)
         if name in HEADERS:
@@ -200,6 +295,13 @@ class ConfigManager:
     def ensure_tables_exist(self) -> None:
         for name in HEADERS:
             self._ensure(name)
+        # Stock 1.0.1 dispatches pulses by method name. Studio can upgrade the
+        # config DAT without replacing an author's main extension.
+        pulse = getattr(self.ownerComp.par, 'Createinfocomp', None)
+        if (pulse is not None and pulse.isPulse and pulse.label == 'Create Info COMP'
+                and self.ownerComp.op('TDXFamRegistry')
+                and not hasattr(self.installer, 'onParCreateinfocomp')):
+            self.installer.onParCreateinfocomp = self.create_info_comp
 
     def ensure_table_headers(self) -> None:
         table = data_dat(self.ownerComp, 'label_replacements')

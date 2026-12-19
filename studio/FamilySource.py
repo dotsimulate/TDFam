@@ -338,7 +338,7 @@ class FamilySource:
 				family.par.Opcomp = masters
 			settings = self.studio.op('FamilySettings')
 			info = settings.module.attach_info(self.studio, family, (400, 0), self.refused)
-			settings.module.annotate(holder, 'family_package', 'Family package', holder.children)
+			self.studio.op('FamilyConfig').module.annotate(holder, 'family_package', 'Family package', holder.children)
 			spot = self.free_spot(network, holder.nodeWidth, holder.nodeHeight, 0, 0)
 			package = network.copy(holder, name=plan['package'])
 			try:

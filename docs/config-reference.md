@@ -12,6 +12,14 @@ the family for older registries. Edit the linked DATs or use `ImportConfig`.
 When the link is empty or absent, the family uses its internal DATs. Older
 runtimes may require a recook after direct edits.
 
+On the **Family** parameter page, pulse **Create Info COMP** under **Info COMP**
+to copy the five internal DATs into a sibling and link it. This works without
+Studio. An existing sibling stays untouched, so a second family in the same
+network can get `TDXFam_Info2`. The pulse is disabled while a COMP is linked.
+If you delete the linked COMP, pulse again to rebuild it from the internal
+copies. To keep the current sibling and make another copy, clear **Info COMP**
+first. Save the enclosing package so the link travels with the family.
+
 ## Config Tables
 
 ### `settings`
@@ -119,6 +127,7 @@ The initial `family_info` document has four standard fields.
 | `Opcomp` | Embedded operator source container. |
 | `Opfolder` | External `.tox` source folder. |
 | `Infocomp` | Optional sibling holding all five family DATs. Keep it inside the release package. |
+| `Createinfocomp` | Creates and links a sibling from the internal DATs if the link is empty or missing. |
 | `Namingconvention` | Regex used to parse file-based operator names and versions. |
 | `Compatibletypes` | Family-level append/connect compatibility types. |
 | `Ensuremanifests` | Validates embedded manifests and updates existing external manifest JSON entries. |
