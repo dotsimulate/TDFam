@@ -170,6 +170,34 @@ def _callback_names(text: str) -> tuple:
 	             and (s.is_assigned() or s.is_imported())), ''
 
 
+# The preview, clipboard and DAT use the same templates. Keep the example
+# commented so a newly assigned callback does nothing until the author edits it.
+_SETTING_EXAMPLE = (
+	"    #\n"
+	"    # Example using a saved family setting\n"
+	"    # settings = info['ownerComp'].Config['settings']\n"
+	"    # folder = settings.get('output_folder')\n"
+)
+_CALLBACK_TEMPLATES = {
+	'menu': (
+		"def {name}(info):\n"
+		"    # info['item'] is the clicked menu label.\n"
+		"    # info['opType'] is the operator type in OP Create.\n"
+		"    # info['opLabel'] is the operator's display name.\n"
+		"    # info['menuEntry'] holds the original menu entry.\n"
+		+ _SETTING_EXAMPLE + "    pass"
+	),
+	'shortcut': (
+		"def {name}(info):\n"
+		"    # Runs once per matching selected operator.\n"
+		"    # info['op'] is the selected operator.\n"
+		"    # info['shortcut'] is the key combination, e.g. 'ctrl.r'.\n"
+		"    # info['opType'] is the operator type.\n"
+		+ _SETTING_EXAMPLE + "    pass"
+	),
+}
+
+
 def _callback_target(family: COMP) -> tuple:
 	"""Resolve the parameter once. Callback edits have a separate stamp from the settings draft."""
 	par = family.par['Callbackdat']
@@ -185,7 +213,7 @@ def _callback_target(family: COMP) -> tuple:
 	# Offer a clipboard snippet instead of overwriting either side.
 	file = dat.par.file.eval() or getattr(dat, 'editingFile', None) or ''
 	return dat, dict(path=dat.path, target=target, names=names, issue=issue, manual=bool(file),
-	                 stamp=_stamp([target, text, str(file)]))
+	                 templates=_CALLBACK_TEMPLATES, stamp=_stamp([target, text, str(file), _CALLBACK_TEMPLATES]))
 
 
 def callbacks(family: COMP) -> dict:
@@ -211,7 +239,7 @@ def edit_callbacks(store, target: str) -> None:
 
 
 def define_callback(store, message: dict, change_type) -> tuple:
-	"""Only accept a function name from the page. Generate the entire definition here."""
+	"""Only accept a function name and template kind from the page, never Python source."""
 	dat, current = _checked_callbacks(store, message.get('target'))
 	name = message.get('name')
 	if (not isinstance(name, str) or not name.startswith('on') or name == 'on' or not name.isidentifier()
@@ -223,7 +251,14 @@ def define_callback(store, message: dict, change_type) -> tuple:
 		raise store.refused('%s is already in %s. Use Edit callbacks.' % (name, dat.path))
 	if message.get('stamp') != current['stamp'] or message.get('copy') is not current['manual']:
 		raise store.refused('The callback script changed. Review the definition again.')
-	stub = 'def %s(info):\n    pass\n' % name
+	if 'kind' in message:
+		kind = message['kind']
+		if not isinstance(kind, str) or kind not in _CALLBACK_TEMPLATES:
+			raise store.refused('Choose a menu or shortcut callback.')
+		stub = _CALLBACK_TEMPLATES[kind].format(name=name) + '\n'
+	else:
+		# Older Studio pages previewed a plain definition without a kind.
+		stub = 'def %s(info):\n    pass\n' % name
 	if current['manual']:
 		ui.clipboard = stub
 		return dat, None

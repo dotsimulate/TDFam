@@ -61,13 +61,14 @@ def test_preview_and_undo():
     settings, store, dat = setup()
     studio = studio_for(settings, store)
     before = dat.text = '# 留める\r\nraise Exception("Do not execute me")'
-    message = request(settings, store)
+    message = dict(request(settings, store), kind='menu')
+    preview = settings.callbacks(store.family)['templates']['menu'].format(name='onWave')
     studio._onDefinecallbackMessage('page', message)
     dat.par.edit.pulse.assert_called_once_with()
     studio._recordEdits.assert_called_once()
     changes, = studio._recordEdits.call_args.args
     assert studio._send.call_args.args[1]['undo']
-    assert dat.text == before + '\r\n\r\n\r\ndef onWave(info):\r\n    pass\r\n'
+    assert dat.text == before + '\r\n\r\n\r\n' + preview.replace('\n', '\r\n') + '\r\n'
     assert settings.callbacks(store.family)['names'] == ('onWave',)
     refused(lambda: studio._onDefinecallbackMessage('page', message), 'already in')
     assert operators.restore(changes, True) == 0 and dat.text == before
@@ -75,6 +76,48 @@ def test_preview_and_undo():
     later = dat.text = dat.text.replace('pass', 'return info')
     assert operators.restore(changes, True) == 1 and dat.text == later
     dat.par.edit.pulse.assert_called_once_with()
+
+
+def test_commented_templates():
+    for kind, fields, other in (
+        ('menu', ('item', 'opType', 'opLabel', 'menuEntry'), 'shortcut'),
+        ('shortcut', ('shortcut', 'op', 'opType'), 'item'),
+    ):
+        for copy in (False, True):
+            settings, store, dat = setup()
+            ui = NS(clipboard='unchanged')
+            settings.define_callback.__globals__['ui'] = ui
+            dat.text = ''
+            if copy:
+                dat.par.file = par('linked.py')
+            preview = settings.callbacks(store.family)['templates'][kind].format(name='onWave')
+            assert preview.startswith('def onWave(info):\n') and preview.endswith('\n    pass')
+            assert all(line.startswith('    #') for line in preview.splitlines()[1:-1])
+            assert all("info['%s']" % key in preview for key in fields)
+            assert "info['%s']" % other not in preview
+            assert "info['ownerComp'].Config['settings']" in preview
+            assert "settings.get('output_folder')" in preview
+            message = dict(request(settings, store), kind=kind, template='raise Exception("untrusted")')
+            studio_for(settings, store)._onDefinecallbackMessage('page', message)
+            assert dat.text == ('' if copy else preview + '\n')
+            assert ui.clipboard == (preview + '\n' if copy else 'unchanged')
+            # A generated callback is a no-op, even with no settings or selection.
+            scope = {}
+            exec(compile(preview, '<preview>', 'exec'), scope)
+            assert scope['onWave']({}) is None
+
+
+def test_invalid_kind_and_updated_template():
+    settings, store, dat = setup()
+    studio = studio_for(settings, store)
+    message = request(settings, store)
+    for kind in (None, '', ['menu'], 'arbitrary'):
+        refused(lambda: studio._onDefinecallbackMessage('page', dict(message, kind=kind)), 'menu or shortcut')
+    settings._CALLBACK_TEMPLATES['menu'] += '\n    # Changed after review'
+    refused(lambda: studio._onDefinecallbackMessage('page', dict(message, kind='menu')), 'script changed')
+    assert dat.text == '# Preserved\n'
+    dat.par.edit.pulse.assert_not_called()
+    studio._recordEdits.assert_not_called()
 
 
 def test_existing_names_and_invalid_source():
@@ -161,8 +204,10 @@ def test_copy_only():
 if __name__ == '__main__':
     test_open()
     test_preview_and_undo()
+    test_commented_templates()
+    test_invalid_kind_and_updated_template()
     test_existing_names_and_invalid_source()
     test_review_targets()
     test_editor_unavailable()
     test_copy_only()
-    print('Passed editor targeting, definition checks, stale review, undo and linked-file clipboard tests')
+    print('Passed menu and shortcut comments, preview parity, editor targeting, stale review, undo and clipboard tests')
