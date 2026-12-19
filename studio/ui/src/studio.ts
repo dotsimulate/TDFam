@@ -229,6 +229,46 @@ export interface MigrationPlan {
   notes: string[];
 }
 
+export interface FamilyValues {
+  Family: string;
+  Version: string;
+  Colorr: number;
+  Colorg: number;
+  Colorb: number;
+  Index?: number;
+  Compatibletypes?: string;
+  Installonstart?: boolean;
+  Colorfileops?: boolean;
+  Enforceopcolors?: boolean;
+  Opcomp: string;
+  Opfolder: string;
+}
+
+export interface MenuEntry {
+  label: string;
+  callback?: string;
+  disabled?: boolean;
+}
+
+export interface Compatibility { windows: number; mac: number; exclude: number }
+export interface FamilyConfig {
+  family_info: { summary?: string; doc_url?: string; support_url?: string; PopMenu?: MenuEntry[] };
+  settings: Record<string, string>;
+  tables: {
+    group_mapping: Record<string, string[]>;
+    label_replacements: Record<string, string>;
+    os_incompatible: Record<string, Compatibility>;
+  };
+}
+
+export interface Settings {
+  stamp: string;
+  info: string;
+  locked: (keyof FamilyValues)[];
+  values: FamilyValues;
+  config: FamilyConfig;
+}
+
 export interface Snap {
   families: string[];
   choices: { name: string; path: string; legacy: boolean; installed: boolean }[];
@@ -244,6 +284,8 @@ export interface Snap {
   /** Puts the problem right in one step, if that is possible. */
   fix: Fix | null;
   warning: string;
+  settings?: Settings;
+  settingsProblem?: string;
   groups: string[];
   operators: Operator[];
 }

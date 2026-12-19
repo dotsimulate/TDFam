@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import hashlib
+import json
+import os
+import re
 
 INFO = 'TDXFam_Info'
 INFO_HELP = ('Holds family_info, settings, group_mapping, label_replacements and os_incompatible. '
@@ -113,3 +116,189 @@ def attach_info(studio: COMP, family: COMP, spot: tuple, refused: type) -> COMP:
 				family.par.Infocomp = ''
 			owner.destroy()
 		raise
+
+
+# The authoring controls a developer can change after the creation wizard.
+FIELDS = ('Family', 'Version', 'Colorr', 'Colorg', 'Colorb', 'Index', 'Compatibletypes',
+          'Opcomp', 'Opfolder', 'Installonstart', 'Colorfileops', 'Enforceopcolors')
+COLORS = ('Colorr', 'Colorg', 'Colorb')
+TOGGLES = ('Installonstart', 'Colorfileops', 'Enforceopcolors')
+
+
+def _stamp(value: object) -> str:
+	# Order matters for group columns and replacement rules.
+	return hashlib.sha256(json.dumps(value, ensure_ascii=False).encode()).hexdigest()
+
+
+def _validate_menu(info: dict) -> None:
+	entries = info.get('PopMenu', [])
+	if (not isinstance(entries, list) or any(not isinstance(item, dict)
+			or not isinstance(item.get('label'), str) for item in entries)):
+		raise ValueError('family_info.PopMenu needs a list of items with labels.')
+
+
+def describe(store, config) -> dict:
+	"""The comparison stamp covers live DATs, including changes made by callbacks."""
+	family = store.family
+	values, locked = {}, []
+	for name in FIELDS:
+		par = family.par[name]
+		if par is None:
+			continue
+		if par.mode != ParMode.CONSTANT:
+			locked.append(name)
+		value = par.eval()
+		values[name] = (value.path if value else '') if par.isOP else value
+	owner = config.info_comp(family)
+	result = dict(values=values, locked=locked, info=owner.path, config=config.read_document(family))
+	_validate_menu(result['config']['family_info'])
+	result['stamp'] = _stamp([family.id, owner.id, store.package.path, result])
+	return result
+
+
+def _config_patch(config, original: dict, document: dict) -> dict:
+	"""Only write the sections the user edited. Preserve order and unknown fields."""
+	data = config.changes(document)
+	_validate_menu(data.get('family_info', {}))
+	current = config.changes(original)
+	tables, patch = {}, {}
+	for name, values in data.items():
+		if _stamp(values) != _stamp(current.get(name)):
+			(tables if name in config.TABLES else patch)[name] = values
+	if tables:
+		patch['tables'] = tables
+	return patch
+
+
+def _masters(store, path: str) -> COMP | None:
+	if not path or path == '@new':
+		return None
+	target = op(path)
+	if (target is None or not target.isCOMP or target in (store.family, store.package)
+			or not store.layout.contains(store.package, target) or store.layout.is_family(target)
+			or store.layout.contains(target, store.family)):
+		raise store.refused('Choose an operators COMP inside this package, or create one.')
+	if target == store.family.par.Opcomp.eval():
+		return target
+	# Pointing Opcomp at a family runtime or someone else's masters would deploy manifests there.
+	for entry in store.layout.catalog().values():
+		other = entry['family']
+		if other != store.family and (other.par.Opcomp.eval() == target or store.layout.contains(other, target)):
+			raise store.refused('That COMP belongs to another family.')
+	if target == store.family.op('src') or target == store.family.op('internal_pars') or target.op('OpFamRegistryExt'):
+		raise store.refused('Choose a container of operator masters, outside the family runtime.')
+	if any(c.OPType != 'annotateCOMP' and not (c.isCOMP and c.op('FamManifest')
+			and '<FAM:%s>' % store.name in c.op('FamManifest').tags) for c in target.children):
+		raise store.refused('Choose an empty COMP or a container of this family’s masters.')
+	return target
+
+
+def _validated(store, maker, current: dict, proposed: dict) -> dict:
+	old = current['values']
+	if not isinstance(proposed, dict) or set(proposed) - set(old):
+		raise store.refused('Unknown family setting. Refresh Studio to get the current fields.')
+	changed = {key: value for key, value in proposed.items() if old[key] != value}
+	for name in changed:
+		if name in current['locked']:
+			raise store.refused('%s is driven by an expression, bind or export. Edit it in TouchDesigner.' % name)
+	if set(changed).intersection(('Family', 'Version', *COLORS)):
+		values = dict(old, **changed)
+		# Older families can have non-wizard names and versions. Do not validate unchanged values.
+		if 'Family' in changed:
+			changed['Family'] = maker.Identity(values['Family'], '0.1.0', None, store.family)[0]
+		if 'Version' in changed:
+			if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', str(values['Version']).strip()):
+				raise store.refused('Use a version like 1.2.3.')
+			changed['Version'] = str(values['Version']).strip()
+		for name in COLORS:
+			if name in changed and (not isinstance(changed[name], (int, float)) or not 0 <= changed[name] <= 1):
+				raise store.refused('Each color channel must be between 0 and 1.')
+	if 'Index' in changed and (not isinstance(changed['Index'], int) or changed['Index'] < -1):
+		raise store.refused('Use a whole number for the tab index, or -1 for automatic ordering.')
+	if 'Compatibletypes' in changed and not isinstance(changed['Compatibletypes'], str):
+		raise store.refused('Compatible types must be a list of names separated by spaces.')
+	for name in TOGGLES:
+		if name in changed:
+			if changed[name] not in (0, 1):
+				raise store.refused('Choose on or off for %s.' % name)
+			changed[name] = int(changed[name])
+	if 'Opfolder' in changed and changed['Opfolder']:
+		changed['Opfolder'] = maker.Folder(store.name, changed['Opfolder'])
+		path = os.path.normcase(os.path.realpath(os.path.join(project.folder, changed['Opfolder'])))
+		for entry in store.layout.catalog().values():
+			other = entry['family']
+			folder = other.par.Opfolder.eval()
+			if other != store.family and folder and os.path.normcase(os.path.realpath(os.path.join(project.folder, folder))) == path:
+				raise store.refused('That folder belongs to %s. Choose a separate folder.' % entry['name'])
+	if 'Opcomp' in changed:
+		target = _masters(store, changed['Opcomp'])
+		if target is not None:
+			changed['Opcomp'] = store.family.relativePath(target)
+	return changed
+
+
+def apply(store, maker, config, proposed: dict, document: dict, expected: str) -> None:
+	"""Validate everything before editing. A stale browser cannot overwrite a callback import."""
+	family = store.family
+	try:
+		current = describe(store, config)
+		if current['stamp'] != expected:
+			raise store.refused('The family changed in TouchDesigner. Reload its settings before saving.')
+		patch = _config_patch(config, current['config'], document)
+		changed = _validated(store, maker, current, proposed)
+	except (ValueError, TypeError) as exc:
+		raise store.refused(str(exc)) from exc
+
+	original = {name: family.par[name].val for name in changed}  # constant-mode authored paths, for rollback
+	made, folder = None, None
+	manager = config.ConfigManager(store.ext)
+	try:
+		if changed.get('Opfolder'):
+			path = os.path.join(project.folder, changed['Opfolder'])
+			if not os.path.isdir(path):
+				os.makedirs(path)
+				folder = path
+		if changed.get('Opcomp') == '@new':
+			home = store.package
+			spot = maker.free_spot(home, 160, 130, 200, 0)
+			made = home.create(baseCOMP, 'custom_operators')
+			made.nodeX, made.nodeY = spot
+			made.allowCooking = 0
+			changed['Opcomp'] = family.relativePath(made)
+		if patch:
+			ok, message = manager.import_config(patch)
+			if not ok:
+				raise store.refused(message)
+		for name, value in changed.items():
+			family.par[name].val = value
+		if 'Family' in changed:
+			if store.registry.UpdateFamilyName(family, changed['Family']) is False:
+				raise store.refused('The registry could not rename this family.')
+			store.name = changed['Family']
+		# Parameter Execute callbacks may arrive later in this frame.
+		if 'Opcomp' in changed:
+			store.ext.Properties['operators_comp'] = family.par.Opcomp.eval()
+		if 'Opfolder' in changed:
+			store.ext.Properties['operators_folder'] = family.par.Opfolder.eval()
+			store.files.refresh_cache(store.name, family.par.Opfolder.eval())
+		store.RefreshFamily()
+	except Exception as exc:
+		for name, value in original.items():
+			family.par[name].val = value
+		if 'Family' in changed and store.name != original['Family']:
+			store.registry.UpdateFamilyName(family, original['Family'])
+			store.name = original['Family']
+		if 'Opcomp' in changed:
+			store.ext.Properties['operators_comp'] = family.par.Opcomp.eval()
+		if 'Opfolder' in changed:
+			store.ext.Properties['operators_folder'] = family.par.Opfolder.eval()
+			store.files.refresh_cache(store.name, family.par.Opfolder.eval())
+		if made is not None and made.valid:
+			made.destroy()
+		if folder and not os.listdir(folder):
+			os.rmdir(folder)
+		if patch:
+			ok, reason = manager.import_config(current['config'])
+			if not ok:
+				raise store.refused('Save failed (%s). Check the original DATs. %s' % (exc, reason)) from exc
+		raise store.refused('Could not save family settings. %s' % exc) from exc

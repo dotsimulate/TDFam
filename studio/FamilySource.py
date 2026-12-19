@@ -240,33 +240,41 @@ class FamilySource:
 		if expected is not None and expected != plan['stamp']:
 			raise self.refused('The family, template or destination changed. Review the current details and try again.')
 
-	def Check(self, name, source, network, operators='embedded', folder='', version='0.1.0', color=None):
-		"""Resolve the destination and inputs without creating a folder or a live family."""
+	def Identity(self, name, version, color, current=None):
+		"""Shared by the creation wizard and subsequent family edits."""
 		name = str(name).strip()
 		if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]*', name):
 			raise self.refused('Use letters, numbers and _ for the family name, starting with a letter.')
 		if name.upper() in BUILT_IN:
 			raise self.refused('%s is a tab TouchDesigner has itself. Choose another name.' % name)
-		if any(item['name'] == name for item in self.layout.catalog().values()):
+		if any(item['name'] == name and item['family'] != current for item in self.layout.catalog().values()):
 			raise self.refused('This project already has a family %s. Choose another name.' % name)
-		self.layout.workspace(network, self.studio, self.refused)
-		tox = self._tox(source)
 		version = str(version).strip() or '0.1.0'
 		if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', version):
 			raise self.refused('Use a version like 0.1.0.')
 		if color is not None and (len(color) != 3 or any(not 0 <= float(c) <= 1 for c in color)):
 			raise self.refused('Choose a color with red, green and blue values from 0 to 1.')
+		return name, version
+
+	def Folder(self, name, folder):
+		folder = str(folder).strip().replace('\\', '/').rstrip('/')
+		root = os.path.realpath(project.folder)
+		path = os.path.realpath(os.path.join(root, folder))
+		if (not folder or os.path.isabs(folder) or any(p in ('', '.', '..') for p in folder.split('/'))
+				or any(c in folder for c in ':*?"<>|') or os.path.commonpath([root, path]) != root or path == root):
+			raise self.refused('Choose a folder inside the project, like operators/%s.' % name.lower())
+		if os.path.exists(path) and not os.path.isdir(path):
+			raise self.refused('%s is already a file. Choose a folder.' % folder)
+		return folder
+
+	def Check(self, name, source, network, operators='embedded', folder='', version='0.1.0', color=None):
+		"""Resolve the destination and inputs without creating a folder or a live family."""
+		name, version = self.Identity(name, version, color)
+		self.layout.workspace(network, self.studio, self.refused)
+		tox = self._tox(source)
 		if operators not in OPERATORS:
 			raise self.refused('Unknown choice %s.' % operators)
-		folder = str(folder).strip().replace('\\', '/').rstrip('/') if operators == 'folder' else ''
-		if operators == 'folder':
-			root = os.path.realpath(project.folder)
-			path = os.path.realpath(os.path.join(root, folder))
-			if (not folder or os.path.isabs(folder) or any(p in ('', '.', '..') for p in folder.split('/'))
-					or any(c in folder for c in ':*?"<>|') or os.path.commonpath([root, path]) != root or path == root):
-				raise self.refused('Choose a folder inside the project, like operators/%s.' % name.lower())
-			if os.path.exists(path) and not os.path.isdir(path):
-				raise self.refused('%s is already a file. Choose a folder.' % folder)
+		folder = self.Folder(name, folder) if operators == 'folder' else ''
 		package, number = name, 1
 		while network.op(package):
 			number += 1

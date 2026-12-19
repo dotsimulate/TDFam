@@ -7,7 +7,7 @@ a WebSocket on the same port, so the same page also works in a normal browser. A
 reading and writing of the family is in OperatorStore.
 
 From the page: edit, undo, open, compare, promote, previous, remove, editcopy, candidate, newcomp, add,
-               source, download, choosefile, newfamily, migrate,
+               source, download, choosefile, newfamily, migrate, savesettings,
                follow, link, unlink, update, release, prepare, write, released, showrelease, createhooks, moveoperators,
                unwire, install, releasefolder, refresh, family, locate, paste, copy, ping.
 A refused message answers with a `result` that says what to do, and with a `fix` when one
@@ -1071,6 +1071,17 @@ class StudioExt:
 		self._broadcast(self._snapshot())
 		self._broadcast({'type': 'selected'})
 
+	def _onSavesettingsMessage(self, client, message):
+		store = self._store()
+		if message.get('path') != store.family.path:
+			raise self._module.EditRefused('The selected family changed. Reopen its settings.')
+		self.ownerComp.op('FamilySettings').module.apply(
+			store, self._source(), self.ownerComp.op('FamilyConfig').module,
+			message['values'], message['config'], message.get('stamp'))
+		self._mastersChanged()
+		self._send(client, {'type': 'result', 'ok': True, 'request': message.get('request'),
+		                    'text': 'Saved settings for %s.' % store.name})
+
 	def _onLocateMessage(self, client, message):
 		if 'path' in message:      # an operator, or a file on disk
 			target = message['path'] if os.path.isfile(message['path']) else op(message['path'])
@@ -1181,6 +1192,14 @@ class StudioExt:
 		except self._module.EditRefused as e:
 			snap['problem'], snap['fix'] = str(e), e.fix
 			return snap
+		settings, config = self.ownerComp.op('FamilySettings'), self.ownerComp.op('FamilyConfig')
+		if settings and config:
+			try:
+				snap['settings'] = settings.module.describe(store, config.module)
+			except (ValueError, TypeError, IndexError) as exc:
+				snap['settingsProblem'] = 'Check the family data in TouchDesigner. %s' % exc
+		else:
+			snap['settingsProblem'] = 'Run scripts/migrations/studio_authoring.py to install the family editor.'
 		rows, promoter = store.Operators(), self._promoter(store)
 		if any(row['source'] != 'embedded' for row in rows):
 			folder = self.ownerComp.par.Releasefolder.eval() or RELEASE_FOLDER

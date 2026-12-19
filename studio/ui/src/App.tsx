@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { OperatorPage, type Tab } from './OperatorPage';
+import { FamilySettings } from './FamilySettings';
 import { Migrate } from './Migrate';
 import { NewFamily } from './NewFamily';
 import { NewOperator } from './NewOperator';
@@ -23,6 +24,7 @@ export function App() {
   const { link, snap, send, clearNotice, dropped, marked, candidate } = studio;
   const [openId, setOpenId] = useState<string | null>(history.state?.open ?? null);
   const [releasing, setReleasing] = useState<boolean>(history.state?.releasing ?? false);
+  const [settings, setSettings] = useState<boolean>(history.state?.settings ?? false);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('all');
   const [tab, setTab] = useState<Tab>('details');
@@ -34,6 +36,7 @@ export function App() {
     history.replaceState({}, '');
     setOpenId(null);
     setReleasing(false);
+    setSettings(false);
     setCreating(false);
     setMigrating(null);
     setFilter('all');
@@ -45,6 +48,7 @@ export function App() {
     const onPop = (e: PopStateEvent) => {
       setOpenId(e.state?.open ?? null);
       setReleasing(e.state?.releasing ?? false);
+      setSettings(e.state?.settings ?? false);
     };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
@@ -58,15 +62,18 @@ export function App() {
     history[replace ? 'replaceState' : 'pushState']({ open: id }, '');
     setOpenId(id);
     setReleasing(false);
+    setSettings(false);
     clearNotice();
     window.scrollTo(0, 0);
   };
 
-  const openRelease = () => {
-    if (releasing) return;
-    history.pushState({ releasing: true }, '');
+  const page = (name: 'releasing' | 'settings') => {
+    if (name === 'releasing' ? releasing : settings) return;
+    history.pushState({ [name]: true }, '');
     setOpenId(null);
-    setReleasing(true);
+    setReleasing(name === 'releasing');
+    setSettings(name === 'settings');
+    studio.setCandidate(null);
     clearNotice();
     window.scrollTo(0, 0);
   };
@@ -88,7 +95,7 @@ export function App() {
     if (!candidate) return;
     setCreating(false);
     setMigrating(null);
-    if (openId || releasing) open(null);
+    if (openId || releasing || settings) open(null);
   }, [candidate]);
 
   if (link === 'denied') {
@@ -131,8 +138,9 @@ export function App() {
         {snap.version && !newFamily && <span className="dim">version {snap.version}</span>}
         {snap.family && !newFamily && !migration && (
           <nav>
-            <button aria-current={!releasing || undefined} onClick={() => open(null)}>Operators</button>
-            <button aria-current={releasing || undefined} onClick={openRelease}>Release</button>
+            <button aria-current={(!releasing && !settings) || undefined} onClick={() => { studio.setCandidate(null); open(null); }}>Operators</button>
+            <button aria-current={settings || undefined} onClick={() => page('settings')}>Settings</button>
+            <button aria-current={releasing || undefined} onClick={() => page('releasing')}>Release</button>
           </nav>
         )}
         {snap.legacy && !newFamily && !migration && (
@@ -153,6 +161,8 @@ export function App() {
             <Status studio={studio} />
           </div>
         : releasing ? <Release key={snap.path} studio={studio} />
+        : settings ? (snap.settings ? <FamilySettings key={snap.path} studio={studio} live={snap.settings} />
+          : <p className="warning">{snap.settingsProblem || 'Update Studio with scripts/migrations/studio_authoring.py.'}</p>)
         : current ? <OperatorPage studio={studio} operator={current} onBack={() => open(null)} onStep={step}
             tab={tab} setTab={setTab} />
           : candidate ? <NewOperator key={candidate.path} studio={studio} candidate={candidate} />

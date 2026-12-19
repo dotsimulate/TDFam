@@ -3,11 +3,11 @@ import { Status } from './Status';
 import { TemplateChoice, useReview, useTemplate } from './TemplateStep';
 import type { Studio } from './studio';
 
-const COLORS = ['#e5484d', '#f76b15', '#ffc53d', '#46a758', '#12a594', '#3e63dd', '#8e4ec6', '#d6409f', '#8b8d98'];
-const rgb = (hex: string) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
+export const COLORS = ['#e5484d', '#f76b15', '#ffc53d', '#46a758', '#12a594', '#3e63dd', '#8e4ec6', '#d6409f', '#8b8d98'];
+export const rgb = (hex: string) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
 
 /** Why a family name cannot be used, or empty. TouchDesigner checks again before it makes the family. */
-function nameProblem(name: string, taken: string[]) {
+export function nameProblem(name: string, taken: string[]) {
   if (!name) return 'Use letters, numbers and underscores. Start with a letter.';
   if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(name)) return 'Use letters, numbers and _, starting with a letter.';
   if (['COMP', 'TOP', 'CHOP', 'SOP', 'POP', 'MAT', 'DAT', 'CUSTOM'].includes(name.toUpperCase())) return 'TouchDesigner already has that tab.';

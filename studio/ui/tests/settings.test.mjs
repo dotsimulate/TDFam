@@ -1,0 +1,97 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { act } from 'react-test-renderer';
+import { component, mount } from './components.mjs';
+
+const FamilySettings = component('FamilySettings');
+
+function setup() {
+  const sent = [];
+  const studio = { snap: { path: '/Wave/owner', families: ['Wave', 'Other'] }, link: 'open',
+    send: msg => !!sent.push(msg), clearNotice() {} };
+  const live = {
+    stamp: 'before', locked: ['Colorr'], info: '/Wave/TDXFam_Info',
+    values: { Family: 'Wave', Version: '0.1.0', Colorr: 0.3, Colorg: 0.2, Colorb: 0.7,
+      Opcomp: '/Wave/operators', Opfolder: '', Index: -1 },
+    config: {
+      family_info: { summary: 'Waves', vendor: 9, PopMenu: [{ label: 'Action', callback: 'onWave', icon: 'fx' }] },
+      settings: { ungrouped_label: 'Other', my_custom_key: 'custom' },
+      tables: { group_mapping: { Basic: ['simple'], Filters: ['low'] }, label_replacements: { old: 'new' },
+        os_incompatible: { simple: { windows: 1, mac: 0, exclude: 0 } } },
+    },
+  };
+  const view = mount(FamilySettings, { studio, live });
+  const field = props => view.root.findByProps(props);
+  const type = (props, value) => act(() => field(props).props.onChange({ target: { value } }));
+  return { view, studio, live, sent, field, type };
+}
+
+test('family controls and menu data round-trip together, preserving custom keys and group order', () => {
+  const { view, live, sent, type, field } = setup();
+  assert.ok(field({ 'aria-label': 'Family color' }).props.disabled);
+  type({ id: 'edit-family-name' }, 'Tides');
+  type({ id: 'edit-family-version' }, '0.2.0');
+  view.click('Menu');
+  type({ id: 'summary' }, 'New summary');
+  type({ 'aria-label': 'Callback 1' }, 'onNewWave');
+  view.click('Groups');
+  act(() => field({ 'aria-label': 'Move group 2 up' }).props.onClick());
+  type({ 'aria-label': 'Operator types 1' }, 'low, high');
+  view.click('Labels');
+  type({ 'aria-label': 'Replace with 1' }, '');
+  view.click('Compatibility');
+  type({ 'aria-label': 'Operator type 1' }, 'complex');
+  view.click('Save family settings');
+  const [message] = sent;
+  assert.equal(message.type, 'savesettings');
+  assert.equal(message.stamp, 'before');
+  assert.equal(message.path, '/Wave/owner');
+  assert.equal(message.values.Family, 'Tides');
+  assert.equal(message.values.Version, '0.2.0');
+  assert.deepEqual(message.config.family_info, { summary: 'New summary', vendor: 9,
+    PopMenu: [{ label: 'Action', callback: 'onNewWave', icon: 'fx' }] });
+  assert.deepEqual(message.config.settings, live.config.settings);
+  assert.deepEqual(Object.entries(message.config.tables.group_mapping), [['Filters', ['low', 'high']], ['Basic', ['simple']]]);
+  assert.deepEqual(message.config.tables.label_replacements, { old: '' });
+  assert.deepEqual(message.config.tables.os_incompatible, { complex: live.config.tables.os_incompatible.simple });
+  view.close();
+});
+
+test('preview imports only supplied sections, rejects malformed data and waits for Save', () => {
+  const { view, live, sent, type, field } = setup();
+  view.click('Import / export JSON');
+  const input = { 'aria-label': 'Family config JSON' };
+  assert.deepEqual(JSON.parse(field(input).props.value), live.config);
+  type(input, '{"family_info":{"PopMenu":[null]}}');
+  view.click('Import into form');
+  assert.match(field({ role: 'alert' }).children.join(''), /PopMenu/);
+  type(input, '{"tables":{"replace_index":{"TD":"TDX"}}}');
+  view.click('Import into form');
+  assert.equal(sent.length, 0);
+  view.click('Save family settings');
+  assert.deepEqual(sent[0].config, { ...live.config,
+    tables: { ...live.config.tables, label_replacements: { TD: 'TDX' } } });
+  view.close();
+});
+
+test('a callback import while JSON is open cannot be overwritten by the preview', () => {
+  const { view, live, studio, sent, field } = setup();
+  view.click('Import / export JSON');
+  view.update({ studio, live: { ...live, stamp: 'after', values: { ...live.values, Version: '1.0.0' } } });
+  view.click('Import into form');
+  assert.ok(view.button('Save family settings').props.disabled);
+  assert.equal(sent.length, 0);
+  view.click('Reload');
+  assert.equal(field({ id: 'edit-family-version' }).props.value, '1.0.0');
+  view.close();
+});
+
+test('reject duplicate group names instead of silently losing rows', () => {
+  const { view, type, sent, field } = setup();
+  view.click('Groups');
+  type({ 'aria-label': 'Group 2' }, 'Basic');
+  view.click('Save family settings');
+  assert.equal(sent.length, 0);
+  assert.match(field({ role: 'alert' }).children.join(''), /twice/);
+  view.close();
+});
