@@ -80,7 +80,7 @@ export function OpCreatePreview({ menu, draft, platform, onPlatform, organize, o
   const { drag, events } = useMenuDrag(arrange, menu, sort === 'custom', move, reorder);
 
   function indicator(name: string) {
-    if (drag?.header && drag.source === name) return 'op-moving';
+    if (drag?.source.header && drag.source.id === name) return 'op-moving';
     const target = drag?.target;
     if (!target || target.name !== name) return '';
     if (target.column) return 'op-drop-' + target.column;
@@ -146,7 +146,7 @@ export function OpCreatePreview({ menu, draft, platform, onPlatform, organize, o
     const { op, label, disabled, hidden } = item;
     const detail = [label, op.type, hidden || disabled, op.group && 'Group set in Operator Details', op.summary].filter(Boolean).join(' · ');
     const classes = ['op-entry', (disabled || hidden) && 'op-muted',
-      drag?.source === op.id && 'op-moving', drag?.target?.before === op.id && 'op-drop-before'];
+      drag?.source.id === op.id && 'op-moving', drag?.target?.before === op.id && 'op-drop-before'];
     return <button key={op.id} type="button" className={classes.filter(Boolean).join(' ')}
       title={detail} aria-label={'Select ' + op.type} aria-pressed={chosen === item}
       data-op-id={op.id} tabIndex={active === item ? 0 : -1}
