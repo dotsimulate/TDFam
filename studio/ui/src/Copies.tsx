@@ -30,6 +30,10 @@ export function Copies({ studio, operator }: { studio: Studio; operator: Operato
 
   useEffect(() => {
     if (dropped?.id !== operator.id) return;
+    if (!dropped.path) {
+      setDropped(null);
+      return;
+    }
     scrollTo.current = dropped.path;
     clearNotice();
     send({ type: 'compare', path: dropped.path });

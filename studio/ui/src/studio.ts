@@ -166,8 +166,21 @@ export interface Removal {
 }
 
 /** The selected COMP that can become a new operator. */
+export interface Replacement {
+  path: string;
+  family: string;
+  name: string;
+  target: string;
+  file: boolean;
+  previous: boolean;
+  warning: string;
+  outside: string;
+  stamp: string;
+}
+
 export interface Candidate {
   path: string;
+  sourceId: number;
   family: string;
   masters: string;
   name: string;
@@ -344,6 +357,7 @@ const port = new URLSearchParams(location.search).get('port') ?? location.port;
 export function useStudio() {
   const [link, setLink] = useState<Link>('connecting');
   const [snap, setSnap] = useState<Snap | null>(null);
+  const [replacement, setReplacement] = useState<Replacement | null>(null);
   const [parameters, setParameters] = useState<{ id: string; found: Parameters | null } | null>(null);
   const [manifest, setManifest] = useState<Manifest | { id: string; problem: string } | null>(null);
   const [copies, setCopies] = useState<{ id: string; paths: string[] | null; link: CopyLink | null } | null>(null);
@@ -394,6 +408,7 @@ export function useStudio() {
         if (type === 'snap') {
           if (message.path !== familyPath.current) {
             familyPath.current = message.path;
+            setReplacement(null);
             setCandidate(null);
             setComparison(null);
             setParameters(null);
@@ -437,10 +452,14 @@ export function useStudio() {
           setPlan(null);
           setRelease(null);
           setSelections(n => n + 1);
+        } else if (type === 'replacement') {
+          if (message.family === familyPath.current) setReplacement(message);
         } else if (type === 'candidate') {
+          setReplacement(null);
           setCandidate(message.path ? message : null);
           if (message.path) setNotice(null);
         } else if (type === 'show') {
+          setReplacement(null);
           setCandidate(null);
           setNotice(null);
           if (message.parameters) setMarked({ id: message.id, keys: message.parameters });
@@ -500,7 +519,7 @@ export function useStudio() {
 
   const clearNotice = useCallback(() => setNotice(null), []);
 
-  return { link, snap, source, familyPlan, migrationPlan, selections, answeredRequest, parameters, manifest, copies, release, plan, comparison, setComparison, candidate, setCandidate, removal, setRemoval, dropped, setDropped, marked, setMarked, notice, clearNotice, answers, send, edit };
+  return { link, snap, source, familyPlan, migrationPlan, selections, answeredRequest, parameters, manifest, copies, release, plan, comparison, setComparison, candidate, setCandidate, replacement, setReplacement, removal, setRemoval, dropped, setDropped, marked, setMarked, notice, clearNotice, answers, send, edit };
 }
 
 export type Studio = ReturnType<typeof useStudio>;

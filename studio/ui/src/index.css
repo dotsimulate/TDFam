@@ -274,6 +274,7 @@ summary { cursor: pointer; margin-top: 14px; }
 .studio-dialog::backdrop { background: #070a1099; }
 .studio-dialog .title { margin-bottom: 12px; }
 .studio-dialog .lead { max-width: 66ch; }
+.review-overwrite { margin-top: 6px; }
 .json-editor { resize: vertical; max-height: 52vh; tab-size: 2; }
 .settings-editor, .manifest-editor { max-width: 840px; }
 .manifest-editor h3 { margin-bottom: 4px; }

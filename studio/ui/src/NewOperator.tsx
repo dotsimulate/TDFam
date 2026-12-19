@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Cell } from './Cell';
+import { Modal } from './Editors';
 import { KEPT } from './OperatorPage';
 import { Select } from './Select';
 import { Status } from './Status';
@@ -29,7 +30,12 @@ export function NewOperator({ studio, candidate }: { studio: Studio; candidate: 
   const [help, setHelp] = useState<Record<string, string>>({});
 
   const type = name.trim();
-  const problem = typeProblem(type, snap!.operators.map(o => o.type), snap!.family);
+  const taken = snap!.operators.map(o => o.type.toLowerCase());
+  const duplicate = taken.includes(type);
+  const problem = typeProblem(type, taken, snap!.family);
+  const review = studio.replacement;
+  const source = { path: candidate.path, family: candidate.family, sourceId: candidate.sourceId, name: type };
+  const closeReview = () => studio.setReplacement(null);
   const choosable = candidate.parameters.filter(p => !p.fixed);
   const keptOf = (p: { name: string; kept: Kept | 'mixed' }) => kept[p.name] ?? p.kept;
   const helpOf = (p: { name: string; help: string }) => help[p.name] ?? p.help;
@@ -52,7 +58,7 @@ export function NewOperator({ studio, candidate }: { studio: Studio; candidate: 
   const next = neighbour(steps, step, 1);
   const back = neighbour(steps, step, -1);
   const go = (id: string) => { clearNotice(); setStep(id); window.scrollTo(0, 0); };
-  const cancel = () => { clearNotice(); studio.setCandidate(null); };
+  const cancel = () => { clearNotice(); closeReview(); studio.setCandidate(null); };
 
   const add = () => {
     const manifest: Record<string, unknown> = {};
@@ -62,7 +68,7 @@ export function NewOperator({ studio, candidate }: { studio: Studio; candidate: 
     if (changedKept.length) manifest.kept = Object.fromEntries(changedKept.map(p => [p.name, keptOf(p)]));
     if (changedHelp.length) manifest.help = Object.fromEntries(changedHelp.map(p => [p.name, helpOf(p).trim()]));
     clearNotice();
-    send({ type: 'add', path: candidate.path, family: candidate.family, name: type, ships, manifest });
+    send({ type: 'add', ...source, ships, manifest });
   };
 
   const text = (field: typeof FIELDS[number], label: string, placeholder: string) => (
@@ -101,10 +107,13 @@ export function NewOperator({ studio, candidate }: { studio: Studio; candidate: 
           <label className="name" htmlFor="new-type">Type</label>
           <div>
             <input id="new-type" type="text" className="field mono" value={name} autoFocus
-              aria-invalid={!!problem} aria-describedby="new-type-note" onChange={e => setName(e.target.value)} />
+              aria-invalid={!!problem} aria-describedby="new-type-note" onChange={e => { closeReview(); setName(e.target.value); }} />
             <div id="new-type-note" className={problem && type ? 'warning hint' : 'dim hint'}>
               {problem || 'How the family knows the operator. It cannot be changed later without breaking placed copies.'}
+              {duplicate && <> Choose another type or review the existing master.</>}
             </div>
+            {duplicate && <button className="btn review-overwrite" type="button" disabled={studio.link !== 'open'}
+              onClick={() => { clearNotice(); send({ type: 'replacement', ...source }); }}>Review overwrite…</button>}
           </div>
           {text('label', 'Label', 'From the type')}
           <span className="name">Group</span>
@@ -207,6 +216,24 @@ export function NewOperator({ studio, candidate }: { studio: Studio; candidate: 
           <Status studio={studio} />
         </div>
       </form>
+      {review && review.path === candidate.path && review.family === candidate.family && review.name === type &&
+        <Modal title={`Overwrite the ${type} master?`} onClose={closeReview}>
+          <dl className="summary">
+            <dt>Incoming COMP</dt><dd className="mono">{candidate.path}</dd>
+            <dt>Replace</dt><dd className="mono">{review.target}</dd>
+          </dl>
+          <p>Copy the incoming network, parameters and starting values into this {review.file ? 'file' : 'master'}.
+            The destination keeps its manifest, including its type, shortcuts and retain rules.
+            The fields for a new operator won’t be applied.</p>
+          <p>The incoming COMP and existing placed copies stay unchanged. Restore the current version from Copies
+            {review.file && <> or from <span className="mono">.tox.previous</span></>}.</p>
+          {review.previous && <p className="warning">This replaces the older backup with the current master.</p>}
+          {review.warning && <p className="warning">{review.warning}</p>}
+          {review.outside && <p className="warning">{review.outside} outside the incoming COMP.</p>}
+          <button type="button" className="btn danger" disabled={studio.link !== 'open'} onClick={() => {
+            if (send({ type: 'overwrite', ...source, stamp: review.stamp })) closeReview();
+          }}>Overwrite master</button>
+        </Modal>}
     </section>
   );
 }

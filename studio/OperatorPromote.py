@@ -12,6 +12,7 @@ replaced. The old one is kept, so RestorePrevious() can bring it back.
 import contextlib
 import copy as copying
 import fnmatch
+import hashlib
 import json
 import os
 import re
@@ -471,6 +472,89 @@ class OperatorPromote:
 	def _taken(self, op_type):
 		masters = self.store.ext.operators_comp
 		return op_type in self.store.Types() or bool(masters and masters.op(op_type))
+
+	def _signature(self, comp):
+		manifest = comp.op(self.compare.MANIFEST)
+		dats = [(c.name, c.text) for c in manifest.children if c.isDAT] if manifest else []
+		version = comp.par['Version']
+		return [comp.id, comp.path, self._comparer(comp, comp).ReleaseFingerprint(), dats,
+		        str(version.eval()) if version is not None else '', sorted(comp.tags), comp.par.opshortcut.eval(),
+		        comp.par.externaltox.eval(), sorted(manifest.tags) if manifest else []]
+
+	def Replacement(self, comp, op_type):
+		"""Identify both sides of an overwrite. This review never mutates the selected COMP."""
+		if not is_type_name(op_type) or not self._taken(op_type):
+			raise self.refused('That operator no longer exists. Check the family and type again.')
+		if self.compare.LINK in comp.storage:
+			raise self.refused('Unlink the live copy before using it as a new master.')
+		kind, target = self.store.SourceOf(op_type)
+		if kind == 'file':
+			path = target.path
+			digest = hashlib.sha256(self.store.operator_file.read_bytes(path)).hexdigest()
+			manifest = self.store._folder_target(self.store._existing_entry('folder:' + op_type))
+			current = [path, digest, manifest.path, manifest.key, manifest.load()]
+			warning = target.Describe()['warning']
+			previous = target.HasPrevious()
+		else:
+			self._check_master(target)
+			if target == comp or self.store.layout.contains(comp, target) or self.store.layout.contains(target, comp):
+				raise self.refused('Choose a separate COMP for the replacement.')
+			path, current = target.path, self._signature(target)
+			warning, previous = '', self.HasPrevious(self.store._type_of(target))
+		if self.store.layout.contains(comp, self.store.family):
+			raise self.refused('A family cannot be its own operator.')
+		outside = self._comparer(comp, comp)._outside_references(comp)
+		key = [self.store.family.id, self.store.name, op_type, self._signature(comp), kind, current]
+		stamp = hashlib.sha256(json.dumps(key, sort_keys=True, default=str).encode()).hexdigest()
+		return dict(name=op_type, path=comp.path, family=self.store.family.path, target=path,
+		            file=kind == 'file', previous=previous, warning=warning, outside=outside or '', stamp=stamp)
+
+	def _replacement(self, master, comp):
+		"""Take content and starting values, keep the destination's identity and entire FamManifest."""
+		new = self._copy_into(master.parent(), comp, TEMPORARY)
+		try:
+			new.par.opshortcut = ''
+			new.par.externaltox = ''
+			new.par.enableexternaltox = 0
+			new.storage.pop(self.compare.BASE, None)
+			self._set_tags(new, master.tags)
+			for flag in ROOT_FLAGS:
+				if hasattr(master, flag) and hasattr(new, flag):
+					setattr(new, flag, getattr(master, flag))
+			self._move_own_paths(new, comp, master)
+			old = new.op(self.compare.MANIFEST)
+			if old:
+				old.destroy()
+			metadata = master.op(self.compare.MANIFEST)
+			if metadata:
+				dat = new.copy(metadata, name=self.compare.MANIFEST)
+				dat.nodeX, dat.nodeY = metadata.nodeX, metadata.nodeY
+				tiles = [c for c in new.children if c != dat]
+				if any(c.nodeX < dat.nodeX + dat.nodeWidth and dat.nodeX < c.nodeX + c.nodeWidth
+				       and c.nodeY < dat.nodeY + dat.nodeHeight and dat.nodeY < c.nodeY + c.nodeHeight for c in tiles):
+					dat.nodeX = (max(c.nodeX + c.nodeWidth for c in tiles) // 200 + 1) * 200
+			return new
+		except Exception:
+			new.destroy()
+			raise
+
+	def Overwrite(self, comp, op_type, expected):
+		"""An explicit replacement has a separate entry point. AddOperator can never overwrite."""
+		plan = self.Replacement(comp, op_type)
+		if not expected or expected != plan['stamp']:
+			raise self.refused('The incoming COMP or master changed. Review the overwrite again.')
+		kind, master = self.store.SourceOf(op_type)
+		if kind == 'file':
+			master.Overwrite(self, comp, plan)
+		else:
+			new = self._replacement(master, comp)
+			try:
+				self._keep(master)
+			except Exception:
+				new.destroy()
+				raise
+			self._replace(master, new, master.par.opshortcut.eval())
+		return plan
 
 	def AddOperator(self, comp, op_type, as_file=False, answers=None):
 		"""

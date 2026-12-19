@@ -218,6 +218,28 @@ class OperatorFile:
 			changes.append(change)
 			change.write(change.after)
 
+	def Overwrite(self, promoter, comp, plan):
+		"""Replace the active .tox, preserving both its internal manifest and external JSON."""
+		before = read_bytes(self.path)
+		with LoadedFile(before, self.name, self.refused) as master:
+			new = promoter._replacement(master, comp)
+			self._make_paths_relative(new, master.path)
+			name, shortcut = master.name, master.par.opshortcut.eval()
+			master.destroy()
+			new.name, new.par.opshortcut = name, shortcut
+			data = bytes(new.saveByteArray())
+			self._verify(data, new)
+		if promoter.Replacement(comp, plan['name'])['stamp'] != plan['stamp'] or read_bytes(self.path) != before:
+			raise self.refused('The source or file changed during packing. Review the overwrite again.')
+		previous = PackedChange(self.path + PREVIOUS, before)
+		previous.write(before)
+		try:
+			write_bytes(self.path, data)
+		except Exception:
+			previous.write(previous.before)
+			raise
+		self.store.RefreshFamily()
+
 	def Save(self, promoter, copy, differences, take, leave, version=''):
 		"""
 		Put the work of a placed copy into the file. With a version it goes into a new file and

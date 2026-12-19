@@ -7,7 +7,7 @@ a WebSocket on the same port, so the same page also works in a normal browser. A
 reading and writing of the family is in OperatorStore.
 
 From the page: edit, undo, open, compare, promote, previous, remove, editcopy, candidate, newcomp, add,
-               source, download, choosefile, newfamily, migrate, savesettings, manifest, savemanifest,
+               source, download, choosefile, newfamily, migrate, savesettings, manifest, savemanifest, replacement, overwrite,
                follow, link, unlink, update, release, prepare, write, released, showrelease, createhooks, moveoperators,
                unwire, install, releasefolder, refresh, family, locate, paste, copy, ping.
 A refused message answers with a `result` that says what to do, and with a `fix` when one
@@ -786,7 +786,7 @@ class StudioExt:
 		folder = store.ext.Properties.get('operators_folder') or ''
 		folder = folder if folder and os.path.isdir(os.path.join(project.folder, folder)) else ''
 		masters = store.ext.operators_comp
-		message = {'type': 'candidate', 'path': comp.path, 'name': suggestion, 'folder': folder,
+		message = {'type': 'candidate', 'path': comp.path, 'sourceId': comp.id, 'name': suggestion, 'folder': folder,
 		           'family': store.family.path, 'masters': masters.path if masters else ''}
 		adopted = promoter.Adoptable(comp)
 		# What the steps of the page start with. Nothing is written before Add.
@@ -937,9 +937,30 @@ class StudioExt:
 		self._show(comp)
 		self._send(client, candidate)
 
-	def _onAddMessage(self, client, message):
-		if 'family' in message and message['family'] != self._store().family.path:
+	def _candidateSource(self, message):
+		store = self._store()
+		if message.get('family') != store.family.path:
 			raise self._module.EditRefused('The selected family changed. Choose the operator again.')
+		comp = op(message.get('path', ''))
+		if comp is None or message.get('sourceId') != comp.id:
+			raise self._module.EditRefused('The selected COMP changed. Drop it on Studio again.')
+		self._promoter(store).CheckNew(comp)
+		return store, comp
+
+	def _onReplacementMessage(self, client, message):
+		store, comp = self._candidateSource(message)
+		plan = self._promoter(store).Replacement(comp, message['name'])
+		self._send(client, dict(plan, type='replacement'))
+
+	def _onOverwriteMessage(self, client, message):
+		store, comp = self._candidateSource(message)
+		plan = self._promoter(store).Overwrite(comp, message['name'], message.get('stamp'))
+		self._mastersChanged()
+		self._send(client, {'type': 'show', 'id': store.RowOf(plan['name']), 'path': ''})
+		self._answer(client, 'Replaced %s. Restore the previous version from Copies.' % plan['name'])
+
+	def _onAddMessage(self, client, message):
+		self._candidateSource(message)
 		as_file = message.get('ships') == 'file'
 		notes = self.AddOperator(message['path'], message['name'], as_file=as_file, manifest=message.get('manifest'))
 		store = self._store()

@@ -52,7 +52,7 @@ export function OperatorPage({ studio, operator: o, onBack, onStep, tab: chosen,
 
   // A dropped copy is compared on the Copies tab, dropped parameters are marked on theirs
   useEffect(() => {
-    if (dropped?.id === o.id) setTab('copies');
+    if (dropped?.id === o.id) setTab(dropped.path ? 'copies' : 'details');
   }, [dropped, o.id, setTab]);
   useEffect(() => {
     if (!found || !keys.length) return;
