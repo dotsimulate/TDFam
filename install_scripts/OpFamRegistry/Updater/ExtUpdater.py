@@ -2,6 +2,16 @@
 import TDFunctions as TDF
 
 
+def _use_tdx_palette(updater):
+	"""A linked suspect can restore the old stock Location on project open."""
+	location = updater.par['Location']
+	filename = updater.par['Filename']
+	if (location is not None and location.mode == ParMode.EXPRESSION
+			and location.expr == "f'{app.userPaletteFolder}/TDFam/'"
+			and filename is not None and filename.eval() == 'TDXFamRegistry.tox'):
+		location.expr = "f'{app.userPaletteFolder}/TDXFam/'"
+
+
 def _is_newer(current, remote, allow_major):
 	current = current.lstrip('vV')
 	remote = remote.lstrip('vV')
@@ -54,6 +64,7 @@ class ExtUpdater:
 			ownerComp: The component this extension is attached to.
 		"""
 		self.ownerComp = ownerComp
+		_use_tdx_palette(ownerComp)
 		self.IsUpdatable = tdu.Dependency(False)
 		self.newTag = None
 		self.isMajorUpdateAllowed = True

@@ -1,4 +1,4 @@
-﻿"""
+"""
 OpFamCreate - Core library for operator family installation in TouchDesigner.
 
 Properties/Config management and core methods.
@@ -9,6 +9,7 @@ MIT License - Based on work by Josef Pelz
 from __future__ import annotations
 import time
 import os
+import re
 from TDStoreTools import DependDict
 
 
@@ -18,6 +19,9 @@ ConfigManager = mod('src/config_system').ConfigManager
 # RegistryHelpers.py holds the registry's copy of these; change both together.
 REGISTRY_NAME = 'TDXFamRegistry'
 LEGACY_REGISTRY_NAME = 'TDFamRegistry'
+# Family downloads share this folder. Accept only updater registry files.
+REGISTRY_FOLDER = 'TDXFam'
+REGISTRY_FILE = re.compile(re.escape(REGISTRY_NAME) + r'_[vV]?(\d+(?:\.\d+)*f?)\.tox')
 STAND_IN_TAG = 'LegacyCompatibility'
 
 
@@ -189,17 +193,14 @@ class OpFamCreateExt:
             force = internal.par.Force.eval()
 
         # Global File Registry
-        global_file_registry_folder = app.userPaletteFolder + '/TDFam'
+        global_file_registry_folder = app.userPaletteFolder + '/' + REGISTRY_FOLDER
         folder_exists = tdu.FileInfo(global_file_registry_folder).exists
 
-        # list all files in the global registry folder
-        # files end with version number TDFam_0.9.1.tox for example
-        existing_files = []
+        # registries saved by the updater, named TDXFamRegistry_<version>.tox
         reg_file_path = None
         if folder_exists:
-            all_files = os.listdir(global_file_registry_folder)
-            existing_files = [f for f in all_files if f.startswith(('TDFam', REGISTRY_NAME)) and f.endswith('.tox')]
-            reg_file_path = self._check_version_filesystem(existing_files, global_file_registry_folder)
+            reg_file_path = self._check_version_filesystem(os.listdir(global_file_registry_folder),
+                                                           global_file_registry_folder)
 
         keep = sys_registry and not force and self._check_version(sys_registry) and not reg_file_path
         registry = sys_registry if keep else None
@@ -400,17 +401,17 @@ class OpFamCreateExt:
 
     def _check_version_filesystem(self, existing_files, folder):
         """
-        Check if any .tox file on disk has a higher version than the current registry.
+        Check if a cached registry is newer than both the live and bundled registries.
 
-        Expects filenames like 'TDFam_0.9.1.tox' — version is the segment after the last '_'.
+        Only names matching REGISTRY_FILE count, e.g. 'TDXFamRegistry_1.1.0.tox'; every
+        other file in the folder is ignored.
 
         Args:
-            existing_files: List of filenames (str) matching TDFam*.tox
+            existing_files: List of filenames (str) in the folder
             folder: Directory path containing the files (used to build the return path)
 
         Returns:
-            str or None: Full path to the highest-versioned file if it exceeds the
-                         current registry version, otherwise None
+            str or None: Full path to the newest eligible registry, otherwise None
         """
         def _parse_version(ver_string):
             if not ver_string:
@@ -421,15 +422,14 @@ class OpFamCreateExt:
             except (ValueError, AttributeError):
                 return None
 
-        # Prefer the live installed registry version; fall back to bundled template
-        installed_registry = getattr(op, 'FAMREGISTRY', None)
+        # A legacy registry may already hold the shortcut. Its lower version
+        # must not let an intermediate cache file displace a newer bundle.
         current_version = None
-        if installed_registry and hasattr(installed_registry.par, 'Version'):
-            current_version = _parse_version(str(installed_registry.par.Version.eval()))
-        if not current_version:
-            template = self._registry_template()
-            if template and hasattr(template.par, 'Version'):
-                current_version = _parse_version(str(template.par.Version.eval()))
+        for registry in (getattr(op, 'FAMREGISTRY', None), self._registry_template()):
+            if registry and hasattr(registry.par, 'Version'):
+                version = _parse_version(str(registry.par.Version.eval()))
+                if version and (current_version is None or version > current_version):
+                    current_version = version
 
         if not current_version:
             return None
@@ -437,13 +437,11 @@ class OpFamCreateExt:
         best_version = None
         best_fname = None
         for fname in existing_files:
-            stem = fname.rsplit('.', 1)[0]    # 'TDFam_0.9.1'
-            parts = stem.rsplit('_', 1)        # ['TDFam', '0.9.1']
-            if len(parts) == 2:
-                ver = _parse_version(parts[1])
-                if ver and (best_version is None or ver > best_version):
-                    best_version = ver
-                    best_fname = fname
+            match = REGISTRY_FILE.fullmatch(fname)
+            ver = _parse_version(match.group(1)) if match else None
+            if ver and (best_version is None or ver > best_version):
+                best_version = ver
+                best_fname = fname
 
         if best_version is None or best_version <= current_version:
             return None

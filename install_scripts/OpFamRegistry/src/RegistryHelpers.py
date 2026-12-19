@@ -1,4 +1,16 @@
-﻿import re
+﻿import json
+import re
+
+# Parameters of the operator itself that always come from its source, for stubs and updates
+# alike: what it is, how it is addressed, and its extensions. No rule changes them.
+# Clone and external .tox settings are not here: they are kept like any other parameter,
+# and a "." rule such as "!clone" or "!*externaltox" takes them from the source.
+SOURCE_OWNED_PARS = {
+	'Version', 'Copyright',
+	'opshortcut', 'parentshortcut',
+	'initextonstart',
+}
+SOURCE_OWNED_SEQUENCES = {'ext', 'iop'}
 
 # installer.py holds its own copy of these; change both together.
 REGISTRY_NAME = 'TDXFamRegistry'
@@ -172,12 +184,12 @@ def build_stand_in(registry):
 
 
 # example_retention_data = {
-# 	".": ["!Period:stub", "!<About>:update", "Help"],  # self: default all custom, with exclusions
+# 	".": ["!Period:stub", "!<About>:update", "Help"],  # self: defaults, with exclusions
 # 	"noise1": ["<Noise>", "!harm:stub"],               # child: include Noise page, but not harm on stub
 # 	"noise2": "exp",                                   # child: just retain exp in all scenarios
 # }
 
-def _parse_retain_rules(rules, scenario, comp, custom_only=False):
+def _parse_retain_rules(rules, scenario, comp):
 	"""
 	Parse a list of retain rule strings into (inclusions, exclusions) sets.
 
@@ -208,11 +220,9 @@ def _parse_retain_rules(rules, scenario, comp, custom_only=False):
 		page_match = re.match(r'^<(.+)>$', entry)
 		if page_match and comp is not None:
 			page_name = page_match.group(1)
-			par_source = comp.customPars if custom_only else comp.pars()
-			matched = {p.name for p in par_source if p.page is not None and p.page.name == page_name}
+			matched = {p.name for p in comp.pars() if p.page is not None and p.page.name == page_name}
 		elif comp is not None:
-			par_source = comp.customPars if custom_only else comp.pars()
-			all_names = [p.name for p in par_source if p.page is not None]
+			all_names = [p.name for p in comp.pars() if p.page is not None]
 			matched = set(tdu.match(entry, all_names))
 		else:
 			matched = {entry}
@@ -225,14 +235,23 @@ def _parse_retain_rules(rules, scenario, comp, custom_only=False):
 	return inclusions, exclusions
 
 
-def get_self_pars_to_retain(comp, scenario, rules):
+def is_source_owned(par):
+	"""Whether a parameter of the operator itself must never be carried over by a stub or update."""
+	sequence = getattr(par, 'sequence', None)
+	return (par.name in SOURCE_OWNED_PARS
+			or (sequence is not None and sequence.name in SOURCE_OWNED_SEQUENCES)
+			or (par.isPulse and not par.isCustom))
+
+
+def get_self_pars_to_retain(comp, scenario, rules=()):
 	"""
 	Retain rules for the self (.) entry.
-	Default: all custom pars. Explicit inclusions override exclusions.
+	Default: all pars, custom and built-in. Explicit inclusions override exclusions.
+	Source-owned pars (see is_source_owned) are never retained, not even by a rule.
 	"""
-	all_custom = {p.name for p in comp.customPars if p.page is not None}
-	inclusions, exclusions = _parse_retain_rules(rules, scenario, comp, custom_only=True)
-	return list((all_custom - exclusions) | (inclusions & all_custom))
+	retainable = {p.name for p in comp.pars() if not is_source_owned(p)}
+	inclusions, exclusions = _parse_retain_rules(rules, scenario, comp)
+	return retainable - (exclusions - inclusions)
 
 def find_retain_key(comp_path, retention_data):
 	"""
@@ -260,7 +279,6 @@ def get_params_to_retain(op_path, current_scenario, retention_data, comp=None):
 
 def get_op_type_from_manifest(manifest):
 	"""Read op_type from a FamManifest's OpInfo."""
-	import json
 	op_info_dat = manifest.op('OpInfo')
 	if op_info_dat:
 		try:
@@ -354,6 +372,43 @@ def apply_family_color(family_owner, comp, op_color=None):
 	else:
 		return
 	comp.color = expected
+
+def enforces_op_colors(family_owner):
+	"""
+	Whether TDFam may change the color of operators that already exist.
+	True for families built before the Enforceopcolors par was added.
+	"""
+	par = family_owner.par['Enforceopcolors']
+	return par is None or bool(par.eval())
+
+def color_replacement(family_owner, new_comp, previous_color, is_file_based):
+	"""
+	Color an operator that takes the place of an existing one (unstub, update).
+
+	Args:
+		family_owner: The family COMP
+		new_comp: The replacement operator
+		previous_color: Color of the operator being replaced
+		is_file_based: Whether new_comp was loaded from a .tox file
+	"""
+	if not enforces_op_colors(family_owner):
+		new_comp.color = previous_color
+		return
+	op_color = read_op_color(new_comp)
+	# An embedded operator without op_color keeps the color of its master
+	if is_file_based or op_color:
+		apply_family_color(family_owner, new_comp, op_color=op_color)
+
+def read_op_color(comp):
+	"""The op_color of an operator's FamManifest/OpInfo as an [R, G, B] list, or None."""
+	op_info_dat = comp.op('FamManifest/OpInfo') if comp.isCOMP else None
+	if not op_info_dat:
+		return None
+	try:
+		op_color = json.loads(op_info_dat.text).get('op_color')
+	except (ValueError, AttributeError):
+		return None
+	return list(op_color[:3]) if isinstance(op_color, (list, tuple)) and len(op_color) >= 3 else None
 
 def _filter_keys_by_rules(available_keys, rules, scenario):
 	"""

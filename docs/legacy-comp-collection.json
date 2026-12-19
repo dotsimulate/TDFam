@@ -1,0 +1,63 @@
+{
+  "manifest": {
+    "tone": {
+      "OpInfo": {
+        "op_type": "tone",
+        "op_name": "osc1",
+        "op_label": "Tone",
+        "op_group": "Mix",
+        "op_fam": "Music",
+        "op_version": "1.0.0",
+        "fam_version": "2.1.0",
+        "summary": "A tone",
+        "search_words": ["osc"],
+        "isFilter": false,
+        "audio": {"instrument": true}
+      },
+      "ParRetain": {".": ["!Gain"]},
+      "StateRetain": {".": {"storage": ["notes"]}},
+      "Shortcuts": {"ctrl.a": {"callback": "onTone"}},
+      "source": {"kind": "embedded", "path": "/package/masters/osc1"}
+    },
+    "delay": {
+      "OpInfo": {
+        "op_type": "Delay",
+        "op_name": "delay",
+        "op_label": "FX Delay",
+        "op_group": "FX",
+        "op_fam": "Music",
+        "op_version": "3.0.0",
+        "fam_version": "2.1.0",
+        "doc_url": "https://example.com/delay",
+        "search_words": ["echo"],
+        "isFilter": true
+      },
+      "source": {"kind": "file", "path": "fx/echo_v3.0.0.tox"}
+    },
+    "meter": {
+      "OpInfo": {
+        "op_type": "meter",
+        "op_name": "meter",
+        "op_label": "Meter",
+        "op_fam": "Music",
+        "fam_version": "2.1.0"
+      },
+      "source": {"kind": "file", "path": "meter.tox"}
+    }
+  },
+  "config": {
+    "family_name": "Music",
+    "family_path": "/package/Music",
+    "fam_version": "2.1.0",
+    "color": [0.1, 0.2, 0.3],
+    "index": -1,
+    "compatible_types": ["CHOP"],
+    "family_info": {"summary": "Music generators and effects"},
+    "tables": {
+      "group_mapping": {"Mix": ["tone"]},
+      "label_replacements": {"Fx ": "FX "},
+      "os_incompatible": {"tone": {"mac": 0}}
+    },
+    "settings": {"sort_within_group": "custom"}
+  }
+}

@@ -1,0 +1,179 @@
+"""Studio's native About page and self-update, without touching TD, GitHub or the real palette."""
+
+import hashlib
+import json
+from pathlib import Path
+import runpy
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace as NS
+from unittest.mock import Mock
+
+from studio_menu import Pars, par, refused
+
+
+SOURCE = NS(**runpy.run_path('studio/FamilySource.py', init_globals={'app': NS(userPaletteFolder='palette')}))
+ASSET = 'TDXFam_studio.tox'
+PAYLOAD = b'fixture studio'
+REPO = 'dotsimulate/TDFam'
+
+
+def release(tag='v1.1.0', asset=ASSET, **overrides):
+    metadata = dict(name=asset, size=len(PAYLOAD), digest='sha256:' + hashlib.sha256(PAYLOAD).hexdigest(),
+                    browser_download_url=f'https://github.com/{REPO}/releases/download/{tag}/{asset}')
+    metadata.update(overrides)
+    return json.dumps(dict(tag_name=tag, assets=[dict(name='TDXFamRegistry.tox'), metadata])).encode()
+
+
+def setup():
+    ui = NS(messageBox=Mock(return_value=1), viewFile=Mock())
+    request = Mock(side_effect=range(100, 150))
+    deferred = []
+    module = runpy.run_path('studio/StudioUpdate.py', init_globals=dict(
+        tdu=NS(Dependency=lambda v: NS(val=v)), ui=ui, op=NS(TDResources=object()),
+        run=lambda *a, **kw: deferred.append((a, kw))))
+    studio = NS(path='/Studio', valid=True, par=Pars(Repository=par(REPO), Version=par('1.0.1'),
+                Familyfile=par('TDXFam_create.tox'), externaltox=par('')))
+    dats = {'FamilySource': NS(module=SOURCE), 'webclient': NS(request=request),
+            'StudioUpdate': NS(module=NS(**module), par=Pars(file=par(''))),
+            'StudioExt': NS(par=Pars(file=par(''))), 'LICENSE': NS(openViewer=Mock())}
+    studio.op = dats.get
+    ext_cls = runpy.run_path('studio/StudioExt.py', init_globals={'ui': ui})['StudioExt']
+    ext = ext_cls.__new__(ext_cls)
+    ext.ownerComp, ext._sourceState, ext._studioUpdate = studio, None, None
+    studio.ext = NS(StudioExt=ext)
+    return studio, ui, request, deferred
+
+
+def test_credits():
+    studio, ui, request, _ = setup()
+    callbacks = runpy.run_path('studio/parexec.py', init_globals={'parent': lambda: studio})
+    for name in ('About', 'License', 'Tdxfamcreators0support', 'Tdxfamcreators1support'):
+        callbacks['onPulse'](NS(name=name))
+    assert [c.args[0] for c in ui.viewFile.call_args_list] == [
+        'https://github.com/dotsimulate/TDFam', 'https://dotsimulate.com', 'https://www.functionstore.xyz/link-in-bio']
+    studio.op('LICENSE').openViewer.assert_called_once()
+    request.assert_not_called()
+
+
+def test_manual_update():
+    studio, ui, request, deferred = setup()
+    updater = studio.ext.StudioExt.studioUpdate
+    updater.update()
+    request.assert_not_called()
+    studio.ext.StudioExt._onCheckPulse(None)
+    updater.check()
+    assert request.call_count == 1 and updater.busy.val and not updater.available.val
+    assert request.call_args.args == (f'https://api.github.com/repos/{REPO}/releases/latest', 'GET')
+    assert not updater.received({'code': 200}, {}, b'family response', 1)
+    studio.ext.StudioExt.receiveResponse({'code': 200}, {}, release(), 100)
+    assert updater.available.val and not updater.busy.val
+    ui.messageBox.return_value = 0
+    studio.ext.StudioExt._onUpdatePulse(None)
+    assert request.call_count == 1 and updater.available.val
+    ui.messageBox.return_value = 1
+    updater.update()
+    updater.update()
+    assert request.call_count == 2 and request.call_args.args[0].endswith('/' + ASSET)
+    assert updater.busy.val and not updater.available.val
+    studio.ext.StudioExt.receiveResponse({'code': 302}, {'Location': 'https://release-assets.githubusercontent.com/file'}, b'', 101)
+    studio.ext.StudioExt.endRequest(101)
+    assert request.call_count == 3 and updater.busy.val
+    studio.ext.StudioExt.receiveResponse({'code': 200}, {}, PAYLOAD, 102)
+    assert len(deferred) == 1 and deferred[0][0][1] == PAYLOAD and deferred[0][1]['delayFrames'] == 1
+    assert studio.ext.StudioExt._sourceState is None
+    studio.par.Repository = par('another/repo')
+    deferred[0][0][0](PAYLOAD)
+    assert 'again' in updater.status.val and not updater.busy.val
+
+
+def test_refusals():
+    for body, message in ((release('v1.0.1'), 'up to date'), (release('v0.9.4'), 'up to date'),
+                          (release('unstable'), 'version'), (release(asset='TDXFam_create.tox'), ASSET),
+                          (b'{}', 'could not be read'), (release(size=0), 'size'),
+                          (release(browser_download_url='https://example.org/studio.tox'), 'GitHub release'),
+                          (release(digest='sha256:bad'), 'checksum')):
+        studio, ui, request, deferred = setup()
+        updater = studio.ext.StudioExt.studioUpdate
+        updater.check()
+        updater.received({'code': 200}, {}, body, 100)
+        updater.update()
+        assert message in updater.status.val and not updater.available.val and not updater.busy.val, updater.status.val
+        assert request.call_count == 1 and not deferred and not ui.messageBox.called
+    studio, ui, request, deferred = setup()
+    updater = studio.ext.StudioExt.studioUpdate
+    studio.op('StudioExt').par.file = par('studio/StudioExt.py')
+    updater.check()
+    updater.received({'code': 200}, {}, release(), 100)
+    assert 'development' in updater.status.val and not updater.available.val
+    studio.op('StudioExt').par.file = par('')
+    updater.check()
+    updater.received({'code': 200}, {}, release('v1.10.0f'), 101)
+    studio.par.Repository = par('other/repository')
+    updater.update()
+    assert 'again' in updater.status.val and not updater.available.val
+    assert request.call_count == 2 and not deferred and not ui.messageBox.called
+    updater.check()
+    updater.ended(102, 'offline')
+    assert not updater.busy.val and 'offline' in updater.status.val
+    updater.check()
+    updater.received({'code': 403}, {}, b'', 103)
+    assert '403' in updater.status.val and not updater.busy.val
+
+
+def test_corrupt_downloads():
+    for code, headers, data, message in (
+            (200, {}, PAYLOAD[:-1], 'bytes'), (200, {}, b'x' * len(PAYLOAD), 'checksum'),
+            (302, {'Location': 'https://unrelated.invalid/replacement.tox'}, b'', 'redirect'),
+            (500, {}, b'', '500')):
+        studio, _, request, deferred = setup()
+        updater = studio.ext.StudioExt.studioUpdate
+        updater.check()
+        updater.received({'code': 200}, {}, release(), 100)
+        updater.update()
+        updater.received({'code': code}, headers, data, 101)
+        assert message in updater.status.val and not updater.busy.val and not updater.available.val
+        assert request.call_count == 2 and not deferred
+
+
+def test_separate_assets():
+    studio, _, request, _ = setup()
+    updater = studio.ext.StudioExt.studioUpdate
+    family = SOURCE.FamilySource(studio, SOURCE.empty_state(), ValueError, None)
+    with TemporaryDirectory() as temp:
+        studio.par.Downloadfolder = par(temp)
+        family.AskLatest()
+        updater.check()
+        assert not updater.received({'code': 200}, {}, b'', 100)
+        assert family.Received({'code': 200}, {}, release(asset='TDXFam_create.tox'), 100)
+        assert updater.received({'code': 200}, {}, release(), 101)
+        assert family.Download() == 'v1.1.0'
+        assert request.call_args.args[0].endswith('/TDXFam_create.tox')
+        assert family.Received({'code': 200}, {}, PAYLOAD, 102)
+        assert Path(family.Downloaded()['v1.1.0']).read_bytes() == PAYLOAD
+        assert updater.available.val and updater.client.state['release']['url'].endswith('/' + ASSET)
+
+
+def test_reload_and_backup():
+    module = runpy.run_path('studio/StudioUpdate.py')
+    with TemporaryDirectory() as temp:
+        first = module['_keep'](Path(temp), 'backup', b'old')
+        other = module['_keep'](Path(temp), 'backup', b'new')
+        assert first != other and Path(first).read_bytes() == b'old'
+    studio = NS(par=Pars(reloadcustom=0, reloadbuiltin=0))
+    def reload(path):
+        assert studio.par.reloadcustom == studio.par.reloadbuiltin == 1
+        assert path == 'fixture.tox'
+    studio.reload = reload
+    module['_reload'](studio, 'fixture.tox')
+    assert module['version']('v1.10.0f') > module['version']('1.9.0')
+    refused(lambda: module['version']('../1.0.0'), 'version')
+
+
+if __name__ == '__main__':
+    test_credits()
+    test_manual_update()
+    test_refusals()
+    test_corrupt_downloads()
+    test_separate_assets()
+    test_reload_and_backup()
+    print('Passed Studio credits, isolated release checks, update guards, download validation and reload flags')
