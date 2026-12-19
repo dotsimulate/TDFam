@@ -89,7 +89,7 @@ class StudioExt:
 	def _layout(self):
 		dat = self.ownerComp.op('FamilyLayout')
 		if dat is None:
-			raise self._module.EditRefused('Update Studio with scripts/migrations/family_studio.py to open packages.')
+			raise self._module.EditRefused('Run scripts/migrations/studio_authoring.py to update Studio.')
 		return dat.module
 
 	def _families(self):

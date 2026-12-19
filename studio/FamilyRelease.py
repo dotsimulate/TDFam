@@ -385,13 +385,20 @@ class FamilyRelease:
 			self._error('', 'The packed Package COMP must refer to its enclosing COMP by a relative path.')
 		if layout.package_of(family) != package:
 			self._error('', 'The packed family lost its package reference.')
-		for name in ('Opcomp', 'Callbackdat'):
+		for name in ('Opcomp', 'Callbackdat', 'Infocomp'):
+			if live.par[name] is None:
+				continue
 			target = live.par[name].eval()
 			if target is not None:
 				relative = target.path[len(self.package.path) + 1:]
 				packed = package.op(relative) if relative else package
-				if not self.rules.is_inside(target.path, self.package.path) or packed is None or family.par[name].eval() != packed:
+				if (not self.rules.is_inside(target.path, self.package.path) or packed is None
+						or family.par[name] is None or family.par[name].eval() != packed):
 					self._error('', '%s no longer points at the packaged %s.' % (name, relative))
+				elif name == 'Infocomp':
+					for table in ('family_info', 'settings', 'group_mapping', 'label_replacements', 'os_incompatible'):
+						if not packed.op(table) or not target.op(table) or packed.op(table).text != target.op(table).text:
+							self._error('', 'The packed Info COMP lost or changed %s.' % table)
 		if live.par.Opfolder.mode == ParMode.CONSTANT and family.par.Opfolder.eval() != self.operator_folder:
 			self._error('', 'Opfolder no longer points at the distributed operators folder.')
 

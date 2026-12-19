@@ -88,6 +88,9 @@ MODULES = (
 	('webclient', webclientDAT, None, None, 600, -800),
 	('FamilyMigrate', textDAT, 'studio/FamilyMigrate.py', 'python', 800, -800),
 	('FamilyLayout', textDAT, 'studio/FamilyLayout.py', 'python', 1000, -800),
+	('FamilySettings', textDAT, 'studio/FamilySettings.py', 'python', 1000, 0),
+	('FamilyConfig', textDAT, 'install_scripts/src/config_system.py', 'python', 1000, -200),
+	('FamilyWatch', textDAT, 'install_scripts/config_datexec.py', 'python', 1000, -600),
 )
 
 # name, style, label, default, help
@@ -172,8 +175,8 @@ def _set_look(studio):
 		studio.nodeWidth, studio.nodeHeight = TILE
 
 
-def _add_modules(studio):
-	for name, kind, filename, language, x, y in MODULES:
+def _add_modules(studio, modules=MODULES):
+	for name, kind, filename, language, x, y in modules:
 		dat = studio.op(name)
 		if dat is None:
 			_log('%s %s/%s' % ('would add' if DRY_RUN else 'adding', studio.path, name))
@@ -190,11 +193,13 @@ def _add_modules(studio):
 			_set(dat, 'language', language)
 		if filename and _file_of(dat) != filename:
 			dat.par.file = filename
+		# Family runtime sources are already owned by the template. Studio reads a copy.
+		shared = filename and filename.startswith('install_scripts/')
 		if filename:
-			_set(dat, 'syncfile', True)
+			_set(dat, 'syncfile', 0 if shared else 1)
 			dat.par.loadonstartpulse.pulse()
 		# Not the page: Private Investigator can write a header into tagged files
-		if filename and filename.endswith('.py'):
+		if filename and filename.endswith('.py') and not shared:
 			dat.tags.add(SUSPECT_TAG)
 
 

@@ -21,6 +21,10 @@ parent().par.Targetop = ''
 parent().par.Targetcomp = ''
 parent().par.Opfolder = ''
 parent().par.Opcomp = ''
+if parent().par['Infocomp'] is not None:
+    parent().par.Infocomp = ''
+    for name in ('family_info', 'group_mapping', 'label_replacements', 'os_incompatible', 'settings'):
+        parent().op(name).expose = True
 parent().par.Compatibletypes = ''
 parent().par.Callbackdat = op('default_callbacks')
 parent().currentPage = 'Family'

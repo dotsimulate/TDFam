@@ -20,6 +20,7 @@ TEMPLATE_RESETS = {
 	'b9c19c066575c37145d85e2cdd4337a1ae4c2b09054d37611f8c9005000e5ed3',  # 0.9
 	'3124dbd50e1fc01a4e1951f5b15793bb8c9f7855ab255f6982d8ffcf46016a5b',  # 1.0
 	'151ec6126d7348546c4a1c097a5808589f54525e987c8a0e5025c7bb42b80382',  # TDX
+	'57daa6b8bbdd1d5cb314cd5fa0b221b1de6277d190c614f843fba7657e8aae63',  # Info COMP
 }
 
 
@@ -139,7 +140,7 @@ def package_of(family):
 	parent = family.parent()
 	if not _can_wrap(parent):
 		return family
-	for name in ('Opcomp', 'Callbackdat'):
+	for name in ('Opcomp', 'Callbackdat', 'Infocomp'):
 		par = family.par[name]
 		target = par.eval() if par is not None else None
 		if target is not None and target.parent() == parent and target != family:
@@ -175,9 +176,11 @@ def protected():
 		if not _can_wrap(package) or not contains(package, family):
 			package = family
 		yield package
-		masters = family.par.Opcomp.eval()
-		if masters is not None and masters.path != '/' and not contains(package, masters):
-			yield masters
+		for name in ('Opcomp', 'Infocomp'):
+			par = family.par[name]
+			target = par.eval() if par is not None else None
+			if target is not None and target.path != '/' and not contains(package, target):
+				yield target
 
 
 def workspace(network, studio, refused, extra=()):

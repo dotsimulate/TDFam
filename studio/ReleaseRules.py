@@ -128,8 +128,10 @@ def check_live(store, rows, package=None):
 	for name, same in types.items():
 		if len(same) > 1:
 			found.append(finding('error', name, '%d operators have this type. Rename all but one.' % len(same)))
-	for name in ('Opcomp', 'Callbackdat'):
+	for name in ('Opcomp', 'Callbackdat', 'Infocomp'):
 		par = family.par[name]
+		if par is None:
+			continue
 		if par.mode == ParMode.CONSTANT and par.val and par.eval() is None:
 			found.append(finding('error', '', '%s points at a missing operator. Fix or clear it before release.' % name,
 			                     show(family, 'Show family')))

@@ -324,6 +324,11 @@ class FamilySource:
 				masters.nodeX, masters.nodeY = 200, 0
 				masters.allowCooking = 0
 				family.par.Opcomp = masters
+			settings = self.studio.op('FamilySettings')
+			if settings is None:
+				raise self.refused('Run scripts/migrations/studio_authoring.py before making a new family.')
+			info = settings.module.attach_info(self.studio, family, (400, 0), self.refused)
+			settings.module.annotate(holder, 'family_package', 'Family package', holder.children)
 			spot = self.free_spot(network, holder.nodeWidth, holder.nodeHeight, 0, 0)
 			package = network.copy(holder, name=plan['package'])
 			try:
@@ -331,6 +336,7 @@ class FamilySource:
 				created = package.op(plan['comp'])
 				if (created is None or self.layout.package_of(created) != package
 						or created.par.Callbackdat.eval() != package.op(callbacks.name)
+						or created.par.Infocomp.eval() != package.op(info.name)
 						or created.par.Opcomp.eval() != package.op('custom_operators')):
 					raise self.refused('The template could not keep its package references.')
 				package.allowCooking = 1

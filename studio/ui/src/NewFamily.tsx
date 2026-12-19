@@ -44,7 +44,7 @@ export function NewFamily({ studio, onClose }: { studio: Studio; onClose?: () =>
         {planned ? <dl className="summary">
           <dt>Package</dt>
           <dd><span className="mono">{destination}</span>
-            <div className="dim hint">Contains {planned.comp}, its callbacks{planned.operators === 'embedded' && ' and the operator masters'}.</div></dd>
+            <div className="dim hint">Contains {planned.comp}, TDXFam_Info, callbacks{planned.operators === 'embedded' && ' and the operator masters'}.</div></dd>
           <dt>Family</dt>
           <dd>{color && <span className="swatch small" style={{ background: color }} />} {planned.name} · {planned.version}</dd>
           <dt>Operators</dt>
