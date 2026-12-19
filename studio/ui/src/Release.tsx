@@ -22,11 +22,9 @@ export function Release({ studio }: { studio: Studio }) {
     // TouchDesigner is busy until it is done, so give the page time to say so
     setTimeout(() => { if (!send(message)) setBusy(''); }, 60);
   };
-  // Written and not released yet: the newest one is what the steps go on with
-  const pending = release?.records.find(r => r.state === 'written');
-  // The step that was opened by hand. Writing or releasing starts over at the step the project is at.
-  const [chosen, setChosen] = useState<string | null>(null);
-  useEffect(() => setChosen(null), [pending?.version, studio.snap?.family]);
+  // Records are newest first. An older draft cannot be published over a newer release.
+  const newest = release?.records[0];
+  const pending = newest?.state === 'written' ? newest : undefined;
 
   return (
     <section>
@@ -36,7 +34,7 @@ export function Release({ studio }: { studio: Studio }) {
         {' ships as '}<span className="mono">{release.file}</span>
         {release.external && <> with <span className="mono">{release.external}/</span> in the receiving project folder</>}.
       </p> : <Status studio={studio} />}
-      {release && <Flow key={plan?.id ?? 0} studio={studio} plan={plan} pending={pending} chosen={chosen} setChosen={setChosen}
+      {release && <Flow key={`${plan?.id ?? 0}:${pending?.version ?? ''}`} studio={studio} plan={plan} pending={pending}
         folder={release.folder} busy={busy} ask={ask} />}
       {!!release?.records.length && <Records records={release.records} pending={pending} busy={!!busy} ask={ask} />}
       {release && (
@@ -55,8 +53,6 @@ interface FlowProps {
   plan: Plan | null;
   /** the release that is written and not released yet */
   pending?: ReleaseRecord;
-  chosen: string | null;
-  setChosen: (step: string) => void;
   folder: string;
   busy: string;
   ask: Ask;
@@ -66,7 +62,9 @@ interface FlowProps {
  * The steps of a release. Which one is open comes from the project: a release that is written
  * and not released opens Try and publish, anything else opens Check.
  */
-function Flow({ studio, plan, pending, chosen, setChosen, folder, busy, ask }: FlowProps) {
+function Flow({ studio, plan, pending, folder, busy, ask }: FlowProps) {
+  // A new plan or pending version remounts this flow before rendering its controls.
+  const [step, setStep] = useState(pending ? 'try' : 'check');
   const [version, setVersion] = useState(plan?.suggested ?? '');
   const [versions, setVersions] = useState<Record<string, string>>({});
   const [accepted, setAccepted] = useState<Set<string>>(new Set());
@@ -91,8 +89,7 @@ function Flow({ studio, plan, pending, chosen, setChosen, folder, busy, ask }: F
     { id: 'try', title: 'Try and publish', locked: !pending, answer: 'By hand' },
     { id: 'finish', title: 'Finish', locked: !pending },
   ];
-  const step = chosen ?? (pending ? 'try' : 'check');
-  const go = (id: string) => { studio.clearNotice(); setChosen(id); window.scrollTo(0, 0); };
+  const go = (id: string) => { studio.clearNotice(); setStep(id); window.scrollTo(0, 0); };
   const next = neighbour(steps, step, 1);
   const back = neighbour(steps, step, -1);
 
@@ -225,9 +222,9 @@ function Flow({ studio, plan, pending, chosen, setChosen, folder, busy, ask }: F
           <button className="btn main" disabled={!!busy || blocked} onClick={() => ask({
             type: 'write', version: version.trim(), notes: notes.trim(), accepted: [...accepted], versions: newVersions,
           }, 'Packing and checking')}>Write release files</button>
-        ) : step === 'finish' ? (
-          <button className="btn main" disabled={!!busy} onClick={() => ask({ type: 'released', version: pending!.version }, 'Saving')}>
-            Mark {pending!.version} as released</button>
+        ) : step === 'finish' && pending ? (
+          <button className="btn main" disabled={!!busy} onClick={() => ask({ type: 'released', version: pending.version }, 'Saving')}>
+            Mark {pending.version} as released</button>
         ) : (plan || step !== 'check') && next && (
           <button className="btn main" disabled={!!busy || steps.find(s => s.id === next)!.locked} onClick={() => go(next)}>Next</button>
         )}
@@ -241,12 +238,13 @@ function Flow({ studio, plan, pending, chosen, setChosen, folder, busy, ask }: F
 }
 
 function Records({ records, pending, busy, ask }: { records: ReleaseRecord[]; pending?: ReleaseRecord; busy: boolean; ask: Ask }) {
+  const last = records.findIndex(r => r.state === 'released');
   return (
     <>
       <h3>Releases</h3>
       <table className="release records">
         <thead><tr><th>Version</th><th>Written</th><th>Files</th><th>State</th></tr></thead>
-        <tbody>{records.map(r => (
+        <tbody>{records.map((r, index) => (
           <tr key={r.version}>
             <td className="mono">{r.version}</td>
             <td>{r.written.replace('T', ' ').slice(0, 16)}<div className="dim">TouchDesigner {r.build}</div></td>
@@ -255,7 +253,8 @@ function Records({ records, pending, busy, ask }: { records: ReleaseRecord[]; pe
                 {r.files.length === 1 ? r.files[0].name : `${r.files.length} files`}</button>
               <div className="dim">{size(r.files.reduce((sum, f) => sum + f.bytes, 0))}</div>
             </td>
-            <td>{r.state === 'released' ? 'Released' : r === pending ? <>Written<div className="dim">Not released yet, see the steps above.</div></> : <>
+            <td>{r.state === 'released' ? 'Released' : last >= 0 && index > last ? 'Superseded'
+              : r === pending ? <>Written<div className="dim">Not released yet, see the steps above.</div></> : <>
               Written
               <div><button className="link" disabled={busy} onClick={() => ask({ type: 'released', version: r.version }, 'Saving')}>Mark as released</button></div>
             </>}</td>
