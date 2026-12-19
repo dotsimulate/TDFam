@@ -83,6 +83,8 @@ export function Cell(p: CellProps) {
         next.select();
       } else e.currentTarget.blur();
     } else if (e.key === 'Escape') {
+      // Discard the active field before Escape can close a containing dialog.
+      if (draft !== null || menu) e.preventDefault();
       cancelled.current = true;
       e.currentTarget.blur();
     }

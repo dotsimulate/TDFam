@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Cell } from './Cell';
 import { Copies } from './Copies';
 import { FileLamp } from './FileLamp';
-import { OperatorManifest } from './OperatorManifest';
+import { OperatorManifest, type ManifestState } from './OperatorManifest';
 import { Select } from './Select';
 import { Status } from './Status';
 import type { Field, Kept, Operator, Parameter, Studio } from './studio';
@@ -32,9 +32,18 @@ interface Props {
   /** Kept by the app, so Previous and Next stay on the same tab */
   tab: Tab;
   setTab: (tab: Tab) => void;
+  preview?: {
+    groups: string[];
+    inherited: string;
+    dirty: boolean;
+    position: number;
+    count: number;
+    saving: boolean;
+    onManifestState: (state: ManifestState) => void;
+  };
 }
 
-export function OperatorPage({ studio, operator: o, onBack, onStep, tab: chosen, setTab }: Props) {
+export function OperatorPage({ studio, operator: o, onBack, onStep, tab: chosen, setTab, preview }: Props) {
   const { parameters, answers, edit, send, link, marked, setMarked, copies, dropped } = studio;
 
   // Also after every answer, because an undo can change anything on this page
@@ -66,7 +75,8 @@ export function OperatorPage({ studio, operator: o, onBack, onStep, tab: chosen,
     <>
       <span className="name">{text}</span>
       <Cell key={o.id + key} name={text} className="field" value={o[key]} placeholder={placeholder} derived={derived}
-        suggestions={key === 'group' ? studio.snap!.groups : undefined} disabled={!!o.locked} answers={answers}
+        suggestions={key === 'group' ? preview?.groups ?? studio.snap!.groups : undefined}
+        disabled={!!o.locked || link !== 'open'} answers={answers}
         onSave={value => edit([{ id: o.id, field: key, value, expected: o[key] }])} />
     </>
   );
@@ -136,16 +146,21 @@ export function OperatorPage({ studio, operator: o, onBack, onStep, tab: chosen,
   return (
     <section>
       <div className="crumb">
-        <button className="link" onClick={onBack}>← All operators</button>
+        <button className="link" onClick={onBack} disabled={preview?.saving}>
+          {preview ? '← Back to preview' : '← All operators'}
+        </button>
         <Status studio={studio} />
-        <button className="btn" onClick={() => onStep(-1)}>Previous</button>
-        <button className="btn" onClick={() => onStep(1)}>Next</button>
+        {preview && <span className="dim">{preview.position} of {preview.count}</span>}
+        {(!preview || preview.count > 1) && <>
+          <button className="btn" onClick={() => onStep(-1)} disabled={preview?.saving}>Previous</button>
+          <button className="btn" onClick={() => onStep(1)} disabled={preview?.saving}>Next</button>
+        </>}
       </div>
       <div className="title">
         <h2>{o.label || o.derivedLabel}</h2>
         <span className="mono dim">{o.type}</span>
         <span className="dim">{SOURCE[o.source]}{o.version && `, version ${o.version}`}</span>
-        <button className="link" onClick={() => send({ type: 'locate', id: o.id })}>
+        <button className="link" disabled={link !== 'open'} onClick={() => send({ type: 'locate', id: o.id })}>
           {o.source === 'embedded' ? 'Show in TouchDesigner' : 'Show the file'}
         </button>
       </div>
@@ -166,10 +181,17 @@ export function OperatorPage({ studio, operator: o, onBack, onStep, tab: chosen,
 
       {/* Every tab stays mounted, so a comparison or a half-typed help text survives switching */}
       <div {...panel('details')}>
+      {preview && !o.locked && <p className="note">
+        Leaving a field saves it to the operator. {preview.dirty && 'Your family settings are still a draft.'}
+      </p>}
       <div className="form">
         {field('label', 'Label', o.derivedLabel, true)}
         {field('summary', 'Summary', 'One sentence, shown in the operator menu')}
-        {field('group', 'Group', o.derivedGroup || 'None', true)}
+        {field('group', 'Group', (preview?.inherited ?? o.derivedGroup) || 'None', true)}
+        {preview && !o.locked && <span className="note op-group-note">
+          This field overrides the family mapping. Clear it to {preview.inherited ?
+            <>use <strong>{preview.inherited}</strong> in the preview.</> : 'let the family choose the group.'}
+        </span>}
         {field('words', 'Search words', 'Words people might type to find it, separated by commas')}
         {field('link', 'Documentation', 'Web address that Documentation in the operator menu opens')}
       </div>
@@ -179,7 +201,7 @@ export function OperatorPage({ studio, operator: o, onBack, onStep, tab: chosen,
       <div {...panel('manifest')}>
         {!manifest ? <p className="dim">Reading the manifest…</p>
           : 'problem' in manifest ? <p className="error">{manifest.problem}</p>
-          : <OperatorManifest key={o.id} studio={studio} live={manifest} />}
+          : <OperatorManifest key={o.id} studio={studio} live={manifest} onState={preview?.onManifestState} />}
       </div>
 
       <div {...panel('copies')}>
@@ -236,7 +258,7 @@ export function OperatorPage({ studio, operator: o, onBack, onStep, tab: chosen,
           To add one, drop the parameter from a parameter window on this window or on the studio button in the main menu bar.
         </p>
       </div>}
-      <Remove studio={studio} operator={o} />
+      {!preview && <Remove studio={studio} operator={o} />}
     </section>
   );
 }

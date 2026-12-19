@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { CallbackField, CallbackHeading } from './Callbacks';
 import { JsonEditor, Modal, Rows, object, unique, useDraft } from './Editors';
 import { Select } from './Select';
@@ -63,8 +63,15 @@ function changesPacked(base: Manifest, next: RulesDocument) {
     JSON.stringify(base.document[section][key]) !== JSON.stringify(next[section][key])));
 }
 
-export function OperatorManifest({ studio, live }: { studio: Studio; live: Manifest }) {
+export type ManifestState = 'clean' | 'dirty' | 'saving';
+
+export function OperatorManifest({ studio, live, onState }: {
+  studio: Studio; live: Manifest; onState?: (state: ManifestState) => void;
+}) {
   const edit = useDraft(studio, live, form);
+  useEffect(() => {
+    onState?.(edit.busy ? 'saving' : edit.dirty ? 'dirty' : 'clean');
+  }, [edit.busy, edit.dirty, onState]);
   const { value, base } = edit;
   const [json, setJson] = useState<{ base: Manifest; document: RulesDocument } | null>(null);
   const [confirm, setConfirm] = useState<RulesDocument | null>(null);
