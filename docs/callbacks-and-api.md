@@ -12,7 +12,7 @@ These methods are available on your TDFam family extension instance.
 
 ### `Install(install: bool = None)`
 
-Toggle family installation. TDFam registers or unregisters the family and injects or removes UI hooks. If `install` is `None`, reads from `par.Install`.
+Toggle family installation. If `install` is `None`, read `par.Install`. A family with Install off can remain registered for editing. The [OP Create integration](tdx-integration.md#op-create-project-registration) depends on the capabilities of the running build.
 
 ### `PlaceOp(target, op_type, name=None, x=None, y=None) -> OP`
 
@@ -94,6 +94,7 @@ Key internal TD Registry methods include:
 
 - `IsFamilyInstalled(fam_name)`
 - `IsFamilyUIInstalled(fam_name)`
+- `RefreshLegacyCOMPCollection(family_owner)` retries a failed project registration or sends changed data for the installed owner. It does nothing on builds without the project method.
 - `GetFamilyOwner(fam_name)`
 - `GetFamilyExt(fam_name)`
 - `UpdateFamilyName(family_owner, new_name)`

@@ -260,6 +260,12 @@ class OpFamRegistryExt:
 		"""Public API to check if a family's UI is installed."""
 		return self.global_ui_injector.is_family_installed(fam_name)
 
+	def RefreshLegacyCOMPCollection(self, family_owner: COMP) -> None:
+		"""Notify a supporting TD build after a family edit, or retry a failed handoff."""
+		name = self.GetFamilyName(family_owner)
+		if self.InstalledFams.get(name) == family_owner:
+			self.global_ui_injector.refresh_collection(name)
+
 	def GetFamilyName(self, family_owner):
 		"""
 		Get family name by owner.
@@ -515,7 +521,7 @@ class OpFamRegistryExt:
 		if not self.ValidateFamilyOwner(family_name, family_owner):
 			debug(f'UpdateFamilyIndexOrder ignored: owner mismatch for {family_name}')
 			return False
-		self.global_ui_injector.update_family_evals()
+		self.global_ui_injector.update_family_evals(family_name)
 		return True
 	
 	def UpdateFamilyOpComp(self, family_name, family_owner):
@@ -754,7 +760,6 @@ class OpFamRegistryExt:
 		# tries (in order): manifest OpInfo JSON -> manifest <TYPE:> tag ->
 		# comp's own <TYPE:> tag -> legacy {name}{family_name} suffix tag -> comp.name.
 		all_op_names = set()
-		embedded_ops = {}
 		custom_ops = installer.operators_comp
 		if custom_ops:
 			for _op in custom_ops.findChildren(maxDepth=1):
@@ -765,7 +770,6 @@ class OpFamRegistryExt:
 				if resolved_type:
 					all_op_names.add(resolved_type.lower())
 				# Fallback: op instance name
-				embedded_ops[_op.name.lower()] = _op
 				all_op_names.add(_op.name.lower())
 
 
@@ -779,9 +783,10 @@ class OpFamRegistryExt:
 				# Fallback: folder_cache key (parsed from tox filename)
 				all_op_names.add(name.lower())
 
-		# Resolve each operator once via get_operator_source
-		for lookup_name in all_op_names:
-			source = self.FileManager.get_operator_source(family_name, lookup_name)
+		# Resolve once per key. A fallback instance name (tone1) must not
+		# overwrite the winner for its canonical type (tone) in arbitrary set order.
+		sources = {name: self.FileManager.get_operator_source(family_name, name) for name in all_op_names}
+		for lookup_name, source in sources.items():
 			if not source:
 				continue
 
@@ -790,12 +795,14 @@ class OpFamRegistryExt:
 			if source[0] == 'embedded':
 				_op = source[1]
 				op_info = self.OpManager.GetOpInfo(_op, installer.ownerComp)
+				op_type = op_info.get('op_type', lookup_name)
+				if op_type.lower() != lookup_name and sources.get(op_type.lower()):
+					continue
 
 				op_label = op_info.get('op_label', _op.name)
 				for old, new in label_replacements.items():
 					op_label = op_label.replace(old, new)
 
-				op_type = op_info.get('op_type', lookup_name)
 				result[op_type] = {
 					'op_type': op_type,
 					'op_name': op_info.get('op_name', _op.name),

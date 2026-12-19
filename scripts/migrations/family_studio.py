@@ -20,7 +20,7 @@ What it does:
     Web Client DAT that asks GitHub for the release a new family is made from.
  4. Adds webBrowser from the palette of the running TouchDesigner build, which fills
     the panel, and a Window COMP to open the panel in.
- 5. Adds the Studio parameter page and points Family at the family COMP. Release Folder,
+ 5. Adds the Studio and About pages and points Family at the family COMP. Release Folder,
     Release Hooks and Create Hooks on it belong to the Release page: where the files go and
     the DAT with your own steps. Nothing is written until a release is made.
  6. Adds the button for TouchDesigner's main menu bar in `menubar`, and
@@ -94,7 +94,22 @@ MODULES = (
 	('FamilyOpManager', textDAT, 'install_scripts/OpFamRegistry/src/OpManager.py', 'python', 1200, 0),
 	('FamilyShortcutManager', textDAT, 'install_scripts/OpFamRegistry/src/ShortcutManager.py', 'python', 1200, -200),
 	('OperatorRename', textDAT, 'studio/OperatorRename.py', 'python', 1200, -400),
+	('StudioUpdate', textDAT, 'studio/StudioUpdate.py', 'python', 1200, -600),
+	('LICENSE', textDAT, None, 'text', 1200, -800),
 )
+
+ABOUT_MODULES = ('FamilySource', 'StudioUpdate', 'LICENSE', 'StudioExt')
+ABOUT_PULSES = ('About', 'License', 'Tdxfamcreators0support', 'Tdxfamcreators1support', 'Check', 'Update')
+ABOUT_FIELDS = (
+	('About', 'Pulse', 'About', 'Open the TDXFam project on GitHub.'),
+	('License', 'Pulse', 'License', 'Read the credits and Apache License bundled with Studio.'),
+	('Tdxfamcreators', 'Sequence', 'TDXFam Creators', 'The creators of TDXFam.'),
+	('Version', 'Str', 'Studio Version', 'Version of this Studio component, independent of the selected family.'),
+	('Updatestatus', 'Str', 'Update Status', 'Result of the last Studio update check in this session.'),
+	('Check', 'Pulse', 'Check for Updates', 'Check the latest release in Repository for TDXFam_studio.tox.'),
+	('Update', 'Pulse', 'Update Studio', 'Confirm a newer Studio release. Back up this Studio and keep its settings.'),
+)
+ABOUT_STATE = 'me.ext.StudioExt.studioUpdate.'
 
 # name, style, label, default, help
 PARAMETERS = (
@@ -123,7 +138,7 @@ PARAMETERS = (
 	 'Creates the DAT for Release Hooks beside the studio, with every hook explained. Does nothing '
 	 'if there is one.'),
 	('Repository', 'Str', 'Repository', 'dotsimulate/TDFam',
-	 'The GitHub repository a new family is made from, as owner/name. Its newest release is used.'),
+	 'GitHub owner/name for Studio updates and New Family downloads. Use a repository you trust.'),
 	('Familyfile', 'Str', 'Family File', 'TDXFam_create.tox',
 	 'The TDXFam_create template in that release. It must bundle TDXFamRegistry.'),
 	('Downloadfolder', 'Folder', 'Download Folder', '',
@@ -178,6 +193,138 @@ def _set_look(studio):
 		studio.nodeWidth, studio.nodeHeight = TILE
 
 
+def _module_text(entry):
+	def read(relative):
+		with open(project.folder + '/' + relative, encoding='utf-8-sig') as source:
+			return source.read().strip()
+	if entry[0] == 'LICENSE':
+		return read('NOTICE') + '\n\n' + read('LICENSE')
+	return read(entry[2])
+
+
+def _pending_modules(studio, names):
+	"""Plan a partial upgrade before touching the first DAT. Never take over another file."""
+	entries = {m[0]: m for m in MODULES}
+	pending = []
+	for name in names:
+		entry = entries[name]
+		_, kind, filename, _, x, y = entry
+		source = _module_text(entry)
+		if filename and filename.endswith('.py'):
+			compile(source, filename, 'exec')
+		existing = studio.op(name)
+		if existing is None:
+			for other in studio.children:
+				if (x < other.nodeX + other.nodeWidth and x + 130 > other.nodeX
+						and y < other.nodeY + other.nodeHeight and y + 90 > other.nodeY):
+					raise RuntimeError('The position for %s is occupied by %s. Move it before migrating.' % (name, other.path))
+		else:
+			if not isinstance(existing, kind) or _file_of(existing) not in ('', filename):
+				raise RuntimeError('Unexpected operator or file at ' + existing.path)
+			same = existing.text.strip().replace('\r', '') == source
+			synced = existing.par.syncfile.eval()
+			if name == 'LICENSE':
+				if same:
+					continue
+				if existing.text.strip() and 'tdxfam_studio_license' not in existing.tags:
+					raise RuntimeError('Keep the custom DAT at %s safe. Resolve the name conflict first.' % existing.path)
+			else:
+				wanted = filename.startswith('studio/')
+				if (not _file_of(existing) or (wanted and not synced)) and existing.text.strip() and not same:
+					raise RuntimeError('Keep the custom DAT at %s safe. Resolve the name conflict first.' % existing.path)
+				if same and _file_of(existing) == filename and synced == wanted:
+					continue
+		pending.append(entry)
+	return pending
+
+
+def _refresh_modules(studio, modules):
+	_add_modules(studio, modules)
+	for entry in modules:
+		dat = studio.op(entry[0])
+		if not dat or dat.text.strip().replace('\r', '') != _module_text(entry):
+			raise RuntimeError('Could not load %s/%s. Check its file link before saving.' % (studio.path, entry[0]))
+
+
+def _about_plan(studio):
+	"""Check the whole COMP namespace, including the names the creator sequence will occupy."""
+	missing = []
+	fields = [(name, style) for name, style, *_ in ABOUT_FIELDS]
+	fields += [('Tdxfamcreators%d%s' % (i, suffix), style)
+	           for i in range(2) for suffix, style in (('name', 'Str'), ('support', 'Pulse'))]
+	for name, style in fields:
+		par = studio.par[name]
+		if par is None:
+			missing.append(name)
+		elif par.page.name != 'About' or par.style != style:
+			raise RuntimeError('Check the existing %s.%s before adding About.' % (studio.path, name))
+	if studio.par['Tdxfamcreators'] is not None:
+		seq = studio.seq.Tdxfamcreators
+		if seq.blockSize != 2 or seq.numBlocks != 2 or any(n.startswith('Tdxfamcreators') for n in missing):
+			raise RuntimeError('Resolve the custom Tdxfamcreators sequence on ' + studio.path)
+	else:
+		if any(studio.par[n] is not None for n, _ in fields if n.startswith('Tdxfamcreators')):
+			raise RuntimeError('Resolve the existing creator parameters on ' + studio.path)
+		for name in ('Name', 'Support'):
+			if studio.par[name] is not None:
+				raise RuntimeError('Keep the existing %s.%s safe before creating the sequence.' % (studio.path, name))
+	events = studio.op('parexec')
+	if events is not None:
+		watched = events.par.pars
+		if watched.mode != ParMode.CONSTANT:
+			raise RuntimeError('Check the parameter list on ' + events.path)
+		if not set(ABOUT_PULSES).issubset(watched.eval().split()):
+			missing.append('parexec')
+	return missing
+
+
+def _add_about(studio):
+	"""Create native credits and update controls on the Studio COMP, independent of any family."""
+	page = next((p for p in studio.customPages if p.name == 'About'), None)
+	if page is None:
+		page = studio.appendCustomPage('About')
+	module = studio.op('StudioUpdate').module
+	for name, style, label, help_text in ABOUT_FIELDS:
+		par = studio.par[name]
+		if par is None:
+			par = getattr(page, 'append' + style)(name, label=label, replace=False)[0]
+			if style == 'Sequence':
+				page.appendStr('Name', label='Name', replace=False)
+				page.appendPulse('Support', label='Support', replace=False)
+				seq = studio.seq[name]
+				seq.blockSize = 2
+				seq.numBlocks = len(module.CREATORS)
+		par.label, par.help = label, help_text
+		if name == 'Tdxfamcreators':
+			par.readOnly = True
+			for block, (author, url) in zip(studio.seq[name], module.CREATORS):
+				credit = block.par.Name
+				credit.default = author
+				if credit.eval() != author:
+					credit.val = author
+				credit.readOnly = True
+				credit.help = 'TDXFam creator'
+				block.par.Support.help = 'Visit ' + url
+		elif name == 'Version':
+			par.startSection = True
+			par.default = module.VERSION
+			if par.eval() != module.VERSION:
+				par.val = module.VERSION
+			par.readOnly = True
+		elif name == 'Updatestatus':
+			par.expr = ABOUT_STATE + "status.val if me.extensionsReady else ''"
+			par.readOnly = True
+		elif name == 'Check':
+			par.enableExpr = 'not ' + ABOUT_STATE + 'busy.val if me.extensionsReady else False'
+		elif name == 'Update':
+			par.enableExpr = ABOUT_STATE + 'available.val if me.extensionsReady else False'
+	watch = studio.op('parexec').par.pars
+	existing = watch.eval().split()
+	if not set(ABOUT_PULSES).issubset(existing):
+		watch.val = ' '.join(existing + [p for p in ABOUT_PULSES if p not in existing])
+	studio.par.Repository.help = next(row[4] for row in PARAMETERS if row[0] == 'Repository')
+
+
 def _add_modules(studio, modules=MODULES):
 	for name, kind, filename, language, x, y in modules:
 		dat = studio.op(name)
@@ -194,6 +341,9 @@ def _add_modules(studio, modules=MODULES):
 			continue
 		if language:
 			_set(dat, 'language', language)
+		if name == 'LICENSE':
+			dat.text = _module_text((name,))
+			dat.tags.add('tdxfam_studio_license')
 		if filename and _file_of(dat) != filename:
 			dat.par.file = filename
 		# Family runtime sources are already owned by the template. Studio reads a copy.
@@ -419,13 +569,15 @@ def _preflight(family):
 		raise RuntimeError('%s is occupied by a different component.' % NAME)
 	if not studio and _free_spot(family.parent(), family, *TILE) is None:
 		raise RuntimeError('No space for the studio near ' + family.path)
-	files = [project.folder + '/' + f for f in [REGISTRY_FILE] + [m[2] for m in MODULES if m[2]]]
+	files = [project.folder + '/' + f for f in [REGISTRY_FILE, 'NOTICE', 'LICENSE'] + [m[2] for m in MODULES if m[2]]]
 	if not studio or not studio.op('webBrowser'):
 		files.append(app.samplesFolder + BROWSER_TOX)
 	missing = [path for path in files if not os.path.isfile(path)]
 	if missing:
 		raise RuntimeError('Missing Studio files: ' + ', '.join(missing))
 	if studio:
+		_about_plan(studio)
+		_pending_modules(studio, ABOUT_MODULES)
 		for name, style, *_ in PARAMETERS:
 			if studio.par[name] is not None and studio.par[name].style != style:
 				raise RuntimeError('Check the existing %s.%s before migrating.' % (studio.path, name))
@@ -482,6 +634,7 @@ def migrate():
 	_add_parameters(studio, family)
 	_add_button(studio)
 	_connect(studio)
+	_add_about(studio)
 	_annotate(studio)
 	_log('%s is ready. Pulse Open on it to start.' % studio.path)
 	run('args[0].ext.StudioExt.ensureMenuButton()', studio, delayFrames=20)

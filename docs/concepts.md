@@ -33,7 +33,7 @@ The TD Registry owns:
 
 - Registered and installed family dictionaries
 - Family owner validation, rename handling, and registry version reconciliation
-- UI injection into `/ui/dialogs/menu_op`
+- Publishing installed families through the project API when available, or integrating with `/ui/dialogs/menu_op` on earlier builds
 - OP Create menu rows, family colors, compatibility data, search behavior, help summaries, and right-click menus
 - Operator source lookup across embedded COMPs and external `.tox` folders
 - Clone preparation, placement, manifest validation, and tagging
@@ -43,7 +43,7 @@ The TD Registry owns:
 
 The TD Registry is implemented as a facade plus manager classes:
 
-- `GlobalUIInjector`: mutates TD's OP Create dialog and related UI tables/scripts.
+- `GlobalUIInjector` selects the OP Create integration once when the registry initializes.
 - `FileManager`: scans external folders, parses versions, reads sidecar/folder manifests, and resolves embedded vs file-based sources.
 - `OpManager`: prepares clones, validates manifests, applies OpInfo rules, deploys manifests, registers shortcuts, and applies operator attributes.
 - `StubManager`: converts full operators to stubs and restores stubs from source operators.
@@ -125,7 +125,12 @@ TDFam reads manifest data first for operator identity and per-operator fields, t
 
 ## Menu Integration
 
-TDFam injects custom families into the OP Create dialog. Recent menu behavior is manifest-aware:
+When TouchDesigner provides `project.registerLegacyCOMPCollection`, the shared registry
+[passes each installed family to the project](tdx-integration.md#op-create-project-registration).
+TouchDesigner decides which parts of the data to display.
+
+On earlier builds, TDFam integrates with the existing OP Create dialog. The following
+manifest fields control that menu.
 
 - `summary` values are merged into the OP Create help text summaries.
 - `family_info.doc_url` provides the family-level documentation fallback.
@@ -164,10 +169,10 @@ also update the runtime Config DependDict.
 
 ## Operator Lifecycle
 
-1. Install: family registers through the TDFam component; TDFam installs or updates the TD Registry if needed and injects UI hooks.
+1. The family registers with the shared registry. Turning on Install publishes it to OP Create.
 2. Place: user selects from the TAB menu; TDFam prepares the clone, validates manifest data, applies color/shortcuts, and places it.
 3. Use: operator functions normally in the network.
 4. Stub: full operator becomes a lightweight placeholder with retained state.
 5. Replace: stub is restored to a full operator.
 6. Update: operator is replaced by a newer source while retaining configured state.
-7. Uninstall: family deregisters and UI hooks are removed.
+7. Turning off Install keeps the family registered for editing and removes it from the installed set. On earlier builds the registry also removes its dialog hooks.

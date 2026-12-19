@@ -50,6 +50,7 @@ class FileManager:
 
 		if not operators_folder or not os.path.isdir(operators_folder):
 			installer.Properties['folder_cache'] = new_cache
+			self.registry.RefreshLegacyCOMPCollection(installer.ownerComp)
 			return
 
 		# Load root-level manifest.json (covers all ops as fallback)
@@ -96,6 +97,7 @@ class FileManager:
 
 		installer.Properties['folder_cache'] = new_cache
 		self.refresh_search_words_cache(family_name, folder_cache_override=new_cache)
+		self.registry.RefreshLegacyCOMPCollection(installer.ownerComp)
 
 	def _keep_newest(self, cache, key, entry):
 		"""

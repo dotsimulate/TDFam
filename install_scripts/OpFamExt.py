@@ -269,6 +269,10 @@ class OpFamExt(ChainedCallbacksExt, OpFamCreateExt):
     def onParInfocomp(self):
         self.config.sync_tables_to_config()
 
+    def onParVersion(self) -> None:
+        if self.fam_registry and self.fam_registry.valid and hasattr(self.fam_registry, 'RefreshLegacyCOMPCollection'):
+            self.fam_registry.RefreshLegacyCOMPCollection(self.ownerComp)
+
     def onParCreateinfocomp(self):
         self.config.create_info_comp()
 

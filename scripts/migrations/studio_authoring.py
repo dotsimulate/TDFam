@@ -19,13 +19,23 @@ def _stock_reloads(family, helpers, file_of, load):
     """A first-batch suspect can still contain the last saved text of a synced DAT."""
     digest = helpers['_hash']
     targets = [
+        # Older linked suspects can still contain the pre-registration runtime.
+        # Reload the UI adapter before its callers, then the family callbacks.
+        ('TDXFamRegistry/GlobalUIInjector', 'OpFamRegistry/src/GlobalUIInjector.py',
+         '0bd0563b24ea343caf77a9d6f5b6d8fcbec307cd79efcb79179616ed1fde9c3d'),
+        ('TDXFamRegistry/OpFamRegistryExt', 'OpFamRegistry/OpFamRegistryExt.py',
+         'f1d3fd1258ff62294750a2dca0027a4cd194cb91bec8eb005d15da1d24290fa0'),
+        ('TDXFamRegistry/OpFamRegistryExt', 'OpFamRegistry/OpFamRegistryExt.py',
+         'a9e4a8c0f77865ae5ba617dc0fcbd1b8639355fa589ffec84d2d2342d5c79bbf'),
+        ('TDXFamRegistry/FileManager', 'OpFamRegistry/src/FileManager.py',
+         '6d8a8385a78c9601c5be73ea376f5ea15e57662a8bbe8ccda7152b8067c774e7'),
         ('src/config_system', 'src/config_system.py', helpers['STOCK_CONFIG']),
         ('src/config_system', 'src/config_system.py', helpers['PRE_PULSE_CONFIG']),
+        ('src/config_system', 'src/config_system.py', helpers['PRE_COLLECTION_CONFIG']),
+        ('OpFamExt', 'OpFamExt.py', '62b8f495c66552963165181abc3c039e94ae9eb84e83a2dd04f3f0dc8b4b16f6'),
         ('OpFamExt', 'OpFamExt.py', '2f4c65a3fb4ac99a000bf678c38097fac0ea3e766e18600546243a0764c9b4b3'),
         ('OpFamExt', 'OpFamExt.py', 'c0317de72d6625783fd34d4a75b5a67f509108c0f64b8db46fb902a5ca39e03f'),
         ('pre_release', 'pre_release.py', '202d59b035506cfbf95a4bc6d1c0ad70b9e491e79057ff3a4e94ce5c6e4a0b51'),
-        ('TDXFamRegistry/OpFamRegistryExt', 'OpFamRegistry/OpFamRegistryExt.py',
-         'a9e4a8c0f77865ae5ba617dc0fcbd1b8639355fa589ffec84d2d2342d5c79bbf'),
         ('TDXFamRegistry/fam_script_callbacks', 'OpFamRegistry/fam_script_callbacks.py',
          '86a79e48529be7697820838fb63a3936105c87f72f13ef5a609437cf1f4675d0'),
     ]
@@ -66,32 +76,8 @@ def migrate_studio_authoring(dry_run: bool = DRY_RUN) -> dict:
     if not registry or family.par['Packagecomp'] is None:
         raise RuntimeError('Expected the renamed development template after dev_studio.py.')
     setup['_preflight'](family)
-    entries = {m[0]: m for m in setup['MODULES']}
-    if not set(MODULE_NAMES + UPDATED_STUDIO).issubset(entries):
-        raise RuntimeError('Check that studio_authoring.py and family_studio.py are from the same checkout.')
-    # Also refresh existing synced Studio sources, including the built page, if the
-    # saved suspect predates this checkout. Do not recreate the window or the server.
-    modules = []
-    for name in MODULE_NAMES + UPDATED_STUDIO:
-        _, _, filename, _, x, y = entries[name]
-        existing = studio.op(name)
-        link = setup['_file_of'](existing) if existing else ''
-        source = load(filename)
-        if not existing:
-            for other in studio.children:
-                if (x < other.nodeX + other.nodeWidth and x + 130 > other.nodeX
-                        and y < other.nodeY + other.nodeHeight and y + 90 > other.nodeY):
-                    raise RuntimeError('The position for %s is occupied by %s. Move it before migrating.' % (name, other.path))
-        else:
-            same = existing.text.strip().replace('\r', '') == source.strip()
-            unsynced = filename.startswith('studio/') and not existing.par.syncfile.eval()
-            if (not link or unsynced) and existing.text.strip() and not same:
-                raise RuntimeError('Keep the custom DAT at %s safe. Resolve the name conflict first.' % existing.path)
-            if same and link == filename and existing.par.syncfile.eval() == filename.startswith('studio/'):
-                continue
-        if filename.endswith('.py'):
-            compile(source, filename, 'exec')
-        modules.append(entries[name])
+    names = tuple(dict.fromkeys(MODULE_NAMES + UPDATED_STUDIO + setup['ABOUT_MODULES']))
+    modules = setup['_pending_modules'](studio, names)
 
     def stock_reloads():
         return _stock_reloads(family, helpers, setup['_file_of'], load)
@@ -117,6 +103,7 @@ def migrate_studio_authoring(dry_run: bool = DRY_RUN) -> dict:
                 reload=[dat.path for dat in refresh] + [studio.op(m[0]).path for m in modules if studio.op(m[0])],
                 info=current.path if current else family.parent().path.rstrip('/') + '/' + helpers['INFO'],
                 create=current is None, position=spot, addPulse=family.par['Createinfocomp'] is None)
+    plan['about'] = setup['_about_plan'](studio)
     if not registry.children:
         plan['checkOnLoad'] = registry.path
     print('[Studio authoring] %s%s' % ('Preview ' if dry_run else '', plan))
@@ -124,9 +111,8 @@ def migrate_studio_authoring(dry_run: bool = DRY_RUN) -> dict:
         return plan
 
     reload_stock()
-    setup['_add_modules'](studio, modules)
-    if any(not studio.op(m[0]) or studio.op(m[0]).text.strip().replace('\r', '') != load(m[2]).strip() for m in modules):
-        raise RuntimeError('A Studio source DAT did not load. Check its file link and rerun this script.')
+    setup['_refresh_modules'](studio, modules)
+    setup['_add_about'](studio)
     info = helpers['attach_info'](studio, family, spot, RuntimeError)
     if 'checkOnLoad' in plan or family.op('TDXFamRegistry') != registry:
         loaded = family.op('TDXFamRegistry')

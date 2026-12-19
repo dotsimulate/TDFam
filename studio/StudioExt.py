@@ -60,6 +60,7 @@ class StudioExt:
 		self._waitingDrop = None      # dropped before a page was connected
 		self._droppedPars = {}        # row id -> [(path inside the master, name)], listed on its page
 		self._sourceState = None      # what is known about the release of TDXFam_create, see FamilySource
+		self._studioUpdate = None     # independent of New Family, initialized by the About page
 		self._fileDigests, self._firstSeen = {}, {}
 		run('args[0].ext.StudioExt.ensureMenuButton() if args[0].valid else None', ownerComp, delayFrames=5)
 
@@ -535,11 +536,15 @@ class StudioExt:
 
 	def receiveResponse(self, status, headers, data, connection):
 		"""From the Web Client DAT."""
+		if self._studioUpdate and self._studioUpdate.received(status, headers, data, connection):
+			return
 		if self._sourceState and self._source().Received(status, headers, data, connection):
 			self._broadcastSource()
 
 	def endRequest(self, connection, reason=''):
 		"""From the Web Client DAT: a connection closed, with or without an answer."""
+		if self._studioUpdate and self._studioUpdate.ended(connection, reason):
+			return
 		if self._sourceState and self._source().Ended(connection, reason):
 			self._broadcastSource()
 
@@ -1427,6 +1432,30 @@ class StudioExt:
 # endregion
 
 # region Parameters
+
+	@property
+	def studioUpdate(self):
+		if self._studioUpdate is None:
+			self._studioUpdate = self.ownerComp.op('StudioUpdate').module.StudioUpdater(self.ownerComp)
+		return self._studioUpdate
+
+	def _onAboutPulse(self, par):
+		ui.viewFile(self.ownerComp.op('StudioUpdate').module.PROJECT_URL)
+
+	def _onLicensePulse(self, par):
+		self.ownerComp.op('LICENSE').openViewer()
+
+	def _onTdxfamcreators0supportPulse(self, par):
+		ui.viewFile(self.ownerComp.op('StudioUpdate').module.CREATORS[0][1])
+
+	def _onTdxfamcreators1supportPulse(self, par):
+		ui.viewFile(self.ownerComp.op('StudioUpdate').module.CREATORS[1][1])
+
+	def _onCheckPulse(self, par):
+		self.studioUpdate.check()
+
+	def _onUpdatePulse(self, par):
+		self.studioUpdate.update()
 
 	def _onOpenPulse(self, par):
 		self.Open()

@@ -1,4 +1,4 @@
-"""Family data layout for Studio packages and the follow-up development migration."""
+﻿"""Family data layout for Studio packages and the follow-up development migration."""
 
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ INFO_DATS = ('family_info', 'settings', 'group_mapping', 'label_replacements', '
 STOCK_CONFIG = 'f516f16aa1908c8dc2e3b56372527993b08798b691ca7663d9dd2eb5e17c01b0'
 # An earlier authoring migration added the Info COMP link without a native pulse.
 PRE_PULSE_CONFIG = 'ae0363d45a5c5a7135ec1f0c2f18556121a6c08f2a318cc9e318476381c707dd'
+PRE_COLLECTION_CONFIG = 'd6e75388bcab0fcf939298028f0ff0fa18a9ebde064d1e46912250bed9c30261'
 STOCK_WATCH = '92e1367300dbb78d34235a3652a5293b95d9e2da740dc645c401d11d4da4a23b'
 STOCK_MANAGERS = (
 	('OpManager', 'd4b65f082ecbd0a2a551597276c0a35a3be1a3f1b4afdaed7092416ff2bf4232'),
@@ -40,6 +41,7 @@ def prepare_template(studio: COMP, staged: COMP, refused: type) -> None:
 	sources = [('TDXFamRegistry/' + name, 'Family' + name, stock) for name, stock in STOCK_MANAGERS]
 	sources.extend((('src/config_system', 'FamilyConfig', STOCK_CONFIG),
 	                ('src/config_system', 'FamilyConfig', PRE_PULSE_CONFIG),
+	                ('src/config_system', 'FamilyConfig', PRE_COLLECTION_CONFIG),
 	                ('config_datexec_dat', 'FamilyWatch', STOCK_WATCH)))
 	for path, name, stock in sources:
 		dat = staged.op(path)
@@ -71,7 +73,7 @@ def check_info(family: COMP, config: DAT, watch: DAT, refused: type) -> COMP | N
 		raise refused('The Info COMP must be a sibling of %s.' % family.path)
 	if linked is None and family.parent().op(INFO) is not None:
 		raise refused('%s is occupied. No family data was replaced.' % family.parent().op(INFO).path)
-	for path, module, stock in (('src/config_system', config, (STOCK_CONFIG, PRE_PULSE_CONFIG)),
+	for path, module, stock in (('src/config_system', config, (STOCK_CONFIG, PRE_PULSE_CONFIG, PRE_COLLECTION_CONFIG)),
 	                            ('config_datexec_dat', watch, (STOCK_WATCH,))):
 		dat = family.op(path)
 		if dat is None or not dat.isDAT:

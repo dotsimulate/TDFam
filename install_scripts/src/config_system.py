@@ -270,6 +270,13 @@ class ConfigManager:
     def sync_tables_to_config(self) -> None:
         for name in DATA:
             self._sync(name)
+        self.refresh_collection()
+
+    def refresh_collection(self) -> None:
+        """Publish only complete edits. Older shared registries have no project bridge."""
+        registry = getattr(self.installer, 'fam_registry', None)
+        if registry and registry.valid and hasattr(registry, 'RefreshLegacyCOMPCollection'):
+            registry.RefreshLegacyCOMPCollection(self.ownerComp)
 
     def sync_config_to_tables(self) -> None:
         self._apply({name: self._to_plain_dict(self.installer.Config[name]) for name in HEADERS})
@@ -277,6 +284,7 @@ class ConfigManager:
     def on_table_change(self, table_name: str) -> None:
         if not self._syncing and table_name in DATA:
             self._sync(table_name)
+            self.refresh_collection()
 
     def _ensure(self, name: str) -> DAT:
         dat = data_dat(self.ownerComp, name)
@@ -347,6 +355,7 @@ class ConfigManager:
             raise
         finally:
             self._syncing = False
+        self.refresh_collection()
 
     def import_config(self, source: str | dict) -> tuple:
         """Accept a dictionary, a JSON string or a file path as before."""

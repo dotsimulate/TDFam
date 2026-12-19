@@ -13,7 +13,7 @@ files that are here are read from disk, and the family that is made is the only 
 where its settings live.
 
 The network is only reached through the Web Client DAT of the studio, so TouchDesigner
-never waits for it. Only Load puts a new family in the project.
+never waits for it. Only Load puts a new family in the project. Studio updates use a separate ReleaseClient.
 """
 
 from contextlib import contextmanager
@@ -40,7 +40,134 @@ def empty_state():
 	return {'known': 'no', 'problem': '', 'release': None, 'asked': {}, 'chosen': ''}
 
 
-class FamilySource:
+class ReleaseClient:
+	"""One GitHub asset and its own request IDs. Studio and New Family share only the Web Client DAT."""
+
+	def __init__(self, studio, state, refused, asset, validate_url=None):
+		self.studio, self.state, self.refused = studio, state, refused
+		self.asset, self.validate_url = asset, validate_url
+
+	@property
+	def file_name(self):
+		return self.asset
+
+	@property
+	def repository(self):
+		return str(self.studio.par.Repository.eval()).strip().strip('/')
+
+# region The release
+
+	def AskLatest(self):
+		"""Ask GitHub for the newest release. The answer comes in Received."""
+		if any(a[0] == 'latest' for a in self.state['asked'].values()):
+			return
+		if not re.fullmatch(r'[\w.-]+/[\w.-]+', self.repository):
+			raise self.refused('%s is not a repository on GitHub. Set Repository on %s to owner/name.'
+			                   % (self.repository or 'Nothing', self.studio.path))
+		self.state['problem'] = ''
+		self._ask(API % self.repository, ('latest',))
+
+	def Download(self):
+		"""Keep a verified download in memory until its caller decides how to use it."""
+		release = self.state['release']
+		if not release:
+			raise self.refused('Ask for the newest release first.')
+		self.state['problem'] = ''
+		self.state.pop('data', None)
+		self._ask(release['url'], ('file', release['version'], 0))
+		return release['version']
+
+	def Received(self, status, headers, data, connection):
+		"""A response of the Web Client DAT. Returns True if the page has something new to show."""
+		asked = self.state['asked'].pop(connection, None)
+		if asked is None:
+			return False
+		code = int(status.get('code', 0))
+		headers = {str(k).lower(): v for k, v in (headers or {}).items()}
+		try:
+			if asked[0] == 'file' and 300 < code < 400 and headers.get('location') and asked[2] < REDIRECTS:
+				self._ask(headers['location'], ('file', asked[1], asked[2] + 1))
+			elif code != 200:
+				raise self.refused(self._http_problem(code, status, asked))
+			elif asked[0] == 'latest':
+				self._read_release(data)
+			else:
+				self._keep_file(asked[1], data)
+		except (self.refused, OSError) as e:
+			self._failed(asked, str(e))
+		return True
+
+	def Ended(self, connection, reason=''):
+		"""A connection that closed. One that never answered has failed. Returns True if it had."""
+		asked = self.state['asked'].pop(connection, None)
+		if asked is None:
+			return False
+		self._failed(asked, 'No answer from GitHub%s. Check the network, or choose a file you already have.'
+		             % (': %s' % reason if reason else ''))
+		return True
+
+	def _ask(self, url, what):
+		client = self.studio.op('webclient')
+		if client is None:
+			raise self.refused('%s has no Web Client DAT yet. Run scripts/migrations/family_studio.py first.' % self.studio.path)
+		if self.validate_url:
+			self.validate_url(url, what)
+		try:
+			connection = client.request(url, 'GET', header=HEADERS)
+		except Exception as exc:
+			raise self.refused('Could not reach GitHub. %s' % exc) from exc
+		self.state['asked'][connection] = what
+
+	def _failed(self, asked, problem):
+		self.state['problem'] = problem
+		if asked[0] == 'latest':
+			self.state['known'] = 'failed'
+
+	def _http_problem(self, code, status, asked):
+		if asked[0] == 'latest' and code == 404:
+			return '%s has no release on GitHub.' % self.repository
+		if code == 403:
+			return 'GitHub refused the request (403). It limits how often it can be asked, try again in a while.'
+		return 'GitHub answered %s %s.' % (code, status.get('message', ''))
+
+	def _read_release(self, data):
+		try:
+			answer = json.loads(bytes(data).decode('utf-8'))
+			asset = next(a for a in answer['assets'] if a['name'] == self.file_name)
+			self.state['release'] = {
+				'version': str(answer['tag_name']), 'notes': str(answer.get('body') or ''),
+				'published': str(answer.get('published_at') or ''), 'page': str(answer.get('html_url') or ''),
+				'url': str(asset['browser_download_url']), 'bytes': int(asset['size']), 'digest': str(asset.get('digest') or ''),
+			}
+		except StopIteration:
+			raise self.refused('The newest release of %s has no %s.'
+			                   % (self.repository, self.file_name))
+		except (ValueError, KeyError, TypeError, AttributeError) as e:
+			raise self.refused('The answer of GitHub could not be read: %s' % e)
+		if not re.fullmatch(r'[\w.+-]+', self.state['release']['version']):
+			self.state['release'] = None
+			raise self.refused('The newest release has a name that cannot be a folder.')
+		self.state['known'] = 'yes'
+
+	def _keep_file(self, version, data):
+		self.state['data'] = self._verified(version, data)
+
+	def _verified(self, version, data):
+		"""Verify the download before loading it or putting it in the palette."""
+		release, data = self.state['release'], bytes(data)
+		if not release or release['version'] != version:
+			raise self.refused('The release changed while its file was downloaded. Ask again.')
+		if len(data) != release['bytes']:
+			raise self.refused('The download is %d bytes, the release says %d. Nothing was kept.' % (len(data), release['bytes']))
+		kind, _, wanted = release['digest'].partition(':')
+		if kind == 'sha256' and hashlib.sha256(data).hexdigest() != wanted:
+			raise self.refused('The download does not match the checksum of the release. Nothing was kept.')
+		return data
+
+# endregion
+
+
+class FamilySource(ReleaseClient):
 
 	def __init__(self, studio, state, refused, free_spot):
 		"""
@@ -48,16 +175,10 @@ class FamilySource:
 		refused    the exception for what cannot be done
 		free_spot  (network, width, height, x, y) -> a free position in a network
 		"""
-		self.studio = studio
-		self.state = state
-		self.refused = refused
+		super().__init__(studio, state, refused, None)
 		self.free_spot = free_spot
 
 # region Reading
-
-	@property
-	def repository(self):
-		return str(self.studio.par.Repository.eval()).strip().strip('/')
 
 	@property
 	def file_name(self):
@@ -113,18 +234,6 @@ class FamilySource:
 
 # endregion
 
-# region The release
-
-	def AskLatest(self):
-		"""Ask GitHub for the newest release. The answer comes in Received."""
-		if any(a[0] == 'latest' for a in self.state['asked'].values()):
-			return
-		if not re.fullmatch(r'[\w.-]+/[\w.-]+', self.repository):
-			raise self.refused('%s is not a repository on GitHub. Set Repository on %s to owner/name.'
-			                   % (self.repository or 'Nothing', self.studio.path))
-		self.state['problem'] = ''
-		self._ask(API % self.repository, ('latest',))
-
 	def Download(self):
 		"""Get the file of the newest release into the folder. Returns its version."""
 		release = self.state['release']
@@ -133,94 +242,16 @@ class FamilySource:
 		version = release['version']
 		if version in self.Downloaded() or any(a[:2] == ('file', version) for a in self.state['asked'].values()):
 			return version
-		self.state['problem'] = ''
 		self._download_path(version)
-		self._ask(release['url'], ('file', version, 0))
-		return version
-
-	def Received(self, status, headers, data, connection):
-		"""A response of the Web Client DAT. Returns True if the page has something new to show."""
-		asked = self.state['asked'].pop(connection, None)
-		if asked is None:
-			return False
-		code = int(status.get('code', 0))
-		headers = {str(k).lower(): v for k, v in (headers or {}).items()}
-		try:
-			if asked[0] == 'file' and 300 < code < 400 and headers.get('location') and asked[2] < REDIRECTS:
-				self._ask(headers['location'], ('file', asked[1], asked[2] + 1))
-			elif code != 200:
-				raise self.refused(self._http_problem(code, status, asked))
-			elif asked[0] == 'latest':
-				self._read_release(data)
-			else:
-				self._keep_file(asked[1], data)
-		except self.refused as e:
-			self._failed(asked, str(e))
-		return True
-
-	def Ended(self, connection, reason=''):
-		"""A connection that closed. One that never answered has failed. Returns True if it had."""
-		asked = self.state['asked'].pop(connection, None)
-		if asked is None:
-			return False
-		self._failed(asked, 'No answer from GitHub%s. Check the network, or choose a file you already have.'
-		             % (': %s' % reason if reason else ''))
-		return True
-
-	def _ask(self, url, what):
-		client = self.studio.op('webclient')
-		if client is None:
-			raise self.refused('%s has no Web Client DAT yet. Run scripts/migrations/family_studio.py first.' % self.studio.path)
-		self.state['asked'][client.request(url, 'GET', header=HEADERS)] = what
-
-	def _failed(self, asked, problem):
-		self.state['problem'] = problem
-		if asked[0] == 'latest':
-			self.state['known'] = 'failed'
-
-	def _http_problem(self, code, status, asked):
-		if asked[0] == 'latest' and code == 404:
-			return '%s has no release on GitHub.' % self.repository
-		if code == 403:
-			return 'GitHub refused the request (403). It limits how often it can be asked, try again in a while.'
-		return 'GitHub answered %s %s.' % (code, status.get('message', ''))
-
-	def _read_release(self, data):
-		try:
-			answer = json.loads(bytes(data).decode('utf-8'))
-			asset = next(a for a in answer['assets'] if a['name'] == self.file_name)
-			self.state['release'] = {
-				'version': str(answer['tag_name']), 'notes': str(answer.get('body') or ''),
-				'published': str(answer.get('published_at') or ''), 'page': str(answer.get('html_url') or ''),
-				'url': str(asset['browser_download_url']), 'bytes': int(asset['size']), 'digest': str(asset.get('digest') or ''),
-			}
-		except StopIteration:
-			raise self.refused('The newest release of %s has no %s. Choose a local TDXFam_create .tox instead.'
-			                   % (self.repository, self.file_name))
-		except (ValueError, KeyError, TypeError) as e:
-			raise self.refused('The answer of GitHub could not be read: %s' % e)
-		if not re.fullmatch(r'[\w.+-]+', self.state['release']['version']):
-			self.state['release'] = None
-			raise self.refused('The newest release has a name that cannot be a folder.')
-		self.state['known'] = 'yes'
+		return super().Download()
 
 	def _keep_file(self, version, data):
-		"""Write a downloaded file, if it is the file the release describes."""
-		release, data = self.state['release'], bytes(data)
-		if not release or release['version'] != version:
-			raise self.refused('The release changed while its file was downloaded. Ask again.')
-		if len(data) != release['bytes']:
-			raise self.refused('The download is %d bytes, the release says %d. Nothing was kept.' % (len(data), release['bytes']))
-		kind, _, wanted = release['digest'].partition(':')
-		if kind == 'sha256' and hashlib.sha256(data).hexdigest() != wanted:
-			raise self.refused('The download does not match the checksum of the release. Nothing was kept.')
+		data = self._verified(version, data)
 		path = self._download_path(version)
 		os.makedirs(os.path.dirname(path), exist_ok=True)
 		with open(path + '.partial', 'wb') as f:
 			f.write(data)
 		os.replace(path + '.partial', path)
-
-# endregion
 
 # region A new family
 

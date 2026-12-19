@@ -3,6 +3,45 @@
 The starting point is `dev` at `14a2258`. The project and its two suspect files
 already use `TDXFam_create` and `TDXFamRegistry`. No rename step is needed.
 
+## Studio About and updates
+
+Select the **About** parameter page on the `TDXFam_studio` COMP. It has the
+project link, bundled license, creator support links and Studio version.
+The controls work without a family selected.
+
+Existing development projects that already have **Rename type…** can add
+the page by running this once in the TD 2023 Textport.
+
+```python
+exec(open(project.folder + '/scripts/migrations/studio_about.py', encoding='utf-8').read())
+```
+
+Save the Studio suspect with Private Investigator and then save the project.
+The family and registry stay unchanged. Current first installs and the full
+authoring migration include this step. Set `DRY_RUN = True` in the script
+to preview it. No migration starts a download or saves a component.
+
+**Check for Updates** looks for `TDXFam_studio.tox` in the latest GitHub
+release of the configured **Repository**. Checks run on demand. New Family
+uses its own requests and asset. A source-linked development Studio reports
+new versions and stays linked to the checkout.
+
+On a standalone Studio, **Update Studio** asks for confirmation before
+downloading a newer version. Save unfinished edits first. Studio verifies
+the size and any published SHA-256 digest, checks the component and version
+in a non-cooking network and backs up the old Studio in the project's
+`Backup/` folder. The replacement keeps the settings on the Studio page.
+If reloading fails, Studio attempts to restore the backup. For an active
+external link, the new file goes in the palette's `TDXFam/` folder and the
+original file stays in place. Save the project after a successful update.
+
+Before tagging a release, set `VERSION` in `studio/StudioUpdate.py` to match
+the release tag, run the About migration and save Studio in TD 2023.
+Use Private Investigator to build the three standalone release files under
+`modules/release/`. Include `TDXFam_studio.tox`, `TDXFam_create.tox` and
+`TDXFamRegistry.tox` in the release commit. The tag workflow publishes those
+exact names. Studio rejects a component whose version disagrees with its tag.
+
 ## After the authoring migration
 
 If you already ran `studio_authoring.py` before **Rename type…** was added,
@@ -250,6 +289,58 @@ plan = studio.MigrateFamily(path, source=template, dry=True, wrap=True)
 studio.MigrateFamily(path, source=template, expected=plan['stamp'], wrap=True)
 ```
 
+### OP Create project registration
+
+The shared registry checks for `project.registerLegacyCOMPCollection` before
+looking up the old dialog. Without that method, it uses the existing OP Create
+integration. With the method, it skips all dialog edits, including cleanup,
+keyboard scripts and compatibility tables. The separate FAM menu bar button,
+family callbacks, shortcuts and programmatic placement stay available.
+
+On install or restore, the registry calls the method once per installed family.
+It passes a single Python dictionary. The [example payload](legacy-comp-collection.json)
+shows the proposed fields inside the two entries. Derivative has specified
+the method and the outer dictionary so far.
+
+- `manifest` follows the [folder manifest](manifest-reference.md#folder-manifest)
+  format, keyed by lowercase operator type. Each entry includes `OpInfo` and
+  the winning `source`. An embedded source names a TD operator path. A file
+  source names the selected `.tox` using forward slashes. The registry reads
+  the cached sidecar or folder metadata without opening the `.tox`. Files
+  without JSON still get a name, type and label. Labels and groups already
+  reflect menu rules. Consumers can use `op_label` as supplied.
+- `config` starts with [`ExportConfig()`](config-reference.md#json-importexport).
+  The registry adds missing `family_info` for older packages, the family name,
+  owner path, version, color, index and compatible types. The normal config
+  export stays unchanged. All values in the handoff are detached data.
+
+The registry skips identical snapshots and resends changed data after a
+rename, menu edit, manifest deployment or folder refresh. Direct config and
+version edits also trigger a refresh on updated families. If the call raises
+or returns `False`, the family stays installed and `IsFamilyUIInstalled`
+returns false. The Textport diagnostic names the family. The registry never
+falls back to patching a missing dialog.
+
+Turning off Install or deleting the family clears the local record. Reinstalling
+publishes it again. Native removal and replacement still need confirmation.
+Older projects benefit when they run this updated registry, including TDFam
+families forwarded to it. An old registry embedded in a previously released
+package cannot pick up these Python changes on its own.
+
+For the development project, the [authoring migration](#after-the-first-studio-migration)
+can reload the previous stock DATs if their source links still match. Ship the
+updated registry in the next family and registry builds. Give the registry a
+newer release version so an older copy cannot win a version tie.
+
+#### Questions for Derivative
+
+1. Can a new call replace the previous collection for the same owner, including
+   a family rename? Is there a preferred identifier if the owner COMP moves?
+2. How should the registry withdraw a collection when Install turns off or
+   the family is deleted?
+3. Can native placement call the owning family's `PlaceOp(target, op_type)`
+   for families that need placement callbacks, manifest validation and shortcuts?
+
 ### FAM menu
 
 In TD 2025 the active TDX registry registers the bar's `OpFamUI` item with
@@ -331,6 +422,10 @@ They never open TouchDesigner, download updates or write to the palette.
 ```sh
 python scripts/tests/palette.py
 python scripts/tests/registry_order.py
+python scripts/tests/legacy_collections.py
+python scripts/tests/studio_about.py
+python scripts/tests/studio_callbacks.py
+python scripts/tests/studio_rename.py
 python scripts/tests/studio_menu.py
 python scripts/tests/family_migrate.py
 python scripts/tests/family_config.py

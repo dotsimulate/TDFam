@@ -1,6 +1,88 @@
 from __future__ import annotations
 
+import json
+
 from RegistryHelpers import enforces_op_colors, read_op_color
+
+
+class _ProjectCollections:
+	"""Publish one plain-data snapshot per installed family through TD's project API."""
+
+	def __init__(self, registry: COMP) -> None:
+		self.registry = registry
+		self.published: dict[str, str] = {}
+
+	def _manifest_entry(self, family: COMP, key: str, row: dict) -> dict:
+		"""Use the same winning source as OP Create, without loading a .tox or writing a DAT."""
+		kind, source = row['source']
+		if kind == 'embedded':
+			path = source.path
+			entry = {'OpInfo': self.registry.OpManager.GetOpInfo(source, family)}
+			if source.isCOMP:
+				for name in ('ParRetain', 'StateRetain', 'Shortcuts'):
+					dat = source.op('FamManifest/' + name)
+					if dat and dat.text.strip():
+						try:
+							entry[name] = json.loads(dat.text)
+						except ValueError as exc:
+							debug(f'Ignoring invalid JSON in {dat.path}: {exc}')
+		else:
+			path = str(source).replace('\\', '/')
+			cache = family.Properties.get('folder_cache', {})
+			file_info = cache.get(key, {})
+			entry = dict(file_info.get('manifest') or {})
+
+		# Old masters and files without a sidecar still have a usable menu row.
+		info = dict(entry.get('OpInfo') or {})
+		for field in ('op_type', 'op_name', 'op_label', 'op_version'):
+			if row.get(field) is not None:
+				info[field] = row[field]
+		if row.get('group') is not None:
+			info['op_group'] = row['group']
+		info['op_fam'] = family.Properties['family_name']
+		info['fam_version'] = str(family.par.Version.eval())
+		entry['OpInfo'] = info
+		entry['source'] = {'kind': kind, 'path': path}
+		return entry
+
+	def _snapshot(self, name: str, family: COMP) -> dict:
+		config = dict(family.ExportConfig())
+		if 'family_info' not in config:  # Older TDFam exports only include tables and settings.
+			config['family_info'] = self.registry.ext.OpFamRegistryExt.getFamilyInfo(name)
+		config.update(family_name=name, family_path=family.path, fam_version=str(family.par.Version.eval()),
+		              color=list(family.Properties['color']), index=family.Properties['index'],
+		              compatible_types=list(family.Properties.get('compatible_types', [])))
+		masters = self.registry.GetMasterOps(name)
+		manifest = {}
+		for key in sorted(masters):
+			row = masters[key]
+			manifest[row['op_type'].lower()] = self._manifest_entry(family, key, row)
+		return {'manifest': manifest, 'config': config}
+
+	def publish(self, name: str | None = None) -> None:
+		# Bundled templates and release staging copies run this DAT too.
+		if not self.registry.valid or self.registry != getattr(op, 'FAMREGISTRY', None):
+			return
+		installed = self.registry.InstalledFams
+		for key in (list(installed) if name is None else [name]):
+			family = installed.get(key)
+			if not family or not family.valid:
+				continue
+			try:
+				# Detach TD dependency wrappers and nested data. Preserve group and
+				# replacement order, which are both meaningful in family config.
+				data = json.dumps(self._snapshot(key, family), default=lambda v: v.getRaw(), allow_nan=False)
+				if self.published.get(key) == data:
+					continue
+				if project.registerLegacyCOMPCollection(json.loads(data)) is False:
+					raise RuntimeError('registration was rejected')
+				self.published[key] = data
+			except Exception as exc:
+				# Installation, shortcuts and programmatic placement remain usable.
+				# Never try the removed OP Create dialog as an error fallback.
+				self.published.pop(key, None)
+				debug(f'project.registerLegacyCOMPCollection failed for {key} at {family.path}: {exc}')
+
 
 class GlobalUIInjector:
 	"""Global UI injector for OpFamRegistry."""
@@ -10,10 +92,26 @@ class GlobalUIInjector:
 		self.ownerComp = ownerComp
 		self.owner = owner
 		
-		self.menu_op = op('/ui/dialogs/menu_op')
+		# A build advertising the project API owns OP Create, even if a legacy
+		# dialog happens to still be present. The FAM main-menu button is separate.
+		self._collections = _ProjectCollections(ownerComp) if hasattr(project, 'registerLegacyCOMPCollection') else None
+		self.menu_op = None if self._collections else op('/ui/dialogs/menu_op')
 		self.nodeTable = self.menu_op.op('nodetable') if self.menu_op else None
+		if self._collections:
+			self._disable_dialog_size()
 		
 		run(lambda: self.post_init(), endFrame=True, delayRef=op.TDResources)
+
+	def _disable_dialog_size(self) -> None:
+		"""Old bundled settings bind these two controls directly to the removed window."""
+		settings = self.ownerComp.op('OpFamUI/general_settings')
+		if settings:
+			for name in ('Winw', 'Winh'):
+				par = settings.par[name]
+				if par is not None and par.mode == ParMode.BIND and par.bindExpr in (
+					"op('/ui/dialogs/menu_op').par.winw", "op('/ui/dialogs/menu_op').par.winh"):
+					par.mode = ParMode.CONSTANT
+					par.enable = 0
 
 	def post_init(self):
 		# The family template, a release staging copy and the active registry
@@ -29,6 +127,11 @@ class GlobalUIInjector:
 	def install(self, family_name, family_owner):
 		"""Install all required UI injections for a new family"""
 		try:
+			if self._collections:
+				self._collections.publish(family_name)
+				self._set_owner_colors(family_owner)
+				return
+
 			# 1. Per-family (Incremental)
 			self.update_compatible_table(family_name, family_owner)
 			self._update_colors_table(family_name, family_owner)
@@ -55,6 +158,11 @@ class GlobalUIInjector:
 
 	def uninstall(self, family_name):
 		"""Uninstall UI injections for a specific family"""
+		if self._collections:
+			# TD has proposed registration only. Forget the snapshot so reinstall
+			# publishes again, without inventing a native removal message.
+			self._collections.published.pop(family_name, None)
+			return
 		try:
 			menuOp = self.menu_op
 			nodeTable = self.nodeTable
@@ -123,6 +231,8 @@ class GlobalUIInjector:
 		"""
 		Check if installation is actually needed by verifying if family-specific components are already in place.
 		"""
+		if self._collections:
+			return family_name in self.owner.InstalledFams and family_name in self._collections.published
 		try:
 			# 1. Check if inject operation exists for this family
 			# TODO: this could be illegitimate check when updating to new version?
@@ -151,9 +261,17 @@ class GlobalUIInjector:
 			debug(f"Error checking if family {family_name} is installed: {e}")
 			return False
 
-	def update_family_evals(self):
+	def update_family_evals(self, family_name: str | None = None) -> None:
+		if self._collections:
+			self._collections.publish(family_name)
+			return
 		self._update_family_eval(self.menu_op.op('eval2'))
 		self._update_family_eval(self.nodeTable.op('eval4'))
+
+	def refresh_collection(self, family_name: str) -> None:
+		"""Only the project API needs snapshots when live family data changes."""
+		if self._collections:
+			self._collections.publish(family_name)
 
 	def refresh_after_deploy(self, family_name=None):
 		"""
@@ -161,6 +279,9 @@ class GlobalUIInjector:
 		compatible table, family evals). Call after deployManifests so the
 		op-create dialog, search, etc. pick up fresh OpInfo values.
 		"""
+		if self._collections:
+			self._collections.publish(family_name)
+			return
 		try:
 			# Refresh family eval DATs (drives op-create families list)
 			self.update_family_evals()
@@ -977,6 +1098,9 @@ elif(source == 'input' and ({compatible_check})):
 
 	def update_compatible_table(self, family_name, family_owner):
 		"""Update compatible table with family entries."""
+		if self._collections:
+			self._collections.publish(family_name)
+			return
 		compatibleTable = self.menu_op.op('compatible')
 		if not compatibleTable:
 			return
@@ -1096,6 +1220,10 @@ elif(source == 'input' and ({compatible_check})):
 		Update family name in UI elements.
 		Rebuilds global scripts and renames per-family elements.
 		"""
+		if self._collections:
+			self.uninstall(old_name)
+			self._collections.publish(new_name)
+			return
 		try:
 			menuOp = self.menu_op
 			nodeTable = self.nodeTable
@@ -1139,7 +1267,10 @@ elif(source == 'input' and ({compatible_check})):
 			family_owner = self.owner.RegisteredFams.get(family_name)
 			#debug(f'Updating UI color for family {family_name} to {new_color} (old={old_color})')
 			# 1. Update colors table (global rebuild is easiest to keep in sync)
-			self._update_colors_table()
+			if self._collections:
+				self._collections.publish(family_name)
+			else:
+				self._update_colors_table()
 
 			# 2. Update owner colors
 			if family_owner:
