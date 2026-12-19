@@ -95,3 +95,16 @@ test('reject duplicate group names instead of silently losing rows', () => {
   assert.match(field({ role: 'alert' }).children.join(''), /twice/);
   view.close();
 });
+
+test('moving an older package to an Info COMP requires a clean draft and explicit confirmation', () => {
+  const { view, studio, live, sent, type } = setup();
+  const action = 'Move data to TDXFam_Info…';
+  view.update({ studio, live: { ...live, info: '/Wave/owner', moveTo: '/Wave/TDXFam_Info' } });
+  view.click(action);
+  assert.equal(sent.length, 0);
+  view.click('Move and verify data');
+  assert.deepEqual(sent, [{ type: 'moveinfo', path: '/Wave/owner', stamp: live.stamp }]);
+  type({ id: 'edit-family-name' }, 'Tides');
+  assert.equal(view.button(action).props.disabled, true);
+  view.close();
+});

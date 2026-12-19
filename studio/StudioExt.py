@@ -7,7 +7,7 @@ a WebSocket on the same port, so the same page also works in a normal browser. A
 reading and writing of the family is in OperatorStore.
 
 From the page: edit, undo, open, compare, promote, previous, remove, editcopy, candidate, newcomp, add,
-               source, download, choosefile, newfamily, migrate, savesettings, manifest, savemanifest, replacement, overwrite, dropchoice,
+               source, download, choosefile, newfamily, migrate, savesettings, moveinfo, manifest, savemanifest, replacement, overwrite, dropchoice,
                follow, link, unlink, update, release, prepare, write, released, showrelease, createhooks, moveoperators,
                unwire, install, releasefolder, refresh, family, locate, paste, copy, ping.
 A refused message answers with a `result` that says what to do, and with a `fix` when one
@@ -1167,6 +1167,15 @@ class StudioExt:
 		self._mastersChanged()
 		self._send(client, {'type': 'result', 'ok': True, 'request': message.get('request'),
 		                    'text': 'Saved settings for %s.' % store.name})
+
+	def _onMoveinfoMessage(self, client, message):
+		store = self._store()
+		if message.get('path') != store.family.path:
+			raise self._module.EditRefused('The selected family changed. Reopen its settings.')
+		info = self.ownerComp.op('FamilySettings').module.move_info(
+			store, self.ownerComp, self._source(), message.get('stamp'))
+		self._mastersChanged()
+		self._answer(client, 'Linked and verified the family data in %s.' % info.path)
 
 	def _onLocateMessage(self, client, message):
 		if 'path' in message:      # an operator, or a file on disk

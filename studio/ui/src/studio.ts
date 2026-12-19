@@ -310,6 +310,7 @@ export interface FamilyConfig {
 export interface Settings {
   stamp: string;
   info: string;
+  moveTo?: string;
   locked: (keyof FamilyValues)[];
   values: FamilyValues;
   config: FamilyConfig;

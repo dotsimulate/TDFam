@@ -151,9 +151,56 @@ def describe(store, config) -> dict:
 		values[name] = (value.path if value else '') if par.isOP else value
 	owner = config.info_comp(family)
 	result = dict(values=values, locked=locked, info=owner.path, config=config.read_document(family))
+	if (owner == family and store.package != family and family.op('TDXFamRegistry')
+			and store.layout.contains(store.package, family.parent()) and not family.parent().op(INFO)):
+		result['moveTo'] = family.parent().path.rstrip('/') + '/' + INFO
 	_validate_menu(result['config']['family_info'])
 	result['stamp'] = _stamp([family.id, owner.id, store.package.path, result])
 	return result
+
+
+def move_info(store, studio, maker, expected: str) -> COMP:
+	"""Opt in an existing TDX package only after reviewing its current values and destination."""
+	family = store.family
+	config, watch = studio.op('FamilyConfig'), studio.op('FamilyWatch')
+	current = describe(store, config.module)
+	if current['stamp'] != expected or not current.get('moveTo'):
+		raise store.refused('The family data or destination changed. Review Settings again.')
+	if family.par.enableexternaltox.eval() and family.par.externaltox.eval():
+		raise store.refused('This family reloads an external .tox. Detach that link before moving its data.')
+	check_info(family, config, watch, store.refused)
+	spot = maker.free_spot(family.parent(), 160, 130, family.nodeX + 400, family.nodeY)
+	watcher = family.op('config_datexec_dat')
+	target = watcher.par.dat
+	if target.mode not in (ParMode.CONSTANT, ParMode.EXPRESSION):
+		raise store.refused('The DAT Execute target is driven externally. Keep this family’s current layout.')
+	mode, expression, value = target.mode, target.expr, target.val
+	had_par = family.par['Infocomp'] is not None
+	exposed = [(family.op(name), family.op(name).expose) for name in POSITIONS]
+	sources = [(dat, dat.text) for dat in (family.op('src/config_system'), watcher)]
+	info = None
+	try:
+		info = attach_info(studio, family, spot, store.refused)
+		if info.path != current['moveTo'] or family.ExportConfig() != current['config']:
+			raise store.refused('The moved config could not be verified.')
+		store.RefreshFamily()
+		return info
+	except Exception as exc:
+		if family.par['Infocomp'] is not None:
+			family.par.Infocomp.val = ''
+		target.val = value
+		target.expr = expression or ''
+		target.mode = mode
+		for dat, visible in exposed:
+			dat.expose = visible
+		for dat, source in sources:
+			if dat.text != source:
+				dat.text = source
+		if not had_par and family.par['Infocomp'] is not None:
+			family.par.Infocomp.destroy()
+		if info is not None and info.valid:
+			info.destroy()
+		raise store.refused('Could not move the family data. %s' % exc) from exc
 
 
 def _config_patch(config, original: dict, document: dict) -> dict:

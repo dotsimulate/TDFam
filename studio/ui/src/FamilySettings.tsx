@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { JsonEditor, Rows, object, unique, useDraft } from './Editors';
+import { JsonEditor, Modal, Rows, object, unique, useDraft } from './Editors';
 import { COLORS, nameProblem, rgb } from './NewFamily';
 import { Select } from './Select';
 import type { Compatibility, FamilyConfig, FamilyValues, MenuEntry, Settings, Studio } from './studio';
@@ -71,6 +71,7 @@ export function FamilySettings({ studio, live }: { studio: Studio; live: Setting
   const edit = useDraft(studio, live, form);
   const { value: data, base } = edit;
   const [tab, setTab] = useState<typeof tabs[number]>('Family');
+  const [move, setMove] = useState<Settings | null>(null);
   const [json, setJson] = useState<{ config: FamilyConfig; base: Settings; form: Form } | null>(null);
   const { values, settings, info } = data;
   const locked = (...names: (keyof FamilyValues)[]) => names.some(key => base.locked.includes(key));
@@ -111,6 +112,11 @@ export function FamilySettings({ studio, live }: { studio: Studio; live: Setting
     </div>
     <fieldset disabled={edit.busy}>
       {tab === 'Family' && <>
+        {live.moveTo && <div className="bar">
+          <button type="button" className="btn" disabled={edit.dirty || studio.link !== 'open'}
+            onClick={() => setMove(live)}>Move data to TDXFam_Info…</button>
+          <span className="note">{edit.dirty ? 'Save or discard this draft first.' : 'This package still stores data inside the family.'}</span>
+        </div>}
         <div className="form">
           <label className="name" htmlFor="edit-family-name">Name</label>
           <div>
@@ -222,6 +228,14 @@ export function FamilySettings({ studio, live }: { studio: Studio; live: Setting
       </>}
     </fieldset>
     {edit.actions('Save family settings', save)}
+    {move && <Modal title="Move family data to TDXFam_Info?" onClose={() => setMove(null)}>
+      <p>Studio will create <span className="mono">{move.moveTo}</span>, link the five settings DATs
+        and update the stock config reader and DAT Execute callback.</p>
+      <p>The existing DATs stay inside the family as compatibility copies. Save the whole package to keep the new layout.</p>
+      <button className="btn main" type="button" disabled={studio.link !== 'open'} onClick={() => {
+        if (studio.send({ type: 'moveinfo', path: studio.snap!.path, stamp: move.stamp })) setMove(null);
+      }}>Move and verify data</button>
+    </Modal>}
     {json && <JsonEditor studio={studio} title="Family config JSON" value={json.config} onClose={() => setJson(null)}
       onImport={input => edit.change({ ...form({ ...json.base, config: imported(json.config, input) }),
         values: json.form.values, mode: json.form.mode, color: json.form.color }, json.base)} />}
