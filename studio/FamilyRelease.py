@@ -26,6 +26,11 @@ VERSION = re.compile(r'\d+\.\d+\.\d+')
 
 def source_hashes(tox: str, manifest: dict) -> dict:
 	"""Hash the authoring file before cleaning it and just this operator's JSON entry."""
+	# Registry deployment stamps the family version into every sidecar after publication.
+	# Keep the operator version, authored metadata and rules in the comparison.
+	info = manifest.get('OpInfo')
+	if isinstance(info, dict) and 'fam_version' in info:
+		manifest = dict(manifest, OpInfo={k: v for k, v in info.items() if k != 'fam_version'})
 	text = json.dumps(manifest, sort_keys=True, separators=(',', ':'))
 	return {'tox': tox, 'manifest': hashlib.sha256(text.encode()).hexdigest()}
 

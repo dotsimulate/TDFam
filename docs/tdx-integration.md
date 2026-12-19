@@ -152,7 +152,8 @@ The lamp beside a folder operator compares the SHA-256 hashes of the source
 `.tox` and its own JSON entry against the last marked release. A warning
 identifies which input changed or why Studio could not read it. Hover over the
 lamp or open the operator for details. Use **Changed files** to filter the list.
-A shared manifest edit to a different operator leaves this lamp alone.
+An edit to another operator in a shared manifest leaves this lamp alone.
+The comparison ignores JSON formatting and the automatic `fam_version` stamp.
 
 Before the first release, or for releases without source hashes, Studio
 compares against the first observation in the current session. A hollow

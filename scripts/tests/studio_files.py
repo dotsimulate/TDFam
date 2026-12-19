@@ -32,7 +32,8 @@ def test_files():
         assert lamp() == 'changed'  # a refresh must not acknowledge the edit
         path.write_bytes(b'original')
         assert lamp() == 'same'
-        manifest['Shortcuts'] = {'Go': 'ctrl.g'}
+        manifest['OpInfo'] = {'op_version': '1.0.0', 'fam_version': '0.9.9'}
+        manifest['Shortcuts'] = {'ctrl.g': 'Go'}
         assert lamp() == 'changed' and 'Manifest changed' in row['fileStatus']['text']
         snapshot = api['source_hashes'](hashlib.sha256(b'original').hexdigest(), manifest)
         entry = dict(source='folder', version='1.0.0', source_hashes=snapshot, inputs=0, outputs=0,
@@ -44,6 +45,14 @@ def test_files():
         assert lamp() == 'same'
         first.clear()
         assert lamp() == 'same'  # a new session still has the published baseline
+        manifest['OpInfo']['fam_version'] = '1.0.0'
+        assert lamp() == 'same' and manifest['OpInfo']['fam_version'] == '1.0.0'
+        manifest['OpInfo']['op_version'] = '1.0.1'
+        assert lamp() == 'changed'
+        manifest['OpInfo']['op_version'] = '1.0.0'
+        assert lamp() == 'same'
+        manifest['Shortcuts']['ctrl.g'] = 'Stop'
+        assert lamp() == 'changed'
         manifest.clear()
         assert lamp() == 'changed'
         now = dict(entry, source_hashes=api['source_hashes'](snapshot['tox'], manifest))
