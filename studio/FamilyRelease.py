@@ -24,6 +24,33 @@ FORMAT = 1
 VERSION = re.compile(r'\d+\.\d+\.\d+')
 
 
+def source_hashes(tox: str, manifest: dict) -> dict:
+	"""Hash the authoring file before cleaning it and just this operator's JSON entry."""
+	text = json.dumps(manifest, sort_keys=True, separators=(',', ':'))
+	return {'tox': tox, 'manifest': hashlib.sha256(text.encode()).hexdigest()}
+
+
+def file_status(now: dict, before: dict, since: str) -> dict:
+	if not before:
+		return {'state': 'unknown', 'text': 'No earlier file hashes. Studio will flag changes during this session.'}
+	changed = [label for key, label in (('tox', '.tox'), ('manifest', 'Manifest')) if now[key] != before.get(key)]
+	return {'state': 'changed' if changed else 'same',
+	        'text': (' and '.join(changed) + ' changed' if changed else 'Files unchanged') + ' since ' + since + '.'}
+
+
+def file_digest(path: str, cache: dict) -> str:
+	"""Avoid reading large .tox files on every page focus. A release always hashes the actual bytes."""
+	stat = os.stat(path)
+	key = (stat.st_mtime_ns, stat.st_size, stat.st_ino, stat.st_ctime_ns)
+	if path not in cache or cache[path][0] != key:
+		with open(path, 'rb') as f:
+			digest = hashlib.sha256()
+			for chunk in iter(lambda: f.read(1024 * 1024), b''):
+				digest.update(chunk)
+		cache[path] = key, digest.hexdigest()
+	return cache[path][1]
+
+
 def as_numbers(version):
 	return tuple(int(n) for n in version.split('.')) if VERSION.fullmatch(version or '') else None
 
@@ -105,6 +132,28 @@ class FamilyRelease:
 		return {'folder': self.home, 'hooks': self.hooks.path if self.hooks else '', 'package': self.package.path,
 		        'file': self.package.name + '.tox', 'external': self.operator_folder,
 		        'records': [self._summary(r) for r in reversed(self.Records())]}
+
+	def FileStatus(self, rows: list, cache: dict, first_seen: dict) -> None:
+		"""Like the Private Investigator lamp, keep comparing to the same clean baseline."""
+		try:
+			last = next((r for r in reversed(self.Records()) if r['state'] == 'released'), None)
+		except (self.refused, OSError, KeyError, TypeError):
+			# A broken release record must not stop the operator editor opening.
+			last = None
+		for row in rows:
+			if row['source'] == 'embedded':
+				continue
+			name = row['type'] + (' (file)' if row['source'] == 'patched' else '')
+			previous = last.get('operators', {}).get(name, {}).get('source_hashes') if last else None
+			key = (self.store.family.id, row['id'])
+			try:
+				entry = self.store._existing_entry(row['id'])
+				now = source_hashes(file_digest(entry['path'], cache), self.store._folder_target(entry).load())
+				baseline = previous or first_seen.get(key)
+				row['fileStatus'] = file_status(now, baseline, last['version'] if previous else 'opening Studio')
+				first_seen.setdefault(key, now)
+			except (OSError, self.refused) as exc:
+				row['fileStatus'] = {'state': 'error', 'text': 'Cannot check the operator files. %s' % exc}
 
 	def Prepare(self):
 		"""Do everything up to the comparison and throw the copy away. Returns the plan."""
@@ -244,9 +293,14 @@ class FamilyRelease:
 		row = {'type': name, 'source': now_is['source'], 'version': version, 'suggested': version,
 		       'last': before['version'] if before else '', 'change': 'new' if last else 'first',
 		       'editable': now_is['source'] == 'embedded' and stage.staged[name]['comp'].isCOMP}
+		if 'source_hashes' in now_is:
+			row['fileStatus'] = file_status(now_is['source_hashes'], (before or {}).get('source_hashes'),
+			                                last['version'] if last else '')
 		if not before:
 			return row
-		if last['td_build'] != app.build:      # other builds can have other default values
+		if row.get('fileStatus', {}).get('state') == 'changed':
+			row['change'] = 'changed'
+		elif last['td_build'] != app.build:      # other builds can have other default values
 			row['change'] = 'unknown'
 		else:
 			row['change'] = 'same' if before['fingerprint'] == now_is['fingerprint'] else 'changed'
@@ -533,10 +587,15 @@ class Stage:
 		                    'data': data if unchanged else None}
 		self.types[path] = key
 		target = self.store._folder_target(entry)
+		manifest = {}
 		if os.path.isfile(target.path):
 			with open(target.path, 'rb') as f:
-				self.manifests[released_as(target.path)] = f.read()
-		info = target.load().get('OpInfo') or {}
+				raw = self.manifests[released_as(target.path)] = f.read()
+			manifest = json.loads(raw.decode('utf-8-sig') or '{}')
+			if target.key:
+				manifest = manifest.get(target.key) or {}
+		self.staged[key]['source_hashes'] = source_hashes(hashlib.sha256(data).hexdigest(), manifest)
+		info = manifest.get('OpInfo') or {}
 		for where, version in (('its JSON file', info.get('op_version')), ('the operator inside', self._own_version(comp))):
 			if entry.get('version') and version and str(version) != entry['version']:
 				self.release._warn(name, 'The file name says %s, %s says %s.' % (entry['version'], where, version))
@@ -583,6 +642,7 @@ class Stage:
 		comp = comp or self.staged[name]['comp']
 		return {'version': self.staged[name].get('version') or self._own_version(comp) or str(self.release._value('Version')),
 		        'source': self.staged[name]['source'], 'fingerprint': self._fingerprint(comp),
+		        **({'source_hashes': self.staged[name]['source_hashes']} if 'source_hashes' in self.staged[name] else {}),
 		        'parameters': {p.tupletName: p.style for p in self.store._documented_pars(comp)} if comp.isCOMP else {},
 		        'inputs': len(comp.inputConnectors), 'outputs': len(comp.outputConnectors)}
 

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Status } from './Status';
+import { FileLamp } from './FileLamp';
 import { Steps, neighbour, type Step } from './Steps';
 import { fixMessage, type Finding, type Plan, type ReleaseRecord, type Studio } from './studio';
 
@@ -105,7 +106,7 @@ function Flow({ studio, plan, pending, folder, busy, ask }: FlowProps) {
       <tbody>{list.map(o => (
         <tr key={o.type}>
           <td className="mono">{o.type}</td>
-          <td className={o.change === 'same' ? 'dim' : undefined}>{CHANGE[o.change]}</td>
+          <td className={o.change === 'same' ? 'dim' : undefined}><FileLamp status={o.fileStatus} />{CHANGE[o.change]}</td>
           <td className="mono dim">{o.last || '–'}</td>
           <td>{o.editable ? (
             <input className="field mono" aria-label={`Version of ${o.type}`} value={versions[o.type] ?? o.suggested}

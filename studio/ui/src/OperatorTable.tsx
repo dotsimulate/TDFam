@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Cell } from './Cell';
+import { FileLamp } from './FileLamp';
 import { Select } from './Select';
 import { Status } from './Status';
 import { embedded } from './touchdesigner';
@@ -9,7 +10,8 @@ const SOURCE = { embedded: 'Embedded', folder: 'Folder', patched: 'Embedded' };
 
 export const FILTERS: Record<string, [string, (o: Operator) => boolean]> = {
   all: ['All operators', () => true],
-  problems: ['With problems', o => o.problems.length > 0],
+  problems: ['With problems', o => o.problems.length > 0 || o.fileStatus?.state === 'error'],
+  changed: ['Changed files', o => o.fileStatus?.state === 'changed'],
   summary: ['No summary', o => !o.summary && !o.locked],
   words: ['No search words', o => !o.words && !o.locked],
   help: ['Help missing', o => !!o.help && o.help.written < o.help.total],
@@ -139,7 +141,7 @@ export function OperatorTable({ studio, shown, onOpen, query, setQuery, filter, 
                   {o.locked ? <div>{o.label || o.derivedLabel}</div> : cell(o, 'label', 'Label', o.derivedLabel, true)}
                   <button className="link mono" onClick={() => onOpen(o.id)}>{o.type}</button>
                 </td>
-                <td>{SOURCE[o.source]}{o.source === 'patched' && <div className="dim">patched by file</div>}</td>
+                <td><FileLamp status={o.fileStatus} />{SOURCE[o.source]}{o.source === 'patched' && <div className="dim">patched by file</div>}</td>
                 <td>{o.locked ? <span className="dim">{o.derivedGroup || 'None'}</span>
                   : cell(o, 'group', 'Group', o.derivedGroup || 'None', true)}</td>
                 <td>{o.locked ? <span className="dim">{o.locked}</span> : cell(o, 'summary', 'Summary', 'Missing')}</td>

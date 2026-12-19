@@ -59,6 +59,7 @@ class StudioExt:
 		self._waitingDrop = None      # dropped before a page was connected
 		self._droppedPars = {}        # row id -> [(path inside the master, name)], listed on its page
 		self._sourceState = None      # what is known about the release of TDXFam_create, see FamilySource
+		self._fileDigests, self._firstSeen = {}, {}
 		run('args[0].ext.StudioExt.ensureMenuButton() if args[0].valid else None', ownerComp, delayFrames=5)
 
 	def onDestroyTD(self):
@@ -1181,6 +1182,11 @@ class StudioExt:
 			snap['problem'], snap['fix'] = str(e), e.fix
 			return snap
 		rows, promoter = store.Operators(), self._promoter(store)
+		if any(row['source'] != 'embedded' for row in rows):
+			folder = self.ownerComp.par.Releasefolder.eval() or RELEASE_FOLDER
+			self.ownerComp.op('FamilyRelease').module.FamilyRelease(
+				store, self.ownerComp.op('ReleaseRules').module, os.path.join(project.folder, folder), None
+			).FileStatus(rows, self._fileDigests, self._firstSeen)
 		for row in rows:
 			if row['source'] == 'embedded':
 				row['previous'] = promoter.HasPrevious(row['type'])

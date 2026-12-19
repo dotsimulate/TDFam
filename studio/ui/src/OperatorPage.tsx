@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Cell } from './Cell';
 import { Copies } from './Copies';
+import { FileLamp } from './FileLamp';
 import { Select } from './Select';
 import { Status } from './Status';
 import type { Field, Kept, Operator, Parameter, Studio } from './studio';
@@ -142,6 +143,7 @@ export function OperatorPage({ studio, operator: o, onBack, onStep, tab: chosen,
         </button>
       </div>
       {o.locked && <p className="warning">{o.locked}</p>}
+      {o.fileStatus && <p className="note"><FileLamp status={o.fileStatus} detail /></p>}
       {o.problems.filter(([level]) => level === 'error').map(([level, text]) => <p key={text} className={level}>{text}</p>)}
       {o.details.map(text => <p key={text} className="mono dim">{text}</p>)}
 

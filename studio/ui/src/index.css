@@ -68,6 +68,7 @@ h3 .dim { font-weight: 400; margin-left: 8px; }
 .connection { margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--dim); }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--warning); flex: none; }
 .connection.open .dot { background: var(--ok); }
+.file-lamp { display: inline-block; margin-right: 5px; font-size: 14px; cursor: help; }
 
 .btn { border: 1px solid var(--border); background: transparent; border-radius: 6px; padding: 5px 11px; cursor: pointer; white-space: nowrap; }
 .btn:hover { background: var(--hover); }

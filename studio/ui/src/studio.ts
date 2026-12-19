@@ -3,6 +3,11 @@ import { bridgeClipboard, pasteText } from './touchdesigner';
 
 export type Field = 'label' | 'group' | 'summary' | 'words' | 'link';
 
+export interface FileStatus {
+  state: 'unknown' | 'same' | 'changed' | 'error';
+  text: string;
+}
+
 export interface Operator {
   id: string;
   type: string;
@@ -19,6 +24,7 @@ export interface Operator {
   help: { written: number; total: number } | null;
   storedIn: string;
   file: string;
+  fileStatus?: FileStatus;
   /** why the operator cannot be edited, or empty */
   locked: string;
   problems: ['error' | 'warning', string][];
@@ -114,6 +120,7 @@ export interface Plan {
     suggested: string;
     last: string;
     change: 'first' | 'new' | 'changed' | 'same' | 'unknown';
+    fileStatus?: FileStatus;
     editable: boolean;
   }[];
   findings: Finding[];
