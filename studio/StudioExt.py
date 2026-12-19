@@ -51,6 +51,17 @@ def on_undo(is_undo, info):
 		info['studio'].ext.StudioExt.restoreChanges(info['changes'], is_undo)
 
 
+def _tab_color(family):
+	"""The family's OP Create tab color as [r, g, b] from 0 to 1, or None if it can't be read."""
+	pars = [family.par[name] for name in ('Colorr', 'Colorg', 'Colorb')]
+	if any(par is None for par in pars):
+		return None
+	try:
+		return [min(1.0, max(0.0, float(par.eval()))) for par in pars]
+	except (TypeError, ValueError):
+		return None
+
+
 class StudioExt:
 
 	def __init__(self, ownerComp):
@@ -1373,7 +1384,7 @@ class StudioExt:
 				comp = entry['family']
 				snap['families'].append(entry['name'])
 				snap['choices'].append({'path': path, 'name': entry['name'], 'installed': entry['installed'],
-				                        'legacy': self._layout.is_legacy(comp)})
+				                        'legacy': self._layout.is_legacy(comp), 'color': _tab_color(comp)})
 			family = self._familyFor(target, known)
 			if self._layout.is_family(family):
 				if self._selectedFamily != family.id:
@@ -1409,7 +1420,7 @@ class StudioExt:
 				row['previous'] = promoter.HasPrevious(row['type'])
 			else:
 				row['previous'] = store.operator_file.OperatorFile(store, row['file']).HasPrevious()
-		snap.update({'family': store.name, 'path': store.family.path, 'operators': rows,
+		snap.update({'family': store.name, 'path': store.family.path, 'operators': rows, 'color': _tab_color(store.family),
 		             'warning': self._placementWarning(store), 'groups': store.Groups(rows), 'version': str(store.family.par.Version.eval())})
 		return snap
 

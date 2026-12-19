@@ -19,9 +19,10 @@ export const FILTERS: Record<string, [string, (o: Operator) => boolean]> = {
   folder: ['In the folder', o => o.source !== 'embedded'],
 };
 
-export function Problems({ operator }: { operator: Operator }) {
-  if (!operator.problems.length) return <span className="dim">None</span>;
-  return <>{operator.problems.map(([level, text]) => <div key={text} className={level}>{text}</div>)}</>;
+/** What is left to do on an operator, as a quiet list. Errors still read as errors. */
+function ToDo({ operator }: { operator: Operator }) {
+  if (!operator.problems.length) return <span className="done" aria-label="Nothing to do">✓</span>;
+  return <ul>{operator.problems.map(([level, text]) => <li key={text} className={level}>{text}</li>)}</ul>;
 }
 
 interface Props {
@@ -96,7 +97,7 @@ export function OperatorTable({ studio, shown, onOpen, query, setQuery, filter, 
           <span className="dim">
             {shown.length === snap!.operators.length ? `${shown.length} operators` : `${shown.length} of ${snap!.operators.length}`}
           </span>
-          <button className="btn" title="Make the COMP that is selected in the network editor a new operator of the family"
+          <button className="btn main" title="Make the COMP that is selected in the network editor a new operator of the family"
             onClick={() => { studio.clearNotice(); studio.send({ type: 'candidate' }); }}>Add operator</button>
           <Status studio={studio} />
         </div>
@@ -127,7 +128,7 @@ export function OperatorTable({ studio, shown, onOpen, query, setQuery, filter, 
               <th className="c-words">Search words</th>
               <th className="c-help num">Help</th>
               <th className="c-version num">Version</th>
-              <th className="c-problems">Problems</th>
+              <th className="c-problems">To do</th>
             </tr>
           </thead>
           <tbody>
@@ -144,13 +145,13 @@ export function OperatorTable({ studio, shown, onOpen, query, setQuery, filter, 
                 <td><FileLamp status={o.fileStatus} />{SOURCE[o.source]}{o.source === 'patched' && <div className="dim">patched by file</div>}</td>
                 <td>{o.locked ? <span className="dim">{o.derivedGroup || 'None'}</span>
                   : cell(o, 'group', 'Group', o.derivedGroup || 'None', true)}</td>
-                <td>{o.locked ? <span className="dim">{o.locked}</span> : cell(o, 'summary', 'Summary', 'Missing')}</td>
-                <td>{!o.locked && cell(o, 'words', 'Search words', 'Missing')}</td>
-                <td className={`num ${o.help && o.help.written < o.help.total ? 'warning' : ''}`}>
+                <td>{o.locked ? <span className="dim">{o.locked}</span> : cell(o, 'summary', 'Summary', 'Add a summary')}</td>
+                <td>{!o.locked && cell(o, 'words', 'Search words', 'Add words')}</td>
+                <td className={`num help-count ${o.help && o.help.written < o.help.total ? 'short' : ''}`}>
                   {o.help?.total ? `${o.help.written}/${o.help.total}` : '–'}
                 </td>
                 <td className="num">{o.version || '–'}</td>
-                <td><Problems operator={o} /></td>
+                <td className="todo"><ToDo operator={o} /></td>
               </tr>
             ))}
             {shown.length === 0 && (

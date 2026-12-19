@@ -352,12 +352,15 @@ export interface RenamePlan extends Rename {
   shortcuts: number;
 }
 
+/** A TouchDesigner Color parameter: red, green and blue from 0 to 1 */
+export type RGB = [number, number, number];
+
 export interface Snap {
   canRename?: boolean;
   renamed?: Rename & { oldId: string; settingsBefore: string | null };
   platform?: 'windows' | 'mac';
   families: string[];
-  choices: { name: string; path: string; legacy: boolean; installed: boolean }[];
+  choices: { name: string; path: string; legacy: boolean; installed: boolean; color?: RGB | null }[];
   legacy: boolean;
   wrapProblem?: string;
   target: string;
@@ -365,6 +368,8 @@ export interface Snap {
   family: string;
   path: string;
   version: string;
+  /** the family's OP Create tab color */
+  color?: RGB | null;
   build: string;
   /** why there is nothing to show, or empty */
   problem: string;

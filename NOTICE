@@ -22,5 +22,10 @@ If you distribute TDXFam, a modified version of TDFam, or a TouchDesigner
 component or operator family that includes TDFam, preserve the Apache-2.0
 license notices and this NOTICE file as required by the license.
 
+The TDXFam Studio page includes the fonts Familjen Grotesk (Copyright 2021
+The Familjen Grotesk Project Authors) and IBM Plex Mono (Copyright 2017 IBM
+Corp.), both licensed under the SIL Open Font License, Version 1.1. The
+license texts are in studio/ui/src/fonts/.
+
 TouchDesigner is a product of Derivative Inc. TDXFam is not affiliated with,
 endorsed by, sponsored by, or officially supported by Derivative Inc.

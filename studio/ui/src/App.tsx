@@ -9,6 +9,7 @@ import { FILTERS, OperatorTable } from './OperatorTable';
 import { Release } from './Release';
 import { Select } from './Select';
 import { Status } from './Status';
+import { applyAccent, hexOf } from './color';
 import { fixMessage, useStudio, type Link } from './studio';
 
 /** The entry of the family list that starts a new one */
@@ -65,6 +66,10 @@ export function App() {
   useEffect(() => {
     if (snap?.family) document.title = `${snap.family} - TDXFam studio`;
   }, [snap?.family]);
+
+  // The page takes the open family's tab color. A new family brings its own (NewFamily.tsx).
+  const color = creating ? null : snap?.color;
+  useEffect(() => applyAccent(color), [color?.join(',')]);
 
   const open = (id: string | null, replace = false) => {
     history[replace ? 'replaceState' : 'pushState']({ open: id }, '');
@@ -127,11 +132,13 @@ export function App() {
   return (
     <main>
       <header>
+        <span className="brand">TDXFam <b>Studio</b></span>
         <h1>
           <Select aria-label="Family" className="plain" placeholder="Choose a family"
             value={newFamily ? NEW : snap.path}
             choices={[...snap.choices.map(f => ({
               value: f.path,
+              swatch: f.color ? hexOf(f.color) : undefined,
               label: [f.name, f.legacy && 'TDFam', !f.installed && 'not installed',
                 snap.families.filter(name => name === f.name).length > 1 && f.path].filter(Boolean).join(' · '),
             })), { value: NEW, label: 'New family…' }]}
@@ -143,7 +150,7 @@ export function App() {
               if (path !== NEW) send({ type: 'family', path });
             }} />
         </h1>
-        {snap.version && !newFamily && <span className="dim">version {snap.version}</span>}
+        {snap.version && !newFamily && <span className="version">v{snap.version}</span>}
         {snap.family && !newFamily && (
           <nav>
             <button aria-current={(!releasing && !settings) || undefined} onClick={() => { studio.setCandidate(null); open(null); }}>Operators</button>
