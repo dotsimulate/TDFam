@@ -1072,7 +1072,9 @@ class OpFamRegistryExt:
 		if not installer:
 			return {}
 
-		info_dat = installer.op('family_info')
+		info = installer.par['Infocomp']
+		owner = info.eval() if info is not None and info.style == 'COMP' else None
+		info_dat = (owner.op('family_info') if owner else None) or installer.op('family_info')
 		if not info_dat:
 			return {}
 

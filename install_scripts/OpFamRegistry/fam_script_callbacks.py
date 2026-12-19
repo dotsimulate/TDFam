@@ -99,10 +99,12 @@ def cook(scriptOp):
             if 'name' not in col_names or 'label' not in col_names or 'type' not in col_names:
                 continue
             
-            group_table = installer.op('group_mapping')
+            info = installer.par['Infocomp']
+            config_owner = (info.eval() if info is not None and info.style == 'COMP' else None) or installer
+            group_table = config_owner.op('group_mapping') or installer.op('group_mapping')
 
             # Set up OS compatibility and exclude table
-            os_table = installer.op('os_incompatible')
+            os_table = config_owner.op('os_incompatible') or installer.op('os_incompatible')
             os_values = {}
             exclude_values = {}
             if os_table:
@@ -123,7 +125,7 @@ def cook(scriptOp):
                         exclude_values[op_name] = exclude_flag
 
             # Get exclude_behavior, show_ungrouped, and ungrouped_label from settings
-            settings = installer.op('settings')
+            settings = config_owner.op('settings') or installer.op('settings')
             exclude_behavior = settings['exclude_behavior', 1].val if settings and settings.row('exclude_behavior') else 'hide'
             show_ungrouped = settings['show_ungrouped', 1].val if settings and settings.row('show_ungrouped') else '1'
             ungrouped_label = settings['ungrouped_label', 1].val if settings and settings.row('ungrouped_label') else 'Other'

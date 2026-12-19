@@ -65,18 +65,7 @@ class OpFamExt(ChainedCallbacksExt, OpFamCreateExt):
 
     def _ensure_family_info_dat(self):
         """Create the optional family_info JSON DAT when it is missing."""
-        if self.ownerComp.op('family_info'):
-            return
-        try:
-            info_dat = self.ownerComp.create(textDAT, 'family_info')
-            info_dat.text = '''{
-    "summary": "",
-    "doc_url": "",
-    "support_url": "",
-    "PopMenu": []
-}'''
-        except Exception as e:
-            debug(f'Could not create family_info DAT: {e}')
+        self.config.ensure_family_info()
 
     # region Properties
 
@@ -276,6 +265,9 @@ class OpFamExt(ChainedCallbacksExt, OpFamCreateExt):
         self.Properties['operators_comp'] = self.ownerComp.par.Opcomp.eval()
         if self.fam_registry:
             self.fam_registry.UpdateFamilyOpComp(self.Properties['family_name'], self.ownerComp)
+
+    def onParInfocomp(self):
+        self.config.sync_tables_to_config()
 
     def onParOpfolder(self):
         self.Properties['operators_folder'] = self.ownerComp.par.Opfolder.eval()
