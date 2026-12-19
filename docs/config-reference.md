@@ -1,10 +1,16 @@
 # Config Reference
 
-TDFam uses table DATs for visual family configuration and JSON for portability. The tables are the editable surface; TDFam syncs them into runtime config when building the family menu.
+Studio's **Settings** page edits the same DATs that the menu and callbacks use.
+New packages store `family_info`, `settings`, `group_mapping`, `label_replacements`
+and `os_incompatible` in the sibling `TDXFam_Info` COMP. The path above the
+editor opens the active data location in TouchDesigner.
 
 Manifest fields are the preferred place for per-operator metadata. Config tables define family-level defaults and bulk presentation behavior.
 
-> **Note:** Changes to config tables take effect after reinitializing the extension or uncooking and recooking the `TDFam_create` component.
+The updated runtime watches the active DATs and keeps hidden copies inside
+the family for older registries. Edit the linked DATs or use `ImportConfig`.
+When the link is empty or absent, the family uses its internal DATs. Older
+runtimes may require a recook after direct edits.
 
 ## Config Tables
 
@@ -70,7 +76,7 @@ Operators not listed default to `windows=1`, `mac=1`, `exclude=0`. Incompatible 
 
 Use `family_info` for family-level menu data and `OpInfo` for per-operator menu data.
 
-`family_info` is a JSON DAT on the owner comp:
+The initial `family_info` document has four standard fields.
 
 ```json
 {
@@ -112,6 +118,7 @@ Use `family_info` for family-level menu data and `OpInfo` for per-operator menu 
 | `Colorfileops` | Applies the family color to file-based operators when they do not define `OpInfo.op_color`. |
 | `Opcomp` | Embedded operator source container. |
 | `Opfolder` | External `.tox` source folder. |
+| `Infocomp` | Optional sibling holding all five family DATs. Keep it inside the release package. |
 | `Namingconvention` | Regex used to parse file-based operator names and versions. |
 | `Compatibletypes` | Family-level append/connect compatibility types. |
 | `Ensuremanifests` | Validates embedded manifests and updates existing external manifest JSON entries. |
@@ -119,10 +126,34 @@ Use `family_info` for family-level menu data and `OpInfo` for per-operator menu 
 
 ## JSON Import/Export
 
-Use `ExportConfig()` and `ImportConfig()` to move family config in and out of JSON.
+In **Settings → Import / export JSON**, copy the document or paste JSON
+and choose **Import into form**. Review the draft, then choose **Save
+family settings**. The document contains family menu data. Wizard parameters
+such as the family name and source paths stay on the family COMP.
+
+Callbacks on the updated runtime can use the same document. Read the current
+section first to preserve custom fields. This example takes the family COMP
+as an argument so it works with both layouts.
+
+```python
+def set_summary(family, summary):
+    data = family.ExportConfig()
+    data['family_info']['summary'] = summary
+    ok, message = family.ImportConfig({'family_info': data['family_info']})
+    if not ok:
+        raise RuntimeError(message)
+```
+
+An exported config can contain all five sections in one file.
 
 ```json
 {
+  "family_info": {
+    "summary": "Generators and filters",
+    "doc_url": "",
+    "support_url": "",
+    "PopMenu": []
+  },
   "tables": {
     "group_mapping": {
       "Generators": ["noise_gen", "color_ramp"],
@@ -152,7 +183,9 @@ Use `ExportConfig()` and `ImportConfig()` to move family config in and out of JS
 
 ### Notes
 
-- `ImportConfig` replaces each top-level key present in the JSON but leaves absent keys unchanged.
-- All table fields are optional. Omitted tables are left unchanged.
+- `ImportConfig` accepts a dict, a JSON string or a file path and returns `(ok, message)`.
+- Each supplied section replaces that section. Omitted sections and individual omitted tables stay unchanged. Use an empty object to clear a section.
+- `tables.replace_index` is accepted for older configs. New exports use `tables.label_replacements`.
 - `ExportConfig()` with no arguments returns a Python dict.
 - Passing a file path to `ExportConfig(path)` writes JSON to disk.
+- Older distributed families keep their original Python API until their runtime is upgraded. Older exports without `family_info` still load in Studio.

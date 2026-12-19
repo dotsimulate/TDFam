@@ -3,7 +3,28 @@
 The starting point is `dev` at `14a2258`. The project and its two suspect files
 already use `TDXFam_create` and `TDXFamRegistry`. No rename step is needed.
 
-## Replay in the main project
+## After the first Studio migration
+
+If you already ran `dev_studio.py`, run **only this follow-up** in the
+TouchDesigner textport with `opfam-create_dev.toe` open in the integration
+checkout. For a preview, set `DRY_RUN = True` in the script first.
+
+```python
+exec(open(project.folder + '/scripts/migrations/studio_authoring.py', encoding='utf-8').read())
+```
+
+The script finds the source-linked development family and Studio. It adds
+the Studio modules for family settings and migration, copies the five family
+DATs to a sibling `TDXFam_Info` and verifies the link and config. Running it
+again reuses the linked data. It leaves installed user families and releases
+alone. If a sibling already owns that name, check the conflict before retrying.
+
+In TD 2023, check that **Settings** shows the new data path. Save the changed
+registry, family and Studio suspects in Private Investigator, then save the
+project so it includes the new sibling. The script itself saves no suspects
+or project files. Use the 2025 project for in-memory checks.
+
+## First Studio installation
 
 Open `opfam-create_dev.toe` with the integration checkout active. Run this in the
 TouchDesigner textport. Set `DRY_RUN = True` in the script first for a preview.
@@ -27,6 +48,8 @@ The 2025 copy skips writing suspects. Its Studio uses port 9988 in the
 `-wt-dev` checkout so the other worktree can keep 9987. Until you save the
 linked registry in 2023, rerun the core migration after reopening the 2025
 copy if you need the menu library embedded in the development registry.
+Once the first migration has finished, run the
+[authoring follow-up](#after-the-first-studio-migration).
 
 ## Studio and the FAM menu
 
@@ -48,7 +71,8 @@ registry still exports a TDFam family.
 | Explicit **Package COMP** | The specified enclosing COMP |
 | Folder operators on any of these layouts | The same COMP plus the operator files and their JSON |
 
-Without **Package COMP**, a reference to a sibling identifies an old wrapper.
+Without **Package COMP**, a reference to sibling masters, callbacks or
+family data identifies an old wrapper.
 Studio asks you to review the whole wrapper before writing it. A folder path
 alone never selects the parent network. If a package holds multiple families,
 select the intended family directly. When **Package COMP** exists, the release
@@ -67,7 +91,8 @@ runs custom `pre_release` hooks.
 ### New Family
 
 Set the name, color and version, then choose **Embedded** or **Files in a
-folder**. Both create a new Base COMP containing the family and a callbacks DAT.
+folder**. Both create a new Base COMP containing the family, a callbacks DAT
+and `TDXFam_Info`.
 Embedded adds a masters COMP inside that package and produces one `.tox`.
 Folder mode accepts the first operator directly as a file. If an existing
 family has both sources you can choose where to add each operator.
@@ -77,10 +102,69 @@ from the configured repository. The template must bundle `TDXFamRegistry`.
 **Review package** shows the destination. **Create and install** selects the
 package in its original network so working copies stay outside the release.
 
+### Editing a family
+
+Choose **Settings** to change the name, version, color, operator sources,
+tab index, compatible types and available install or color switches. A rename
+updates registered references and shortcuts. The package path, operator
+directory and previous releases keep their names. Changing sources leaves
+existing masters and files in place. Choose **Both** to work with both sources.
+Parameters driven by expressions, binds or exports are read-only here.
+
+**Menu**, **Groups**, **Labels** and **Compatibility** edit the five DATs.
+**Import / export JSON** lets you copy their combined configuration or preview
+an import before saving. Callbacks can use the same
+[config document](config-reference.md#json-importexport). If another editor
+or callback changes the family while you have a draft, Studio asks you to
+reload before saving.
+
+Older families keep their internal DATs and can be edited in place. An existing
+TDX package can opt into **Move data to TDXFam_Info…** when the sibling name
+is free. Studio checks the stock config reader and DAT Execute callback,
+copies the current data, and verifies the result. It refuses to overwrite
+custom runtime code or file links. Keep the whole package when saving it.
+
+### Editing and adopting operators
+
+- **Shortcuts & state** edits keyboard actions and the storage, extension
+  and DAT rules used during updates and stubbing. The editor shows the
+  destination, including for folder operators. See the
+  [manifest reference](manifest-reference.md#editing-in-studio).
+- Drop a master or placed copy belonging to another installed family to
+  choose between opening the original and adopting a copy. Adoption leaves
+  the source alone. Check that the destination callbacks DAT implements
+  any callback names used by the copy.
+- If an operator type is taken, choose **Review overwrite…** to see the
+  incoming COMP and target. **Overwrite master** replaces the network and
+  starting values, keeping the destination manifest and existing copies.
+  **Copies** can restore the previous master. Files also have a
+  `.tox.previous` backup. The next overwrite replaces that backup.
+
+### Checking external files
+
+The lamp beside a folder operator compares the SHA-256 hashes of the source
+`.tox` and its own JSON entry against the last marked release. A warning
+identifies which input changed or why Studio could not read it. Hover over the
+lamp or open the operator for details. Use **Changed files** to filter the list.
+A shared manifest edit to a different operator leaves this lamp alone.
+
+Before the first release, or for releases without source hashes, Studio
+compares against the first observation in the current session. A hollow
+circle indicates that initial observation. Revisit Studio or refresh after
+editing a file. The release review reads the source bytes again. Marking a
+version as released establishes the baseline for the next comparison.
+
 ### Migrating a TDFam family
 
-Open the family and choose **Migrate to TDXFam**. Choose a TDXFam_create
-template and press **Review migration**. Studio builds a non-cooking trial
+Open the family and choose **Migrate to TDXFam…** to open the review dialog.
+For a standalone family, **Create a Package COMP** is recommended when safe.
+It moves the family one level deeper and adds `TDXFam_Info` beside it. Check
+references in your own scripts that use absolute paths. Clear the checkbox
+to keep the original path and internal data. Wired, docked or externally
+reloaded families keep their path. An existing wrapper is reused and gets
+the new data COMP beside the family.
+
+Choose a TDXFam_create template and press **Review migration**. Studio builds a non-cooking trial
 copy, checks the parameters and connections it can transfer, and shows the
 backup path and operator references. If the template, family or destination
 changes, review again.
@@ -105,19 +189,18 @@ reports the backup path. A family that started uninstalled stays uninstalled.
 - If the family is linked to an external `.tox`, save the migrated family to
   that file before reopening the project.
 
-To review and confirm the same migration from Python, pass the returned stamp.
+To review and confirm a standalone migration from Python, pass the returned
+stamp and use the same `wrap` choice both times. The default is `False` for
+compatibility with existing scripts.
 
 ```python
 studio = op('/TDXFam_studio')
 path = '/project1/MYFAM_FAM'
 template = 'C:/path/TDXFam_create.tox'
-plan = studio.MigrateFamily(path, source=template, dry=True)
+plan = studio.MigrateFamily(path, source=template, dry=True, wrap=True)
 # After reviewing the plan
-studio.MigrateFamily(path, source=template, expected=plan['stamp'])
+studio.MigrateFamily(path, source=template, expected=plan['stamp'], wrap=True)
 ```
-
-For an existing Studio installation, rerun `scripts/migrations/family_studio.py`
-to add the `FamilyLayout` and `FamilyMigrate` DATs.
 
 ### FAM menu
 
@@ -202,4 +285,15 @@ python scripts/tests/palette.py
 python scripts/tests/registry_order.py
 python scripts/tests/studio_menu.py
 python scripts/tests/family_migrate.py
+python scripts/tests/family_config.py
+python scripts/tests/studio_files.py
+python scripts/tests/studio_manifest.py
+```
+
+From `studio/ui`, run the Studio component tests and rebuild the single
+page that TouchDesigner serves.
+
+```sh
+npm test
+npm run build
 ```

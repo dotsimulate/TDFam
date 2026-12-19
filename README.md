@@ -105,7 +105,7 @@ Key methods on the TDFam extension instance, callable from Python:
 | `StubOp(comp)` | Convert a placed operator to a stub |
 | `UpdateOp(comp)` | Update a placed operator to the newest available version |
 | `ExportConfig(path=None)` | Export family config to JSON |
-| `ImportConfig(source)` | Import family config from a JSON string or file path |
+| `ImportConfig(source)` | Import family config from a dict, JSON string or file path |
 
 See [Callbacks & API](docs/callbacks-and-api.md) for full signatures, callback hooks, and info dict keys.
 
@@ -117,6 +117,7 @@ Family developers should keep the TDFamRegistry bundled inside their TDFam compo
 
 ## Documentation
 
+- [Studio and TDXFam](docs/tdx-integration.md) covers setup, family settings, adopting operators, migration and releases.
 - [Concepts](docs/concepts.md): architecture, sources, tags, stubs, config sync, and lifecycle.
 - [Manifest Reference](docs/manifest-reference.md): OpInfo, ParRetain, StateRetain, Shortcuts, pop menus, and external manifests.
 - [Callbacks & API](docs/callbacks-and-api.md): methods, callbacks, and lifecycle hooks.

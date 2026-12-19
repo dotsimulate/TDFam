@@ -2,7 +2,25 @@
 
 Every placed COMP operator gets a `FamManifest` child COMP. The manifest contains DATs — `OpInfo`, `ParRetain`, `StateRetain`, and `Shortcuts` — that define the operator's identity, menu behavior, and what data survives stubs and updates.
 
-Manifests are per-operator. Family-level metadata uses a separate `family_info` DAT on the TDFam owner comp — see [Family Info](#family-info) below.
+Manifests are per-operator. Family metadata lives in a separate
+[`family_info` DAT](#family-info).
+
+## Editing in Studio
+
+Open an operator and choose **Shortcuts & state**. Add a shortcut with a
+parameter name or a callback function. Add a state path for each COMP
+you want to preserve, using `.` for the operator itself. Enter one storage
+key, DAT name or extension key per line. **Import / export JSON** lets you
+copy both sections or preview changes to either. Choose **Save manifest**
+to apply the draft. Update existing copies separately when needed.
+
+Embedded masters store these rules in `FamManifest/Shortcuts` and
+`FamManifest/StateRetain`. For file operators, Studio shows the effective
+rules from the file and its [external manifest](#external-manifests). New
+keys go in JSON. Editing an override stored inside a `.tox` requires
+confirmation. Studio verifies the rewritten file and keeps the previous
+version as `.tox.previous`. Deleting a rule also removes any matching
+fallback in JSON so it cannot reappear on placement.
 
 ## OpInfo
 
@@ -179,7 +197,9 @@ After deployment, the folder cache, search-word cache, OP menu table, and inject
 
 ## Family Info
 
-`family_info` is separate from per-operator manifests. It is a JSON DAT on the TDFam owner comp that stores family-level metadata — information that applies to the family as a whole, not to any single operator. TDFam creates it with empty defaults when missing.
+`family_info` is a JSON DAT in the family's linked `TDXFam_Info` COMP or
+inside older families. Edit it under **Settings → Menu** or include it in
+the [family config](config-reference.md#json-importexport).
 
 ```json
 {

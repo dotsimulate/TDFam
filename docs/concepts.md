@@ -54,7 +54,10 @@ Family users and family developers should call the TDFam family component API. D
 
 ## Family Info
 
-Each family can have a `family_info` JSON DAT on the owner comp. Its top-level keys are `summary`, `doc_url`, `support_url`, and `PopMenu`. This is family-level metadata: it applies to the family as a whole, not to one operator.
+The `family_info` JSON DAT describes the whole family. Its standard keys are
+`summary`, `doc_url`, `support_url`, and `PopMenu`. Studio creates it beside
+the four config tables in `TDXFam_Info`. Families with no Info COMP link
+continue to use their internal DATs.
 
 ## Operator Sources
 
@@ -154,13 +157,10 @@ Updates use the same backend managers. TDFam finds the matching source operator,
 
 ## Config Sync
 
-Configuration flows between DAT tables, the runtime Config DependDict, and JSON import/export:
-
-```text
-DAT Tables <-> Config DependDict <-> JSON
-```
-
-Edit tables in TD's UI, or import/export JSON for version control. Changes sync through the Config DependDict.
+Edit configuration in Studio, in the active DATs, or through the
+[JSON import and export API](config-reference.md#json-importexport).
+The updated family reads all five DATs when exporting. Table changes
+also update the runtime Config DependDict.
 
 ## Operator Lifecycle
 

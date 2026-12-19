@@ -80,11 +80,11 @@ Update an operator to the newest available version. Returns `(success: bool, mes
 
 ### `ExportConfig(path: str = None) -> dict | tuple`
 
-Export config to a dict when no path is provided, or write JSON to `path`. File writes return `(success: bool, message: str)`.
+Export config to a dict when no path is provided, or write JSON to `path`. File writes return `(success: bool, message: str)`. The updated runtime reads all five active DATs, including `family_info`.
 
 ### `ImportConfig(source: str | dict) -> tuple`
 
-Import config from a dict, JSON string, or file path. Returns `(success: bool, message: str)`.
+Import config from a dict, JSON string, or file path. Returns `(success: bool, message: str)`. Each supplied section replaces its previous contents. See the [callback example and JSON format](config-reference.md#json-importexport).
 
 ## Internal TD Registry Notes
 
