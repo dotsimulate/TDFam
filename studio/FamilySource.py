@@ -278,8 +278,11 @@ class FamilySource(ReleaseClient):
 			raise self.refused('Use letters, numbers and _ for the family name, starting with a letter.')
 		if name.upper() in BUILT_IN:
 			raise self.refused('%s is a tab TouchDesigner has itself. Choose another name.' % name)
-		if any(item['name'] == name and item['family'] != current for item in self.layout.catalog().values()):
-			raise self.refused('This project already has a family %s. Choose another name.' % name)
+		# Case-insensitive: the default operator folder and the release folder share a name on Windows
+		taken = next((item['name'] for item in self.layout.catalog().values()
+		              if item['name'].lower() == name.lower() and item['family'] != current), None)
+		if taken:
+			raise self.refused('This project already has a family %s. Choose another name.' % taken)
 		version = str(version).strip() or '0.1.0'
 		if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', version):
 			raise self.refused('Use a version like 0.1.0.')
@@ -298,6 +301,18 @@ class FamilySource(ReleaseClient):
 			raise self.refused('%s is already a file. Choose a folder.' % folder)
 		return folder
 
+	def FolderOwner(self, folder, family=None):
+		"""Name of another family in the project whose Opfolder is folder, or None."""
+		def where(value):
+			return os.path.normcase(os.path.realpath(os.path.join(project.folder, value)))
+		path = where(folder)
+		for entry in self.layout.catalog().values():
+			other = entry['family']
+			used = other.par['Opfolder'].eval() if other.par['Opfolder'] is not None else ''
+			if other != family and used and where(used) == path:
+				return entry['name']
+		return None
+
 	def Check(self, name, source, network, operators='embedded', folder='', version='0.1.0', color=None):
 		"""Resolve the destination and inputs without creating a folder or a live family."""
 		name, version = self.Identity(name, version, color)
@@ -306,6 +321,9 @@ class FamilySource(ReleaseClient):
 		if operators not in OPERATORS:
 			raise self.refused('Unknown choice %s.' % operators)
 		folder = self.Folder(name, folder) if operators == 'folder' else ''
+		owner = self.FolderOwner(folder) if folder else None
+		if owner:
+			raise self.refused('%s belongs to %s. Choose a separate folder.' % (folder, owner))
 		package, number = name, 1
 		while network.op(package):
 			number += 1
