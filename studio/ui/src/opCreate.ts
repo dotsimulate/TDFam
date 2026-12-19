@@ -101,8 +101,17 @@ export function buildMenu(operators: Operator[], draft: Layout, platform: Platfo
       col.items.sort((a, b) => compare(a[field].toLowerCase(), b[field].toLowerCase()));
     }
   }
+  // A manual order may need a second key. An internal name is only safe to
+  // associate with a type if no other operator also uses it.
+  const byType = new Map(items.map(item => [normal(item.key), item]));
+  const byName = new Map<string, MenuItem | null>();
+  for (const item of items) {
+    const name = normal(item.name);
+    const taken = byType.get(name);
+    byName.set(name, byName.has(name) || (taken && taken !== item) ? null : item);
+  }
   const issue = ranks.size === groups.length ? '' : 'Give every group a unique name to arrange operators.';
-  return { columns: [...columns.values()], hidden, items, issue, ruleIndex };
+  return { columns: [...columns.values()], hidden, items, issue, ruleIndex, byType, byName };
 }
 export type Menu = ReturnType<typeof buildMenu>;
 
@@ -110,7 +119,7 @@ export type Menu = ReturnType<typeof buildMenu>;
 const compact = (s: string) => s.toLowerCase().replace(/[\s_\-/]+/g, '');
 export function matches(item: MenuItem, search: string, family: string) {
   const q = compact(search);
-  return !q || [item.label, item.name, item.op.type].some(s => compact(s).includes(q) || compact(s + family) === q)
+  return !q || [item.label, item.name, item.key, item.op.type].some(s => compact(s).includes(q) || compact(s + family) === q)
     || (item.op.words ?? '').split(/[,\s]+/).some(s => compact(s).startsWith(q));
 }
 
@@ -129,10 +138,54 @@ export function moveColumn(rows: GroupRows, menu: Menu, from: string, to: string
 /** Membership is keyed by type, but TD reads op_name for manual sort positions.
  * Only emit a separate sort key on a manual reorder, never take another type's name. */
 function orderKeys(item: MenuItem, menu: Menu) {
-  if (item.name.toLowerCase() === item.key.toLowerCase()) return [item.key];
-  if (menu.items.some(other => other !== item &&
-    (normal(other.key) === normal(item.name) || other.name.toLowerCase() === item.name.toLowerCase()))) return [item.key];
+  if (item.name.toLowerCase() === item.key.toLowerCase() || menu.byName.get(normal(item.name)) !== item) return [item.key];
   return [item.key, item.name];
+}
+
+export interface GroupMember {
+  key: string;
+  item?: MenuItem;
+  keys: string[];
+}
+
+/** Present a type and its sort key once. Keep unknown entries and the original
+ * spelling and order in the draft, even when a family is only partly loaded. */
+export function groupMembers(text: string, menu: Menu) {
+  const keys = splitTypes(text);
+  const present = new Set(keys.map(normal));
+  const members = new Map<string, GroupMember>();
+  for (const key of keys) {
+    const alias = menu.byName.get(normal(key));
+    const item = menu.byType.get(normal(key)) ?? (alias && present.has(normal(alias.key)) ? alias : undefined);
+    const id = normal(item?.key ?? key);
+    const member = members.get(id) ?? { key: item?.key ?? key, item, keys: [] as string[] };
+    member.keys.push(key);
+    members.set(id, member);
+  }
+  return [...members.values()];
+}
+
+/** Remove only the chosen row's mapping. A raw document may have the same key
+ * in several rows or contain a dormant mapping masked by an operator override. */
+export function removeMember(groups: GroupRows, index: number, member: GroupMember): GroupRows {
+  const next = groups.slice();
+  const [name, text] = groups[index];
+  next[index] = [name, splitTypes(text).filter(k => !member.keys.includes(k)).join(', ')];
+  return next;
+}
+
+/** Offer unassigned operators before moves. Manifest-owned groups are visible
+ * for context but cannot be reassigned in the family mapping. */
+export function groupChoices(menu: Menu, members: GroupMember[], query: string, family: string) {
+  const present = new Set(members.map(m => m.item));
+  const q = compact(query);
+  const rank = (item: MenuItem) => {
+    if (item.op.group) return 4;
+    if (q && [item.label, item.key, item.name, item.op.type].some(s => compact(s) === q)) return 0;
+    return item.mapped ? 3 : item.category ? 2 : 1;
+  };
+  return menu.items.filter(item => !present.has(item) && matches(item, query, family))
+    .sort((a, b) => rank(a) - rank(b) || compare(a.label.toLowerCase(), b.label.toLowerCase()) || compare(a.key, b.key));
 }
 
 /** No group means clear the mapping and let the folder or ungrouped setting decide.

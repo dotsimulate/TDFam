@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { exportsOf } from './components.mjs';
 
-const { buildMenu, matches, moveColumn, moveItem } = exportsOf('opCreate.ts');
+const { buildMenu, matches, moveColumn, moveItem, groupMembers, groupChoices, removeMember } = exportsOf('opCreate.ts');
 const op = (type, label, group = '', category = '', name = type) => ({
   id: 'embedded:' + type, type, group, label, words: '', menu: { key: type, name, category, label },
 });
@@ -114,4 +114,45 @@ test('incomplete or duplicate rows suspend direct rearrangement, with no throw o
     assert.equal(moveColumn(groups, view, 'G', 'Other'), groups);
   }
   assert.deepEqual(types(buildMenu([], draft, 'mac')), []);
+});
+
+test('group chips combine separate sort names and remove only the chosen mapping, keeping unknown and hidden entries', () => {
+  const groups = [['A', 'NOISY, future, noisyeee, Alpha, alpha, beta'], ['B', 'noisy']];
+  const data = { ...draft, groups, systems: [['beta', { exclude: 1 }]] };
+  const menu = buildMenu(rows, data, 'windows');
+  const members = groupMembers(groups[0][1], menu);
+  assert.deepEqual(members.map(m => m.key), ['noisy', 'future', 'alpha', 'beta']);
+  assert.equal(members[0].item.label, 'Noise');
+  assert.equal(members[1].item, undefined);
+  assert.equal(members[3].item.hidden, 'Excluded');
+  assert.deepEqual(removeMember(groups, 0, members[0]), [['A', 'future, Alpha, alpha, beta'], ['B', 'noisy']]);
+  assert.deepEqual(removeMember(groups, 0, members[2]), [['A', 'NOISY, future, noisyeee, beta'], ['B', 'noisy']]);
+  assert.equal(groups[0][1], 'NOISY, future, noisyeee, Alpha, alpha, beta');
+  assert.equal(groupMembers('noisyeee', menu)[0].item, undefined, 'an isolated sort name is still raw');
+});
+
+test('an internal name shared with another type never merges its chip or removes that operator', () => {
+  const ops = [op('synth', 'Synth', '', '', 'pad'), op('pad', 'Pad')];
+  const data = { ...draft, groups: [['A', 'synth, pad'], ['B', '']], settings: { sort_within_group: 'custom' } };
+  const menu = buildMenu(ops, data, 'windows');
+  const members = groupMembers('synth, pad', menu);
+  assert.deepEqual(members.map(m => m.key), ['synth', 'pad']);
+  assert.deepEqual(removeMember(data.groups, 0, members[0]), [['A', 'pad'], ['B', '']]);
+  assert.deepEqual(moveItem(data, menu, members[0].item, 'B').groups, [['A', 'pad'], ['B', 'synth']]);
+});
+
+test('the picker finds hidden types, labels, folder keys, aliases and keywords and skips current members', () => {
+  const extra = { ...op('mixbus', 'Mixer', '', 'External'), words: 'glue, balance' };
+  extra.menu.key = 'main_bus';
+  const data = { ...draft, groups: [['One', 'alpha'], ['Two', 'beta, tone']],
+    labels: [['Wave', 'Oscillator']], systems: [['noisy', { exclude: 1 }]] };
+  const menu = buildMenu([...rows, extra], data, 'windows');
+  const members = groupMembers('alpha', menu);
+  const choices = q => groupChoices(menu, members, q, 'WAVE').map(item => item.op.type);
+  assert.deepEqual(choices(''), ['noisy', 'filter', 'mixbus', 'mix', 'beta', 'tone']);
+  assert.deepEqual(choices('oscillator'), ['beta', 'tone']);
+  assert.deepEqual(choices('alpha'), []);
+  assert.deepEqual(choices('noisyeee'), ['noisy']);
+  for (const q of ['bal', 'MAIN BUS', 'mixbus', 'main_busWAVE']) assert.deepEqual(choices(q), ['mixbus']);
+  assert.deepEqual(choices('zzz'), []);
 });
