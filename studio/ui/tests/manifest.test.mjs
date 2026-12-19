@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { act } from 'react-test-renderer';
-import { component, mount } from './components.mjs';
+import { component, mount, textOf } from './components.mjs';
 
 const OperatorManifest = component('OperatorManifest');
 
@@ -53,19 +53,21 @@ test('shortcut editing opens the family callbacks without applying other manifes
 
 test('linked callback scripts offer a snippet only for shortcut function targets', () => {
   const { view, sent, type, studio, live } = setup();
+  const templates = { shortcut: "def {name}(info):\n    # info['op'] is the selected operator.\n    pass",
+    menu: 'def {name}(info):\n    # Menu item\n    pass' };
   studio.snap.callbacks = { path: '/Wave/actions', target: 'family-dat', stamp: 'script',
-    names: ['onRender'], issue: '', manual: true };
+    names: ['onRender'], issue: '', manual: true, templates };
   view.update({ studio, live });
   type('Target 1', 'onParameter');
   assert.ok(!view.button('Copy definition…'));
   type('Target 2', 'onPreview');
   assert.ok(!view.button('Add definition…'));
   view.click('Copy definition…');
-  assert.equal(view.root.findByType('pre').children.join(''), 'def onPreview(info):\n    pass');
+  assert.equal(textOf(view.root.findByType('pre')), templates.shortcut.replace('{name}', 'onPreview'));
   assert.equal(sent.length, 0);
   view.click('Copy and edit');
   assert.deepEqual(sent, [{ type: 'definecallback', path: '/Wave/owner', target: 'family-dat',
-    stamp: 'script', name: 'onPreview', copy: true }]);
+    stamp: 'script', name: 'onPreview', copy: true, kind: 'shortcut' }]);
   view.click('Save manifest');
   assert.equal(sent[1].type, 'savemanifest');
   assert.equal(sent[1].document.Shortcuts['ctrl.shift.r'].callback, 'onPreview');

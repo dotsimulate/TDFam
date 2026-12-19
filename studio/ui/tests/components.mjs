@@ -24,6 +24,8 @@ export function component(name) {
   return exportsOf(`${name}.tsx`)[name];
 }
 
+export const textOf = node => typeof node === 'string' ? node : node.children.map(textOf).join('');
+
 export function mount(Component, props) {
   let view;
   act(() => { view = create(createElement(Component, props)); });

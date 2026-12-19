@@ -306,7 +306,17 @@ summary { cursor: pointer; margin-top: 14px; }
 @media (max-width: 400px) {
   .callback-heading .callback-path { order: 1; flex-basis: 100%; }
 }
-.callback-preview { padding: 12px; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--hover); border-radius: 6px; }
+.callback-preview {
+  font: 13px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere;
+  padding: 12px; background: var(--hover); border-radius: 6px;
+}
+/* The source already contains newlines. Block elements add another in innerText. */
+.callback-preview > span { display: inline-block; vertical-align: top; width: 100%; }
+/* Wrap comments under the first word, keeping continuations inside the function. */
+.callback-preview .comment { color: var(--dim); padding-left: 6ch; text-indent: -6ch; }
+@media (max-width: 480px) {
+  .callback-preview { padding: 9px; font-size: 12px; }
+}
 .manifest-editor h3 { margin-bottom: 4px; }
 .manifest-editor .note { margin-top: 0; }
 .manifest-editor textarea { width: 100%; resize: vertical; }

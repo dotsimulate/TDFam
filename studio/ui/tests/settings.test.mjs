@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { act } from 'react-test-renderer';
-import { component, mount } from './components.mjs';
+import { component, mount, textOf } from './components.mjs';
 
 const FamilySettings = component('FamilySettings');
 
@@ -210,9 +210,11 @@ test('open the assigned callbacks DAT from Menu without saving or discarding a d
   view.close();
 });
 
-test('a menu callback definition requires confirmation and leaves the assignment in the form', () => {
+test('a menu callback previews the server comments, requires confirmation and leaves the assignment in the form', () => {
   const { view, studio, live, sent, field, type } = setup();
-  const dat = { path: '/Wave/actions', target: 'abc', stamp: 'first', manual: false, issue: '', names: ['onWave'] };
+  const templates = { menu: "def {name}(info):\n    # info['item'] is the clicked label.\n    pass",
+    shortcut: 'def {name}(info):\n    # Selected operator\n    pass' };
+  const dat = { path: '/Wave/actions', target: 'abc', stamp: 'first', manual: false, issue: '', names: ['onWave'], templates };
   studio.snap.callbacks = dat;
   view.update({ studio, live });
   view.click('Menu');
@@ -223,7 +225,7 @@ test('a menu callback definition requires confirmation and leaves the assignment
   assert.ok(!view.button(add));
   type(name, 'onPause');
   view.click(add);
-  assert.equal(view.root.findByType('pre').children.join(''), 'def onPause(info):\n    pass');
+  assert.equal(textOf(view.root.findByType('pre')), templates.menu.replace('{name}', 'onPause'));
   view.click('Cancel');
   assert.equal(sent.length, 0);
   view.click(add);
@@ -234,7 +236,7 @@ test('a menu callback definition requires confirmation and leaves the assignment
   view.click(add);
   view.click('Add and edit');
   assert.deepEqual(sent, [{ type: 'definecallback', path: '/Wave/owner', target: 'abc',
-    stamp: 'updated', name: 'onPause', copy: false }]);
+    stamp: 'updated', name: 'onPause', copy: false, kind: 'menu' }]);
   studio.snap.callbacks = { ...dat, stamp: 'after', names: [...dat.names, 'onPause'] };
   view.update({ studio, live });
   assert.ok(!view.button(add));
@@ -242,6 +244,19 @@ test('a menu callback definition requires confirmation and leaves the assignment
   view.click('Save family settings');
   assert.equal(sent[1].type, 'savesettings');
   assert.equal(sent[1].config.family_info.PopMenu[0].callback, 'onPause');
+  view.close();
+});
+
+test('a Studio COMP without templates still previews and requests the original definition', () => {
+  const { view, studio, live, sent } = setup();
+  studio.snap.callbacks = { path: '/Wave/actions', target: 'abc', stamp: 'old', manual: false, issue: '', names: [] };
+  view.update({ studio, live });
+  view.click('Menu');
+  view.click('Add definition…');
+  assert.equal(textOf(view.root.findByType('pre')), 'def onWave(info):\n    pass');
+  view.click('Add and edit');
+  assert.deepEqual(sent, [{ type: 'definecallback', path: '/Wave/owner', target: 'abc',
+    stamp: 'old', name: 'onWave', copy: false }]);
   view.close();
 });
 

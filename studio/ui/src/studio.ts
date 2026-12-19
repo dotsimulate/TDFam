@@ -318,6 +318,8 @@ export interface Settings {
   config: FamilyConfig;
 }
 
+export type CallbackKind = 'menu' | 'shortcut';
+
 export interface CallbackTarget {
   path: string;
   target: string;
@@ -325,6 +327,8 @@ export interface CallbackTarget {
   names: string[];
   issue: string;
   manual: boolean;
+  /** Older Studio COMPs only support the original empty function. */
+  templates?: Record<CallbackKind, string>;
 }
 
 export interface Snap {
