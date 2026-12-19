@@ -280,6 +280,23 @@ def onSupportDot(info):
 
 The callback receives the standard `ownerComp` and `callbackName` keys plus `family`, `opType`, `opLabel`, `item`, `menuEntry`, and `scope`. `scope` is `family` for `family_info.PopMenu` entries and `operator` for `OpInfo.pop_menu` entries.
 
+## Editing callbacks in Studio
+
+Open **Settings → Menu** or an operator’s **Shortcuts & state** tab. **Edit callbacks** opens the selected family’s Callback DAT in TouchDesigner’s configured text editor. Click the DAT path to find it in the network.
+
+Saving a menu item or shortcut stores the function name. To create the function, enter a name such as `onRender` and choose **Add definition…**. Studio checks the script’s top-level names without running it. Review the function, then choose **Add and edit** to append it and open the editor.
+
+```python
+def onRender(info):
+    pass
+```
+
+Replace `pass` with your code. Menu callbacks receive `info['item']` and `info['opType']`. Shortcut callbacks receive `info['op']` and `info['shortcut']`. Both can read a saved custom setting with `info['ownerComp'].Config['settings'].get('output_folder')`. A custom setting stores a value and needs no callback definition.
+
+If the DAT is linked to a file or already open in an editor, **Copy definition…** puts the function on the clipboard after confirmation. Paste it into the script yourself. Studio leaves the file alone.
+
+Save the menu or shortcut assignment separately. Undo can remove an appended definition until you change the script again.
+
 ## Creating a Callbacks DAT
 
 Pulse `par.Createcallbacks` on your TDFam comp to generate a callbacks DAT from the built-in template. Set `par.Callbackdat` to point at it.

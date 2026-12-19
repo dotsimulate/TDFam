@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CallbackHeading } from './Callbacks';
+import { CallbackField, CallbackHeading } from './Callbacks';
 import { JsonEditor, Modal, Rows, object, unique, useDraft } from './Editors';
 import { Select } from './Select';
 import type { Manifest, RulesDocument, Shortcut, StateRules, Studio } from './studio';
@@ -96,9 +96,10 @@ export function OperatorManifest({ studio, live }: { studio: Studio; live: Manif
             <Select aria-label={'Action ' + (i + 1)} value={callback ? 'callback' : 'parameter'}
               choices={[{ value: 'parameter', label: 'Parameter' }, { value: 'callback', label: 'Callback' }]}
               onChange={kind => set([keys, kind === 'callback' ? { callback: '' } : ''])} />
-            <input className="field mono" aria-label={'Target ' + (i + 1)} placeholder={callback ? 'onRender' : 'Render'}
-              value={callback ? action.callback : action}
-              onChange={e => set([keys, callback ? { ...action, callback: e.target.value } : e.target.value])} />
+            {callback ? <CallbackField studio={studio} kind="shortcut" label={'Target ' + (i + 1)} value={action.callback}
+              onChange={name => set([keys, { ...action, callback: name }])} /> :
+              <input className="field mono" aria-label={'Target ' + (i + 1)} placeholder="Render"
+                value={action} onChange={e => set([keys, e.target.value])} />}
           </>;
         }}
       </Rows>

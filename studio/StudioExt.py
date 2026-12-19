@@ -7,7 +7,8 @@ a WebSocket on the same port, so the same page also works in a normal browser. A
 reading and writing of the family is in OperatorStore.
 
 From the page: edit, undo, open, compare, promote, previous, remove, editcopy, candidate, newcomp, add,
-               source, download, choosefile, newfamily, migrate, savesettings, editcallbacks, moveinfo, manifest, savemanifest, replacement, overwrite, dropchoice,
+               source, download, choosefile, newfamily, migrate, savesettings, editcallbacks, definecallback, moveinfo,
+               manifest, savemanifest, replacement, overwrite, dropchoice,
                follow, link, unlink, update, release, prepare, write, released, showrelease, createhooks, moveoperators,
                unwire, install, releasefolder, refresh, family, locate, paste, copy, ping.
 A refused message answers with a `result` that says what to do, and with a `fix` when one
@@ -1168,11 +1169,31 @@ class StudioExt:
 		self._send(client, {'type': 'result', 'ok': True, 'request': message.get('request'),
 		                    'text': 'Saved settings for %s.' % store.name})
 
-	def _onEditcallbacksMessage(self, client, message):
+	def _callbackStore(self, message):
 		store = self._store()
 		if message.get('path') != store.family.path:
 			raise self._module.EditRefused('The selected family changed. Check its callbacks before editing.')
-		self.ownerComp.op('FamilySettings').module.edit_callbacks(store, message.get('target'))
+		return store
+
+	def _onEditcallbacksMessage(self, client, message):
+		self.ownerComp.op('FamilySettings').module.edit_callbacks(self._callbackStore(message), message.get('target'))
+
+	def _onDefinecallbackMessage(self, client, message):
+		store = self._callbackStore(message)
+		settings = self.ownerComp.op('FamilySettings').module
+		dat, change = settings.define_callback(store, message, self._module.DatChange)
+		name = message['name']
+		if change:
+			self._recordEdits([change])
+			text = 'Added %s to %s.' % (name, dat.path)
+		else:
+			text = 'Copied %s. Paste it into %s and save.' % (name, dat.path)
+		# The definition is already added or copied even if the configured editor fails to launch.
+		try:
+			settings.edit_callbacks(store, message['target'])
+		except store.refused as exc:
+			text += ' ' + str(exc)
+		self._send(client, {'type': 'result', 'ok': True, 'text': text, 'undo': bool(change)})
 
 	def _onMoveinfoMessage(self, client, message):
 		store = self._store()

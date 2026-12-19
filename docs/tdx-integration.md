@@ -127,6 +127,12 @@ an import before saving. Callbacks can use the same
 or callback changes the family while you have a draft, Studio asks you to
 reload before saving.
 
+In **Settings → Menu** and **Shortcuts & state**, **Edit callbacks** opens
+the selected family’s Callback DAT. Saving an action records the function name.
+For a missing function, **Add definition…** lets you review it before Studio
+appends it. A linked file or active editor gets **Copy definition…** instead.
+See [Editing callbacks in Studio](callbacks-and-api.md#editing-callbacks-in-studio).
+
 Older families keep their internal DATs and can be edited in place. An existing
 TDX package can opt into **Move data to TDXFam_Info…** when the sibling name
 is free. Studio checks the stock config reader and DAT Execute callback,

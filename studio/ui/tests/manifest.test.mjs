@@ -51,6 +51,27 @@ test('shortcut editing opens the family callbacks without applying other manifes
   view.close();
 });
 
+test('linked callback scripts offer a snippet only for shortcut function targets', () => {
+  const { view, sent, type, studio, live } = setup();
+  studio.snap.callbacks = { path: '/Wave/actions', target: 'family-dat', stamp: 'script',
+    names: ['onRender'], issue: '', manual: true };
+  view.update({ studio, live });
+  type('Target 1', 'onParameter');
+  assert.ok(!view.button('Copy definition…'));
+  type('Target 2', 'onPreview');
+  assert.ok(!view.button('Add definition…'));
+  view.click('Copy definition…');
+  assert.equal(view.root.findByType('pre').children.join(''), 'def onPreview(info):\n    pass');
+  assert.equal(sent.length, 0);
+  view.click('Copy and edit');
+  assert.deepEqual(sent, [{ type: 'definecallback', path: '/Wave/owner', target: 'family-dat',
+    stamp: 'script', name: 'onPreview', copy: true }]);
+  view.click('Save manifest');
+  assert.equal(sent[1].type, 'savemanifest');
+  assert.equal(sent[1].document.Shortcuts['ctrl.shift.r'].callback, 'onPreview');
+  view.close();
+});
+
 test('only changes to packed keys require explicit .tox confirmation', () => {
   const { view, type, sent } = setup({ Shortcuts: ['ctrl.r'] });
   type('Target 1', 'Play');

@@ -46,6 +46,53 @@ test('open the assigned callbacks DAT from Menu without saving or discarding a d
   view.close();
 });
 
+test('a menu callback definition requires confirmation and leaves the assignment in the form', () => {
+  const { view, studio, live, sent, field, type } = setup();
+  const dat = { path: '/Wave/actions', target: 'abc', stamp: 'first', manual: false, issue: '', names: ['onWave'] };
+  studio.snap.callbacks = dat;
+  view.update({ studio, live });
+  view.click('Menu');
+  const name = { 'aria-label': 'Callback 1' };
+  const add = 'Add definition…';
+  assert.ok(!view.button(add));
+  type(name, 'onPause()');
+  assert.ok(!view.button(add));
+  type(name, 'onPause');
+  view.click(add);
+  assert.equal(view.root.findByType('pre').children.join(''), 'def onPause(info):\n    pass');
+  view.click('Cancel');
+  assert.equal(sent.length, 0);
+  view.click(add);
+  studio.snap.callbacks = { ...dat, stamp: 'updated' };
+  view.update({ studio, live });
+  assert.ok(view.button('Add and edit').props.disabled);
+  view.click('Cancel');
+  view.click(add);
+  view.click('Add and edit');
+  assert.deepEqual(sent, [{ type: 'definecallback', path: '/Wave/owner', target: 'abc',
+    stamp: 'updated', name: 'onPause', copy: false }]);
+  studio.snap.callbacks = { ...dat, stamp: 'after', names: [...dat.names, 'onPause'] };
+  view.update({ studio, live });
+  assert.ok(!view.button(add));
+  assert.equal(field(name).props.value, 'onPause');
+  view.click('Save family settings');
+  assert.equal(sent[1].type, 'savesettings');
+  assert.equal(sent[1].config.family_info.PopMenu[0].callback, 'onPause');
+  view.close();
+});
+
+test('a syntax issue allows opening the DAT but blocks adding a definition', () => {
+  const { view, studio, live, sent } = setup();
+  studio.snap.callbacks = { path: '/Wave/actions', target: 'abc', stamp: 'broken', manual: false,
+    issue: 'Fix line 2.', names: [] };
+  view.update({ studio, live });
+  view.click('Menu');
+  assert.ok(!view.button('Add definition…'));
+  view.click('Edit callbacks');
+  assert.equal(sent[0].type, 'editcallbacks');
+  view.close();
+});
+
 test('family controls and menu data round-trip together, preserving custom keys and group order', () => {
   const { view, live, sent, type, field } = setup();
   assert.ok(field({ 'aria-label': 'Family color' }).props.disabled);

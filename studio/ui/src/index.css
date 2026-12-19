@@ -297,9 +297,16 @@ summary { cursor: pointer; margin-top: 14px; }
 .settings-editor, .manifest-editor { max-width: 840px; }
 .callback-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 24px 0 8px; }
 .callback-heading h3 { margin: 0; }
-.callback-heading .callback-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 0 1 auto; }
-.callback-heading .note { flex: 1 1 230px; }
-.callback-hint { margin: 0 0 8px; overflow-wrap: anywhere; }
+.callback-heading .callback-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1 1 100px; max-width: max-content; }
+.callback-heading .note { flex: 1 1 230px; overflow-wrap: anywhere; }
+.callback-hint { margin: 0 0 8px; overflow-wrap: anywhere; max-width: none; }
+.callback-field { min-width: 0; flex: 1 1 200px; display: flex; align-items: center; gap: 8px; }
+.callback-field > .link { color: var(--accent); font-size: 12.5px; white-space: nowrap; }
+.callback-field > .warning { font-size: 12.5px; white-space: nowrap; }
+@media (max-width: 400px) {
+  .callback-heading .callback-path { order: 1; flex-basis: 100%; }
+}
+.callback-preview { padding: 12px; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--hover); border-radius: 6px; }
 .manifest-editor h3 { margin-bottom: 4px; }
 .manifest-editor .note { margin-top: 0; }
 .manifest-editor textarea { width: 100%; resize: vertical; }
@@ -337,5 +344,6 @@ summary { cursor: pointer; margin-top: 14px; }
   .editor-row { flex-wrap: wrap; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
   .editor-row .field.pair-name { flex: 1 1 100%; }
   .editor-row .field { flex-basis: 130px; }
+  .editor-row .callback-field { flex-basis: 230px; }
 }
 .flow .workflow p { margin: 6px 8px 4px 34px; }

@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
 import hashlib
 import json
 import os
 import re
+import symtable
+import unicodedata
 
 INFO = 'TDXFam_Info'
 INFO_HELP = ('Holds family_info, settings, group_mapping, label_replacements and os_incompatible. '
@@ -153,24 +156,88 @@ def _stamp(value: object) -> str:
 	return hashlib.sha256(json.dumps(value, ensure_ascii=False).encode()).hexdigest()
 
 
-def callbacks(family: COMP) -> dict:
-	"""Follow Callback DAT at the time of use, including bound and expression-driven paths."""
+@lru_cache(maxsize=1)
+def _callback_names(text: str) -> tuple:
+	"""Inspect module bindings without importing or executing an author's script."""
+	try:
+		symbols = symtable.symtable(text, '<callbacks>', 'exec').get_symbols()
+	except SyntaxError as exc:
+		return (), 'Fix the Python syntax on line %s before adding definitions.' % (exc.lineno or '?')
+	except (ValueError, RecursionError, OverflowError):
+		return (), 'Check the callback script in the editor before adding definitions.'
+	# Imports, classes and assignments also reserve names. A nested def does not.
+	return tuple(s.get_name() for s in symbols if s.get_name().startswith('on')
+	             and (s.is_assigned() or s.is_imported())), ''
+
+
+def _callback_target(family: COMP) -> tuple:
+	"""Resolve the parameter once. Callback edits have a separate stamp from the settings draft."""
 	par = family.par['Callbackdat']
 	dat = par.eval() if par is not None else None
 	if dat is None:
-		return {'problem': 'Choose a Callback DAT on the family or pulse Create Callbacks.'}
+		return None, {'problem': 'Choose a Callback DAT on the family or pulse Create Callbacks.'}
 	if dat.OPType != 'textDAT' or not dat.isEditable or dat.par['edit'] is None or not dat.par.edit.enable:
-		return {'problem': 'The Callback DAT at %s is not an editable Text DAT.' % dat.path}
-	return dict(path=dat.path, target=_stamp([family.id, dat.id, dat.path]))
+		return None, {'problem': 'The Callback DAT at %s is not an editable Text DAT.' % dat.path}
+	text = dat.text
+	names, issue = _callback_names(text)
+	target = _stamp([family.id, dat.id, dat.path])
+	# A linked DAT or a temporary edit file can have independent unsaved edits.
+	# Offer a clipboard snippet instead of overwriting either side.
+	file = dat.par.file.eval() or getattr(dat, 'editingFile', None) or ''
+	return dat, dict(path=dat.path, target=target, names=names, issue=issue, manual=bool(file),
+	                 stamp=_stamp([target, text, str(file)]))
 
 
-def edit_callbacks(store, target: str) -> None:
-	current = callbacks(store.family)
+def callbacks(family: COMP) -> dict:
+	return _callback_target(family)[1]
+
+
+def _checked_callbacks(store, target: str) -> tuple:
+	dat, current = _callback_target(store.family)
 	if 'problem' in current:
 		raise store.refused(current['problem'])
 	if current['target'] != target:
 		raise store.refused('The family now uses a different Callback DAT. Check the path and try again.')
-	store.family.par.Callbackdat.eval().par.edit.pulse()
+	return dat, current
+
+
+def edit_callbacks(store, target: str) -> None:
+	dat, _ = _checked_callbacks(store, target)
+	try:
+		dat.par.edit.pulse()
+	except Exception as exc:
+		raise store.refused('Could not open %s. Check the text editor in TouchDesigner preferences. %s' %
+		                    (dat.path, exc)) from exc
+
+
+def define_callback(store, message: dict, change_type) -> tuple:
+	"""Only accept a function name from the page. Generate the entire definition here."""
+	dat, current = _checked_callbacks(store, message.get('target'))
+	name = message.get('name')
+	if (not isinstance(name, str) or not name.startswith('on') or name == 'on' or not name.isidentifier()
+			or unicodedata.normalize('NFKC', name) != name):
+		raise store.refused('Use a Python name starting with on, such as onAction.')
+	if current['issue']:
+		raise store.refused(current['issue'])
+	if name in current['names']:
+		raise store.refused('%s is already in %s. Use Edit callbacks.' % (name, dat.path))
+	if message.get('stamp') != current['stamp'] or message.get('copy') is not current['manual']:
+		raise store.refused('The callback script changed. Review the definition again.')
+	stub = 'def %s(info):\n    pass\n' % name
+	if current['manual']:
+		ui.clipboard = stub
+		return dat, None
+	before = dat.text
+	newline = '\r\n' if '\r\n' in before else '\n'
+	separator = (newline * (2 if before.endswith('\n') else 3)) if before else ''
+	after = before + separator + stub.replace('\n', newline)
+	try:
+		compile(after, dat.path, 'exec')
+	except (SyntaxError, ValueError, RecursionError, OverflowError) as exc:
+		raise store.refused('Fix the Python in %s before adding a function. %s' % (dat.path, exc)) from exc
+	change = change_type(dat, before, after)
+	change.write(after)
+	return dat, change
 
 
 def _validate_menu(info: dict) -> None:

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CallbackHeading } from './Callbacks';
+import { CallbackField, CallbackHeading } from './Callbacks';
 import { JsonEditor, Modal, Rows, object, unique, useDraft } from './Editors';
 import { COLORS, nameProblem, rgb } from './NewFamily';
 import { Select } from './Select';
@@ -197,8 +197,8 @@ export function FamilySettings({ studio, live }: { studio: Studio; live: Setting
           {(item, update, i) => <>
             <input className="field" aria-label={'Menu label ' + (i + 1)} value={item.label} placeholder="Label"
               onChange={e => update({ ...item, label: e.target.value })} />
-            <input className="field mono" aria-label={'Callback ' + (i + 1)} value={item.callback ?? ''} placeholder="onAction"
-              onChange={e => update({ ...item, callback: e.target.value })} />
+            <CallbackField studio={studio} kind="menu" label={'Callback ' + (i + 1)} value={item.callback ?? ''}
+              onChange={callback => update({ ...item, callback })} />
             <label><input type="checkbox" checked={!!item.disabled}
               onChange={e => update({ ...item, disabled: e.target.checked })} /> Disabled</label>
           </>}

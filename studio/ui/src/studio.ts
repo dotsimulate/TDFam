@@ -316,7 +316,14 @@ export interface Settings {
   config: FamilyConfig;
 }
 
-export type Callbacks = { target: string; path: string } | { problem: string };
+export interface CallbackTarget {
+  path: string;
+  target: string;
+  stamp: string;
+  names: string[];
+  issue: string;
+  manual: boolean;
+}
 
 export interface Snap {
   families: string[];
@@ -335,7 +342,7 @@ export interface Snap {
   fix: Fix | null;
   warning: string;
   settings?: Settings;
-  callbacks?: Callbacks;
+  callbacks?: CallbackTarget | { problem: string };
   settingsProblem?: string;
   groups: string[];
   operators: Operator[];
