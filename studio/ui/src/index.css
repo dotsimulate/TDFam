@@ -295,6 +295,11 @@ summary { cursor: pointer; margin-top: 14px; }
 .review-overwrite { margin-top: 6px; }
 .json-editor { resize: vertical; max-height: 52vh; tab-size: 2; }
 .settings-editor, .manifest-editor { max-width: 840px; }
+.callback-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 24px 0 8px; }
+.callback-heading h3 { margin: 0; }
+.callback-heading .callback-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 0 1 auto; }
+.callback-heading .note { flex: 1 1 230px; }
+.callback-hint { margin: 0 0 8px; overflow-wrap: anywhere; }
 .manifest-editor h3 { margin-bottom: 4px; }
 .manifest-editor .note { margin-top: 0; }
 .manifest-editor textarea { width: 100%; resize: vertical; }

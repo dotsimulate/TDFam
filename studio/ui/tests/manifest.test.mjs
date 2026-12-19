@@ -39,6 +39,18 @@ test('edit parameter and callback shortcuts, extension values, storage patterns 
   view.close();
 });
 
+test('shortcut editing opens the family callbacks without applying other manifest edits', () => {
+  const { view, sent, type, studio, live } = setup();
+  studio.snap.callbacks = { path: '/Wave/actions', target: 'family-dat' };
+  view.update({ studio, live });
+  type('Target 2', 'onPause');
+  view.click('Edit callbacks');
+  assert.deepEqual(sent, [{ type: 'editcallbacks', path: '/Wave/owner', target: 'family-dat' }]);
+  view.click('Save manifest');
+  assert.equal(sent[1].document.Shortcuts['ctrl.shift.r'].callback, 'onPause');
+  view.close();
+});
+
 test('only changes to packed keys require explicit .tox confirmation', () => {
   const { view, type, sent } = setup({ Shortcuts: ['ctrl.r'] });
   type('Target 1', 'Play');

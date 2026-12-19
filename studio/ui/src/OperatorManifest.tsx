@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { CallbackHeading } from './Callbacks';
 import { JsonEditor, Modal, Rows, object, unique, useDraft } from './Editors';
 import { Select } from './Select';
 import type { Manifest, RulesDocument, Shortcut, StateRules, Studio } from './studio';
@@ -83,7 +84,7 @@ export function OperatorManifest({ studio, live }: { studio: Studio; live: Manif
     </div>
     {!!Object.keys(live.packed).length && <p className="warning">Some rules are stored inside the .tox. Studio will ask before rewriting it.</p>}
     <fieldset disabled={edit.busy}>
-      <h3>Shortcuts</h3>
+      <CallbackHeading title="Shortcuts" studio={studio} />
       <p className="note">Use a key combination like <code>ctrl.shift.r</code> to pulse or toggle a parameter, or call a function in the family callbacks DAT.</p>
       <Rows<Binding> label="shortcut" items={value.shortcuts} blank={() => ['', '']}
         onChange={shortcuts => edit.change({ ...value, shortcuts })}>

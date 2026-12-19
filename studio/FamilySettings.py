@@ -153,6 +153,26 @@ def _stamp(value: object) -> str:
 	return hashlib.sha256(json.dumps(value, ensure_ascii=False).encode()).hexdigest()
 
 
+def callbacks(family: COMP) -> dict:
+	"""Follow Callback DAT at the time of use, including bound and expression-driven paths."""
+	par = family.par['Callbackdat']
+	dat = par.eval() if par is not None else None
+	if dat is None:
+		return {'problem': 'Choose a Callback DAT on the family or pulse Create Callbacks.'}
+	if dat.OPType != 'textDAT' or not dat.isEditable or dat.par['edit'] is None or not dat.par.edit.enable:
+		return {'problem': 'The Callback DAT at %s is not an editable Text DAT.' % dat.path}
+	return dict(path=dat.path, target=_stamp([family.id, dat.id, dat.path]))
+
+
+def edit_callbacks(store, target: str) -> None:
+	current = callbacks(store.family)
+	if 'problem' in current:
+		raise store.refused(current['problem'])
+	if current['target'] != target:
+		raise store.refused('The family now uses a different Callback DAT. Check the path and try again.')
+	store.family.par.Callbackdat.eval().par.edit.pulse()
+
+
 def _validate_menu(info: dict) -> None:
 	entries = info.get('PopMenu', [])
 	if (not isinstance(entries, list) or any(not isinstance(item, dict)

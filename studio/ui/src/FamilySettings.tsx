@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { CallbackHeading } from './Callbacks';
 import { JsonEditor, Modal, Rows, object, unique, useDraft } from './Editors';
 import { COLORS, nameProblem, rgb } from './NewFamily';
 import { Select } from './Select';
@@ -190,7 +191,7 @@ export function FamilySettings({ studio, live }: { studio: Studio; live: Setting
           <span className="name">Excluded items</span>
           {pick('exclude_behavior', 'Excluded items', [['hide', 'Hide'], ['disable', 'Show disabled']])}
         </div>
-        <h3>Right-click menu</h3>
+        <CallbackHeading title="Right-click menu" studio={studio} />
         <Rows<MenuEntry> label="menu item" ordered items={info.PopMenu ?? []} blank={() => ({ label: '', callback: '' })}
           onChange={PopMenu => setInfo({ PopMenu })}>
           {(item, update, i) => <>
@@ -203,6 +204,7 @@ export function FamilySettings({ studio, live }: { studio: Studio; live: Setting
           </>}
         </Rows>
         <h3>Custom settings</h3>
+        <p className="note callback-hint">Read a saved value in a callback with <code>info['ownerComp'].Config['settings'].get('key')</code>.</p>
         <Pairs items={data.custom} label="setting" names={['Key', 'Value']} onChange={custom => change({ custom })} />
       </>}
       {tab === 'Groups' && <>

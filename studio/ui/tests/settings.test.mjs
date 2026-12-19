@@ -26,6 +26,26 @@ function setup() {
   return { view, studio, live, sent, field, type };
 }
 
+test('open the assigned callbacks DAT from Menu without saving or discarding a draft', () => {
+  const { view, studio, live, sent, type, field } = setup();
+  studio.snap.callbacks = { path: '/Wave/actions', target: 'selected-dat' };
+  view.update({ studio, live });
+  view.click('Menu');
+  type({ 'aria-label': 'Callback 1' }, 'onNewWave');
+  view.click('Edit callbacks');
+  assert.deepEqual(sent, [{ type: 'editcallbacks', path: '/Wave/owner', target: 'selected-dat' }]);
+  view.click('/Wave/actions');
+  assert.deepEqual(sent[1], { type: 'locate', path: '/Wave/actions' });
+  view.update({ studio: { ...studio, link: 'lost' }, live });
+  assert.ok(view.button('Edit callbacks').props.disabled);
+  view.update({ studio: { ...studio, snap: { ...studio.snap, callbacks: { problem: 'Choose a DAT.' } } }, live });
+  assert.equal(view.button('Edit callbacks'), undefined);
+  view.click('Show family');
+  assert.deepEqual(sent[2], { type: 'locate', path: '/Wave/owner' });
+  assert.equal(field({ 'aria-label': 'Callback 1' }).props.value, 'onNewWave');
+  view.close();
+});
+
 test('family controls and menu data round-trip together, preserving custom keys and group order', () => {
   const { view, live, sent, type, field } = setup();
   assert.ok(field({ 'aria-label': 'Family color' }).props.disabled);

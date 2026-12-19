@@ -7,7 +7,7 @@ a WebSocket on the same port, so the same page also works in a normal browser. A
 reading and writing of the family is in OperatorStore.
 
 From the page: edit, undo, open, compare, promote, previous, remove, editcopy, candidate, newcomp, add,
-               source, download, choosefile, newfamily, migrate, savesettings, moveinfo, manifest, savemanifest, replacement, overwrite, dropchoice,
+               source, download, choosefile, newfamily, migrate, savesettings, editcallbacks, moveinfo, manifest, savemanifest, replacement, overwrite, dropchoice,
                follow, link, unlink, update, release, prepare, write, released, showrelease, createhooks, moveoperators,
                unwire, install, releasefolder, refresh, family, locate, paste, copy, ping.
 A refused message answers with a `result` that says what to do, and with a `fix` when one
@@ -1168,6 +1168,12 @@ class StudioExt:
 		self._send(client, {'type': 'result', 'ok': True, 'request': message.get('request'),
 		                    'text': 'Saved settings for %s.' % store.name})
 
+	def _onEditcallbacksMessage(self, client, message):
+		store = self._store()
+		if message.get('path') != store.family.path:
+			raise self._module.EditRefused('The selected family changed. Check its callbacks before editing.')
+		self.ownerComp.op('FamilySettings').module.edit_callbacks(store, message.get('target'))
+
 	def _onMoveinfoMessage(self, client, message):
 		store = self._store()
 		if message.get('path') != store.family.path:
@@ -1294,6 +1300,7 @@ class StudioExt:
 			return snap
 		settings, config = self.ownerComp.op('FamilySettings'), self.ownerComp.op('FamilyConfig')
 		if settings and config:
+			snap['callbacks'] = settings.module.callbacks(store.family)
 			try:
 				snap['settings'] = settings.module.describe(store, config.module)
 			except (ValueError, TypeError, IndexError) as exc:
