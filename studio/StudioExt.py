@@ -549,22 +549,22 @@ class StudioExt:
 
 # region Migrating an older family
 
-	def MigrateFamily(self, family, source=None, dry=False, expected=None, request=None):
-		"""Explicitly migrate a TDFam_create family or its wrapper. Direct edits keep the old runtime."""
+	def MigrateFamily(self, family, source=None, dry=False, expected=None, request=None, wrap=False):
+		"""Migrate explicitly. Request wrap=True to create a Package COMP for a standalone family."""
 		legacy = self._familyFor(op(family) if isinstance(family, str) else family)
 		if legacy is None or not legacy.valid:
 			raise self._module.EditRefused('%s is no longer in the project.' % family)
 		migrator = self._migrator()
 		source = self._templateChoice(migrator.source, source)
 		if dry:
-			return migrator.Check(legacy, source)
-		family, state = migrator.Replace(legacy, source, expected)
+			return migrator.Check(legacy, source, wrap)
+		family, state = migrator.Replace(legacy, source, expected, wrap)
 		state['request'] = request
 		try:
 			self._waitForFamily(family, state, 0)
 		except Exception as exc:
 			raise migrator.Rollback(family, state, exc) from exc
-		return {'path': state['path'], 'name': state['name'], 'backup': state['backup']}
+		return {'path': family.path, 'name': state['name'], 'backup': state['backup']}
 
 	def _migrator(self):
 		dat = self.ownerComp.op('FamilyMigrate')
@@ -1140,7 +1140,8 @@ class StudioExt:
 		selected = self._familyFor(self.ownerComp.par.Family.eval())
 		if selected is None or selected.path != message['path']:
 			raise self._module.EditRefused('The selected family changed. Review the family again.')
-		made = self.MigrateFamily(selected, message.get('source'), dry=dry, expected=message.get('stamp') or '', request=request)
+		made = self.MigrateFamily(selected, message.get('source'), dry=dry, expected=message.get('stamp') or '',
+		                          request=request, wrap=message.get('wrap') is True)
 		if dry:
 			self._send(client, dict(made, type='migrationplan', request=request))
 
@@ -1276,6 +1277,8 @@ class StudioExt:
 					self._selectedFamily = family.id
 				snap.update(path=family.path, legacy=self._layout.is_legacy(family),
 				            package=self._layout.package_of(family).path)
+				if snap['legacy'] and self.ownerComp.op('FamilyMigrate'):
+					snap['wrapProblem'] = self._migrator().PackageProblem(family)
 			store = self._store(family, known)
 		except self._module.EditRefused as e:
 			snap['problem'], snap['fix'] = str(e), e.fix

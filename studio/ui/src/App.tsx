@@ -137,26 +137,29 @@ export function App() {
             }} />
         </h1>
         {snap.version && !newFamily && <span className="dim">version {snap.version}</span>}
-        {snap.family && !newFamily && !migration && (
+        {snap.family && !newFamily && (
           <nav>
             <button aria-current={(!releasing && !settings) || undefined} onClick={() => { studio.setCandidate(null); open(null); }}>Operators</button>
             <button aria-current={settings || undefined} onClick={() => page('settings')}>Settings</button>
             <button aria-current={releasing || undefined} onClick={() => page('releasing')}>Release</button>
           </nav>
         )}
-        {snap.legacy && !newFamily && !migration && (
-          <button type="button" className="link" onClick={() => { clearNotice(); setMigrating(snap.path); }}>
-            Migrate to TDXFam…
-          </button>
-        )}
         <span className={`connection ${link}`}>
           <span className="dot" />
           {link === 'open' ? <><span className="mono">{snap.path}</span> in TouchDesigner {snap.build}</> : LINK[link]}
         </span>
       </header>
+      {snap.legacy && !newFamily && <aside className="migration-offer">
+        <div>
+          <strong>This family uses TDFam</strong>
+          <div className="dim">Keep working here or review a backed-up migration to TDXFam.</div>
+        </div>
+        <button type="button" className="btn main push" onClick={() => { clearNotice(); setMigrating(snap.path); }}>
+          Migrate to TDXFam…
+        </button>
+      </aside>}
       {snap.warning && !newFamily && <p className="error">{snap.warning}</p>}
-      {migration ? <Migrate key={snap.path} studio={studio} path={snap.path} onClose={() => { clearNotice(); setMigrating(null); }} />
-        : newFamily ? <NewFamily studio={studio} onClose={snap.target || snap.choices.length ? () => { clearNotice(); setCreating(false); } : undefined} />
+      {newFamily ? <NewFamily studio={studio} onClose={snap.target || snap.choices.length ? () => { clearNotice(); setCreating(false); } : undefined} />
         : snap.problem ? <div className="bar">{snap.problem}
             {snap.fix && <button className="btn fix" onClick={() => send(fixMessage(snap.fix!))}>{snap.fix.label}</button>}
             <Status studio={studio} />
@@ -169,6 +172,7 @@ export function App() {
           : candidate ? <NewOperator key={candidate.path + (candidate.origin?.stamp ?? candidate.sourceId)} studio={studio} candidate={candidate} />
           : <OperatorTable key={snap.path} studio={studio} shown={shown} onOpen={open}
               query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} />}
+      {migration && <Migrate key={snap.path} studio={studio} path={snap.path} onClose={() => { clearNotice(); setMigrating(null); }} />}
       {studio.foreign && <ForeignDrop studio={studio} drop={studio.foreign} />}
     </main>
   );

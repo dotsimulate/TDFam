@@ -7,7 +7,10 @@ callback targets and registry ownership. Direct editing never enters this code.
 
 from contextlib import contextmanager
 import hashlib
+import json
 import os
+import posixpath
+import re
 
 
 # What TDFam_create itself puts inside a family. Anything else was added by the developer and is carried.
@@ -42,13 +45,102 @@ class FamilyMigrate:
 		self.refused = refused
 		self.studio = studio
 
-	def Check(self, legacy, template):
+	def Check(self, legacy, template, wrap=False):
 		"""Exercise the same copy operations as Replace, without registering anything."""
-		with self._prepared(legacy, template) as (plan, _, __):
+		with self._prepared(legacy, template, wrap) as (plan, _, __):
 			return plan
 
+	def PackageProblem(self, legacy):
+		"""Only recommend wrapping where moving one level deeper can keep the live connections."""
+		if self.source.layout.package_of(legacy) != legacy:
+			return 'This family already has a package.'
+		if self._wires(legacy) or legacy.dock is not None or legacy.docked:
+			return 'Keep the current path to preserve wires and docked operators.'
+		if legacy.par.externaltox.eval() and legacy.par.enableexternaltox.eval():
+			return 'This family reloads an external .tox. Keep its path or detach that link first.'
+		return ''
+
+	def _wrap(self, legacy, state):
+		problem = self.PackageProblem(legacy)
+		if problem:
+			raise self.refused(problem)
+		network = legacy.parent()
+		name = tdu.validName(str(legacy.par.Family.eval())) or legacy.name + '_Package'
+		if network.op(name) != legacy:
+			name = self._free_name(network, name)
+		package = network.path.rstrip('/') + '/' + name
+		destination = package + '/' + legacy.name
+		state['packageName'] = name
+		state['destination'] = destination
+		before, after = legacy.path, destination
+		for key, path in list(state['targets'].items()):
+			if key == 'Packagecomp':
+				state['targets'][key] = package
+			elif path == before or path.startswith(before + '/'):
+				state['targets'][key] = after + path[len(before):]
+		# Constant OP paths can point at a child, the family itself or a sibling outside the package.
+		# Expressions and binds keep their mode and are checked against the actual target after copying.
+		for index, (key, mode, value) in enumerate(state['pars']):
+			if key not in state['targets'] or key == 'Packagecomp':
+				continue
+			if mode == ParMode.CONSTANT:
+				target = state['targets'][key]
+				# TD resolves bare names beside a COMP and ./children inside it.
+				if target.startswith(after + '/'):
+					value = '.' + target[len(after):]
+				elif after.startswith(target.rstrip('/') + '/'):
+					value = posixpath.relpath(target, after)
+				else:
+					value = posixpath.relpath(target, package)
+			else:
+				value = self._move_reference(value, before, after)
+			state['pars'][index] = key, mode, value
+		return package
+
+	def _move_reference(self, text, before, after):
+		return re.sub(re.escape(before) + r'(?=/|[^\w]|$)', lambda _: after, text)
+
+	def _inside_references(self, legacy, staged, state):
+		"""Rebase absolute parameter references inside the developer's copied networks only."""
+		for original in state['inside']:
+			root = staged.op(original.name)
+			for node in [root] + (root.findChildren() if root.isCOMP else []):
+				for par in node.pars():
+					if par.isPulse or par.isMomentary or par.isSequence or par.mode == ParMode.EXPORT:
+						continue
+					mode = par.mode
+					field = 'expr' if mode == ParMode.EXPRESSION else 'bindExpr' if mode == ParMode.BIND else 'val'
+					value = getattr(par, field)
+					if isinstance(value, str) and legacy.path in value and (par.isOP or mode != ParMode.CONSTANT):
+						moved = self._move_reference(value, legacy.path, state['destination'])
+						if moved != value:
+							setattr(par, field, moved)
+							par.mode = mode
+
+	def _stage_info(self, legacy, staged, state):
+		"""Use the same linked Info COMP as the creation wizard. Never claim an existing sibling."""
+		settings = self.studio.op('FamilySettings')
+		if settings is None:
+			raise self.refused('Run scripts/migrations/studio_authoring.py to install the Studio family editor.')
+		if legacy.par['Infocomp'] is not None:
+			raise self.refused('The original family has a custom Infocomp parameter. Resolve the name conflict first.')
+		name = settings.module.INFO
+		if state['wrap']:
+			spot = (400, 0)
+		else:
+			name = self._free_name(legacy.parent(), name)
+			spot = self.source.free_spot(legacy.parent(), 160, 130, legacy.nodeX + 400, legacy.nodeY)
+		info = settings.module.attach_info(self.studio, staged, spot, self.refused)
+		if info.name != name:
+			info.name = name
+			staged.par.Infocomp.val = staged.relativePath(info)
+		if state['wrap']:
+			settings.module.annotate(staged.parent(), 'family_package', 'Family package', staged.parent().children)
+		state['infoName'] = name
+		return posixpath.dirname(state['destination']).rstrip('/') + '/' + name
+
 	@contextmanager
-	def _prepared(self, legacy, template):
+	def _prepared(self, legacy, template, wrap=False):
 		layout = self.source.layout
 		if not layout.is_legacy(legacy):
 			raise self.refused('%s is not a TDFam_create family.' % (legacy.path if legacy else 'Nothing'))
@@ -70,6 +162,8 @@ class FamilyMigrate:
 			raise self.refused('The Package COMP must contain %s.' % legacy.path)
 		tox = self.source.Tox(template)
 		state = self._read(legacy)
+		state.update(wrap=wrap, destination=legacy.path, infoName='', createdPackage=None, createdInfo=None)
+		package_path = self._wrap(legacy, state) if wrap else package.path
 		installed = registry.InstalledFams.get(name) == legacy if registry is not None else bool(legacy.par.Install.eval())
 		if legacy.par.opshortcut.mode != ParMode.CONSTANT:
 			raise self.refused('Set the global OP shortcut to a constant before migration so it can be restored safely.')
@@ -79,13 +173,19 @@ class FamilyMigrate:
 			added = self._copy_parameters(legacy, staged, state)
 			self._copy_inside(legacy, staged, state['inside'])
 			self._copy_dats(staged, state['tables'])
-			# Compute the relative path in the real network, before the original is parked.
-			self.source.SetPackage(staged, staged)
+			if wrap:
+				staged.name = legacy.name
+				staged.nodeX, staged.nodeY = 0, 0
+				self._inside_references(legacy, staged, state)
+			self.source.SetPackage(staged, staged.parent() if wrap else staged)
 			if package != legacy:
 				staged.par.Packagecomp.val = legacy.relativePath(package)
 			if staged.par.Family.eval() != name:
 				raise self.refused('The family name does not resolve in the template. Use a constant name before migrating.')
+			info_path = self._stage_info(legacy, staged, state) if wrap or package != legacy else ''
 			notes = []
+			if wrap:
+				notes.append('The family path changes. Check scripts and expressions outside the package that use the old path.')
 			if str(legacy.par.externaltox.eval()).strip():
 				notes.append('The family links to %s. Save the migrated COMP there before reopening the project.'
 				             % legacy.par.externaltox.eval())
@@ -96,7 +196,8 @@ class FamilyMigrate:
 			for child, stock in self._stock_wires(state['inside'], legacy):
 				notes.append('%s will connect to the new %s.' % (child, stock))
 			version = legacy.par['Packageversion']
-			plan = {'name': name, 'path': legacy.path, 'package': package.path, 'version': str(legacy.par.Version.eval()),
+			plan = {'name': name, 'path': legacy.path, 'package': package_path, 'version': str(legacy.par.Version.eval()),
+			        'wrap': wrap, 'destination': state['destination'], 'info': info_path,
 			        'from': str(version.eval()) if version is not None else '', 'source': template, 'tox': tox,
 			        'backup': self._backup_path(legacy), 'installed': installed,
 			        'operators': state['targets'].get('Opcomp', ''), 'folder': str(legacy.par.Opfolder.eval()),
@@ -136,7 +237,17 @@ class FamilyMigrate:
 			# Preserve authored OP paths, including ./children and sibling references.
 			value = par.expr if par.mode == ParMode.EXPRESSION else par.bindExpr if par.mode == ParMode.BIND else par.val
 			pars.append((par.name, par.mode, value))
-		tables = {name: legacy.op(name).text for name in USER_DATS if legacy.op(name) is not None and legacy.op(name).isDAT}
+		tables = {}
+		for name in USER_DATS:
+			dat = legacy.op(name)
+			if dat is None or not dat.isDAT:
+				continue
+			if getattr(dat, 'isTable', False):
+				config = self.studio.op('FamilyConfig').module
+				tables[name] = (json.dumps(config.read_info(dat), indent=4, ensure_ascii=False)
+				                if name == 'family_info' else config.contents(dat))
+			else:
+				tables[name] = dat.text
 		default = legacy.op('default_callbacks')
 		if default is not None and normalized(default.text) not in STOCK_CALLBACKS:
 			tables['default_callbacks'] = default.text
@@ -188,7 +299,11 @@ class FamilyMigrate:
 				raise self.refused('The template is missing the %s DAT.' % name)
 			if dat.par['file'] is not None and dat.par.file.eval():
 				raise self.refused('The template links %s to a file. Choose a self-contained template.' % name)
-			if dat.text != text:
+			if isinstance(text, list):
+				if not dat.isTable:
+					raise self.refused('The template needs a table for %s.' % name)
+				self.studio.op('FamilyConfig').module.write(dat, text)
+			elif dat.text != text:
 				dat.text = text
 
 	def _copy_inside(self, legacy, staged, inside):
@@ -218,9 +333,9 @@ class FamilyMigrate:
 						found.append((child.name, owner.name))
 		return found
 
-	def Replace(self, legacy, template, expected=None):
+	def Replace(self, legacy, template, expected=None, wrap=False):
 		"""Park the old COMP, then copy the complete replacement into its original location."""
-		with self._prepared(legacy, template) as (plan, staged, state):
+		with self._prepared(legacy, template, wrap) as (plan, staged, state):
 			self.source.Confirm(plan, expected)
 			network, name, registry = legacy.parent(), plan['name'], state['registry']
 			state.update(name=name, path=legacy.path, comp=legacy.name, backup=plan['backup'],
@@ -242,10 +357,20 @@ class FamilyMigrate:
 				                                                legacy.nodeX, legacy.nodeY - 200)
 				if state['shortcut']:
 					legacy.par.opshortcut = ''
-				family = network.copy(staged, name=state['comp'])
-				if family.path != state['path']:
-					raise self.refused('The original family path is no longer available.')
-				family.nodeX, family.nodeY = state['position']
+				if wrap:
+					container = network.copy(staged.parent(), name=state['packageName'])
+					state['createdPackage'] = container
+					container.nodeX, container.nodeY = state['position']
+					family = container.op(state['comp'])
+				else:
+					if state['infoName']:
+						info = staged.parent().op(state['infoName'])
+						state['createdInfo'] = network.copy(info, name=state['infoName'])
+						state['createdInfo'].nodeX, state['createdInfo'].nodeY = info.nodeX, info.nodeY
+					family = network.copy(staged, name=state['comp'])
+					family.nodeX, family.nodeY = state['position']
+				if family is None or family.path != state['destination']:
+					raise self.refused('The planned family path is no longer available.')
 				family.color, family.comment = legacy.color, legacy.comment
 				for tag in legacy.tags:
 					if tag != '<FAM>':
@@ -261,16 +386,23 @@ class FamilyMigrate:
 					dat.dock = family
 				self._rewire(family, state['wires'])
 				self._verify(family, state)
+				if wrap:
+					container.allowCooking = 1
 			except Exception as exc:
 				raise self.Rollback(family, state, exc) from exc
 		return family, state
 
 	def _verify(self, family, state):
-		if not family.valid or family.path != state['path'] or family.par.Family.eval() != state['name']:
+		if not family.valid or family.path != state['destination'] or family.par.Family.eval() != state['name']:
 			raise self.refused('The replacement lost its name or path.')
-		package = family if state['package'] == state['legacy'] else state['package']
+		package = state['createdPackage'] or (family if state['package'] == state['legacy'] else state['package'])
 		if self.source.layout.package_of(family) != package:
 			raise self.refused('The replacement lost its package.')
+		info = family
+		if state['infoName']:
+			info = state['createdInfo'] or package.op(state['infoName'])
+			if info is None or family.par.Infocomp.eval() != info:
+				raise self.refused('The replacement lost its Info COMP.')
 		for key, path in state['targets'].items():
 			target = family.par[key].eval()
 			if target is None or target.path != path:
@@ -283,7 +415,12 @@ class FamilyMigrate:
 			if par.mode != mode or (actual != value and not (par.isOP and name in state['targets'])):
 				raise self.refused('The replacement changed %s.' % name)
 		for name, text in state['tables'].items():
-			if normalized(family.op(name).text) != normalized(text):
+			dat = (info if name in USER_DATS else family).op(name)
+			if isinstance(text, list):
+				same = self.studio.op('FamilyConfig').module.contents(dat) == text
+			else:
+				same = normalized(dat.text) == normalized(text)
+			if not same:
 				raise self.refused('The replacement changed the %s DAT.' % name)
 
 	def Finish(self, family, state):
@@ -307,7 +444,11 @@ class FamilyMigrate:
 				for dat in state['docked']:
 					if dat.valid and dat.dock == family:
 						dat.dock = legacy
-				family.destroy()
+				if state['createdPackage'] is None:
+					family.destroy()
+			for created in (state['createdPackage'], state['createdInfo']):
+				if created is not None and created.valid:
+					created.destroy()
 		except Exception as exc:
 			problems.append('removing the replacement failed (%s)' % exc)
 		try:

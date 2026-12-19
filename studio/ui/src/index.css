@@ -266,6 +266,11 @@ summary { cursor: pointer; margin-top: 14px; }
 .swatch.small { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; cursor: default; }
 .notes { margin: 6px 0 12px; white-space: pre-wrap; font: 12.5px/1.45 var(--mono); color: var(--dim); max-width: 90ch; }
 
+.migration-offer {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 14px 16px;
+  border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 6px; margin-bottom: 20px;
+}
+.migration-offer .dim { font-size: 13px; margin-top: 2px; }
 .studio-dialog {
   color: var(--foreground); background: var(--background); border: 1px solid var(--border);
   width: min(660px, calc(100vw - 32px)); max-height: calc(100vh - 40px); overflow: auto;

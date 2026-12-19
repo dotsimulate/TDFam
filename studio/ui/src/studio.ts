@@ -254,6 +254,9 @@ export interface MigrationPlan {
   stamp: string;
   installed: boolean;
   package: string;
+  wrap: boolean;
+  destination: string;
+  info: string;
   operators: string;
   folder: string;
   callbacks: string;
@@ -316,6 +319,7 @@ export interface Snap {
   families: string[];
   choices: { name: string; path: string; legacy: boolean; installed: boolean }[];
   legacy: boolean;
+  wrapProblem?: string;
   target: string;
   package: string;
   family: string;

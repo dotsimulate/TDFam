@@ -67,14 +67,16 @@ def test_migrate():
         registry.InstallFamily = Mock(side_effect=lambda owner: registry.InstalledFams.update(OLD=owner))
         lookup = Mock(return_value=None)
         lookup.FAMREGISTRY = registry
-        env = dict(op=lookup, ParMode=MODE, project=NS(folder=folder))
+        env = dict(op=lookup, ParMode=MODE, project=NS(folder=folder), tdu=NS(validName=lambda name: name))
         layout = NS(**runpy.run_path('studio/FamilyLayout.py', init_globals=env))
-        studio.op = lambda name: NS(module=layout)
+        settings = NS(INFO='TDXFam_Info', annotate=Mock(), attach_info=Mock(return_value=NS(name='TDXFam_Info')))
+        studio.op = lambda name: NS(module=settings if name == 'FamilySettings' else layout)
         source = runpy.run_path('studio/FamilySource.py', init_globals=env)['FamilySource'](studio, {}, ValueError, lambda *a: (200, 200))
         source.Downloaded = lambda: {}
         @contextmanager
         def stage(_):
             new = family(Op('/work'), False)
+            new.relativePath = lambda other: '..'
             new.par.Packagecomp = par('Packagecomp', '', style='COMP')
             new.par.Packagecomp.eval = lambda: None
             yield new
@@ -93,6 +95,25 @@ def test_migrate():
         assert 'default_callbacks' in plan['tables'] and plan['callbacks'].endswith('/default_callbacks')
         assert plan['installed'] and plan['package'] == old.path and plan['folder'] == 'operators/live'
         assert not Path(plan['backup']).exists()
+        # A wrapper is optional and its changed paths are part of the review, even on a legacy project.
+        wrapped = migrator.Check(old, str(template), wrap=True)
+        assert wrapped['package'] == '/work/OLD' and wrapped['destination'] == '/work/OLD/OLD_FAM'
+        assert wrapped['info'] == '/work/OLD/TDXFam_Info'
+        assert wrapped['callbacks'] == '/work/OLD/OLD_FAM/default_callbacks'
+        assert wrapped['stamp'] != plan['stamp'] and not plan['wrap']
+        refused(lambda: migrator.Replace(old, str(template), plan['stamp'], wrap=True), 'changed')
+        old.docked.append(Op('/work/note'))
+        refused(lambda: migrator.Check(old, str(template), wrap=True), 'docked')
+        old.docked.clear()
+        carried = migrator._read(old)
+        carried['targets'].update(Opcomp='/work/OLD_FAM/custom_operators', Targetop='/work/sibling')
+        carried['pars'].extend([('Opcomp', MODE.CONSTANT, './custom_operators'),
+                                ('Targetop', MODE.CONSTANT, 'sibling')])
+        migrator._wrap(old, carried)
+        assert carried['pars'][-2:] == [('Opcomp', MODE.CONSTANT, './custom_operators'),
+                                        ('Targetop', MODE.CONSTANT, '../sibling')]
+        assert carried['targets']['Opcomp'] == wrapped['destination'] + '/custom_operators'
+        assert carried['targets']['Targetop'] == '/work/sibling'
         registry.RegisteredFams['OLD'] = Op('/conflict')
         refused(preview, 'belongs to /conflict')
         registry.RegisteredFams['OLD'] = old
@@ -112,6 +133,13 @@ def test_migrate():
         assert Path(plan['backup']).read_bytes() == b'original family'
         assert preview()['backup'] != plan['backup']
         old.destroy.assert_not_called()
+
+        # An incomplete package copy must also be removed if the new family cannot be found.
+        partial = NS(valid=True, op=lambda _: None, destroy=Mock())
+        wrapper.copy = Mock(return_value=partial)
+        refused(lambda: migrator.Replace(old, str(template), wrap=True), 'original family was restored')
+        partial.destroy.assert_called_once()
+        assert registry.InstalledFams['OLD'] is old and not old.destroy.called
 
         # A deferred failure after the new COMP takes ownership must remove it before restoring the old one.
         wrapper.copy = lambda staged, name: staged
@@ -138,4 +166,4 @@ def test_migrate():
 
 if __name__ == '__main__':
     test_migrate()
-    print('Passed migration preflight, edited callbacks, backup, rollback and verified handoff')
+    print('Passed migration preflight, package paths, edited callbacks, backup, rollback and verified handoff')
