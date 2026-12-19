@@ -48,6 +48,19 @@ test('hidden and incompatible operators mirror the selected platform and exclude
     [['', ['one']]], 'without any groups, all ungrouped operators stay visible');
 });
 
+test('a different internal name drives platform and disable rules, while either alias can hide an operator', () => {
+  const ops = [op('noisy', 'Noise', '', '', 'Noise Input')];
+  const [type, name] = [['noisy', { windows: 0, exclude: 1 }], ['noise_input', { mac: 0 }]];
+  const show = (systems, behavior, platform = 'windows') => buildMenu(ops, { ...draft, systems,
+    settings: { exclude_behavior: behavior } }, platform).items[0];
+  assert.equal(show([type], 'hide').hidden, 'Excluded');
+  assert.equal(show([type, name], 'disable').disabled, '');
+  assert.equal(show([type, name], 'disable', 'mac').disabled, 'Unavailable on Mac');
+  const excludeName = [['NOISE_INPUT', { exclude: 1 }]];
+  assert.equal(show(excludeName, 'hide').hidden, 'Excluded');
+  assert.equal(show(excludeName, 'disable').disabled, 'Excluded');
+});
+
 test('moving an operator removes duplicate membership and preserves unrelated, hidden and unknown entries', () => {
   const data = { ...draft, groups: [['One', 'A, future, b, Hidden, c'], ['Two', 'd, D'], ['Three', 'd, e']],
     systems: [['hidden', { exclude: 1 }]], settings: { sort_within_group: 'custom' } };

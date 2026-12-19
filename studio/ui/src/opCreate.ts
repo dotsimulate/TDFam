@@ -50,7 +50,8 @@ export function buildMenu(operators: Operator[], draft: Layout, platform: Platfo
     });
     ranks.set(group, order);
   }
-  const rules = new Map(systems.map(([key, flags]) => [normal(key), flags]));
+  const rules = new Map(systems.map(([key], index) => [normal(key), index]));
+  const ruleIndex = (name: string) => rules.get(normal(name)) ?? -1;
   const items: MenuItem[] = operators.map(op => {
     const key = op.menu?.key || op.type;
     const name = op.menu?.name || op.type;
@@ -60,12 +61,15 @@ export function buildMenu(operators: Operator[], draft: Layout, platform: Platfo
     for (const [find, replacement] of labels) {
       if (find) label = label.split(find).join(String(replacement));
     }
-    const flags = rules.get(normal(key));
+    // The family hides excluded types before the registry sees them.
+    // The registry then checks the OP_fam name for exclusion and platform.
+    const flags = systems[ruleIndex(name)]?.[1];
     const excluded = Number(flags?.exclude) === 1;
+    const excludedType = Number(systems[ruleIndex(key)]?.[1].exclude) === 1;
     const incompatible = Number(flags?.[platform] ?? 1) === 0;
     return {
       op, key, name, label, category, mapped, group: op.group || mapped || category,
-      hidden: excluded && (settings.exclude_behavior ?? 'hide') === 'hide' ? 'Excluded' : '',
+      hidden: (excluded || excludedType) && (settings.exclude_behavior ?? 'hide') === 'hide' ? 'Excluded' : '',
       disabled: excluded && settings.exclude_behavior === 'disable' ? 'Excluded' :
         incompatible ? (platform === 'mac' ? 'Unavailable on Mac' : 'Unavailable on Windows') : '',
     };
@@ -98,7 +102,7 @@ export function buildMenu(operators: Operator[], draft: Layout, platform: Platfo
     }
   }
   const issue = ranks.size === groups.length ? '' : 'Give every group a unique name to arrange operators.';
-  return { columns: [...columns.values()], hidden, items, issue };
+  return { columns: [...columns.values()], hidden, items, issue, ruleIndex };
 }
 export type Menu = ReturnType<typeof buildMenu>;
 

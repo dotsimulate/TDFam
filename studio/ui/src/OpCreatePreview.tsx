@@ -14,6 +14,7 @@ interface Props {
   onChange: (patch: Partial<Layout>) => void;
   onUndo?: () => void;
   onDetails?: (id: string) => void;
+  onRule?: (name: string, index: number) => void;
   sourcesChanged: boolean;
 }
 
@@ -27,7 +28,7 @@ function familyColors(values: FamilyValues) {
 
 /** Based on website-redesign's OP Create dialog. Stay on this family, even when searching.
  * Everything here uses the unsaved settings and the currently installed operators. */
-export function OpCreatePreview({ operators, draft, platform: initial, organize, onOrganize, onChange, onUndo, onDetails, sourcesChanged }: Props) {
+export function OpCreatePreview({ operators, draft, platform: initial, organize, onOrganize, onChange, onUndo, onDetails, onRule, sourcesChanged }: Props) {
   const [platform, setPlatform] = useState(initial);
   const [query, setQuery] = useState('');
   const [showHidden, setShowHidden] = useState(false);
@@ -44,6 +45,8 @@ export function OpCreatePreview({ operators, draft, platform: initial, organize,
   const hidden = showHidden ? menu.hidden.filter(item => matches(item, query, family)) : [];
   const all = [...visible, ...hidden];
   const chosen = all.find(item => item.op.id === selected);
+  const rule = chosen ? menu.ruleIndex(chosen.name) : -1;
+  const typeRule = chosen ? menu.ruleIndex(chosen.key) : -1;
   const current = all.find(item => item.op.id === hover) || chosen || (searching ? all[0] : undefined);
   const active = chosen ?? all[0];
   const sort = draft.settings.sort_within_group ?? 'alphabetical';
@@ -194,6 +197,16 @@ export function OpCreatePreview({ operators, draft, platform: initial, organize,
         draft.info.summary || 'Point to an operator to see its summary.'}</span>
     </div>
   </section>
+  {onRule && chosen && <div className="op-controls op-organize">
+    <button className="btn" type="button" onClick={() => onRule(chosen.name, rule)}>
+      {rule < 0 ? 'Add rule for ' : 'Edit rule for '}{chosen.name}
+    </button>
+    {typeRule >= 0 && typeRule !== rule &&
+      <button className="link" type="button" onClick={() => onRule(chosen.key, typeRule)}>Edit rule for {chosen.key}</button>}
+    {chosen.key.toLowerCase() !== chosen.name.toLowerCase() &&
+      <span className="note">Platform rules use the internal name <code>{chosen.name}</code>.</span>}
+    <button type="button" className="link push" onClick={() => select('')}>Done</button>
+  </div>}
   {organize && <div className="op-organize">
     <div className="op-controls">
       <div className="op-pair">

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { CallbackField, CallbackHeading } from './Callbacks';
 import { JsonEditor, Modal, Rows, object, unique, useDraft } from './Editors';
 import { COLORS, nameProblem, rgb } from './NewFamily';
@@ -76,12 +76,25 @@ export function FamilySettings({ studio, live, onDetails }: { studio: Studio; li
   const [tab, setTab] = useState<typeof tabs[number]>('Family');
   const [preview, setPreview] = useState<boolean>();
   const [moves, setMoves] = useState<{ before: Form | null; after: Form }[]>([]);
+  const [focusRule, setFocusRule] = useState<number>();
+  const fields = useRef<HTMLFieldSetElement>(null);
   const showPreview = preview ?? (tab === 'Groups' || tab === 'Labels' || tab === 'Compatibility');
   const [move, setMove] = useState<Settings | null>(null);
   const [json, setJson] = useState<{ config: FamilyConfig; base: Settings; form: Form } | null>(null);
   const { values, settings, info } = data;
   const locked = (...names: (keyof FamilyValues)[]) => names.some(key => base.locked.includes(key));
   const change = (patch: Partial<Form>) => edit.change({ ...data, ...patch });
+  const editRule = (name: string, index: number) => {
+    if (index < 0) change({ systems: [...data.systems, [name, { windows: 1, mac: 1, exclude: 0 }]] });
+    setFocusRule(index < 0 ? data.systems.length : index);
+  };
+  useLayoutEffect(() => {
+    if (focusRule === undefined) return;
+    const input = fields.current?.querySelector<HTMLInputElement>('[data-rule="' + focusRule + '"]');
+    input?.scrollIntoView({ block: 'nearest' });
+    input?.focus();
+    setFocusRule(undefined);
+  }, [focusRule]);
   // Only consecutive preview gestures are undoable here. A raw edit, reload,
   // JSON import or successful save replaces the draft and invalidates the stack.
   const canUndo = moves.length > 0 && moves[moves.length - 1].after === data;
@@ -132,10 +145,11 @@ export function FamilySettings({ studio, live, onDetails }: { studio: Studio; li
       <button type="button" className="push" aria-expanded={showPreview}
         onClick={() => setPreview(!showPreview)}>{showPreview ? 'Hide preview' : 'OP Create preview'}</button>
     </div>
-    <fieldset disabled={edit.busy}>
+    <fieldset disabled={edit.busy} ref={fields}>
       {showPreview && <OpCreatePreview draft={data} operators={studio.snap?.operators ?? []}
         platform={studio.snap?.platform ?? 'windows'} organize={tab === 'Groups'} onOrganize={() => setTab('Groups')}
         onChange={arrange} onUndo={canUndo ? undo : undefined} onDetails={edit.dirty ? undefined : onDetails}
+        onRule={tab === 'Compatibility' ? editRule : undefined}
         sourcesChanged={values.Opcomp !== base.values.Opcomp || values.Opfolder !== base.values.Opfolder} />}
       {tab === 'Family' && <>
         {live.moveTo && <div className="bar">
@@ -241,11 +255,12 @@ export function FamilySettings({ studio, live, onDetails }: { studio: Studio; li
         <Pairs items={data.labels} label="replacement" names={['Find', 'Replace with']} ordered onChange={labels => change({ labels })} />
       </>}
       {tab === 'Compatibility' && <>
-        <p className="note">Operators work on both platforms by default. Exclude removes an operator on both platforms according to the Menu setting.</p>
+        <p className="note">{showPreview && 'Select an operator above to add or edit its rule. '}
+          Operators work on both platforms by default. Exclude hides or disables an operator on both platforms according to the Menu setting.</p>
         <Rows<[string, Compatibility]> label="rule" items={data.systems} onChange={systems => change({ systems })}
           blank={() => ['', { windows: 1, mac: 1, exclude: 0 }]}>
           {([name, rule], update, i) => <>
-            <input className="field mono" aria-label={'Operator type ' + (i + 1)} value={name} placeholder="Operator type"
+            <input className="field mono" data-rule={i} aria-label={'Operator name ' + (i + 1)} value={name} placeholder="Operator name"
               onChange={e => update([e.target.value, rule])} />
             {([['windows', 'Windows'], ['mac', 'Mac'], ['exclude', 'Exclude']] as const).map(([key, label]) =>
               <label key={key}><input type="checkbox" checked={Number(rule[key] ?? (key === 'exclude' ? 0 : 1)) === 1}

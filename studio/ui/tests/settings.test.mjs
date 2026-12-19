@@ -72,6 +72,32 @@ test('OP Create follows unsaved family, group, label and platform settings and n
   view.close();
 });
 
+test('Compatibility links to the existing rule or fills in the internal name without adding duplicates', () => {
+  const { view, studio, live, sent, field } = preview();
+  studio.snap.operators[1].menu = { key: 'low', name: 'lowpass', label: 'Low', category: '' };
+  view.update({ studio, live });
+  view.click('Compatibility');
+  view.click('Simple');
+  view.click('Edit rule for simple');
+  assert.ok(view.button('Save family settings').props.disabled);
+  view.click('Low');
+  view.click('Add rule for lowpass');
+  assert.equal(field({ 'aria-label': 'Operator name 2' }).props.value, 'lowpass');
+  view.click('Edit rule for lowpass');
+  assert.equal(view.root.findAllByProps({ 'data-rule': 2 }).length, 0);
+  const input = field({ 'data-rule': 1 });
+  const flags = input.parent.findAllByProps({ type: 'checkbox' });
+  act(() => flags[0].props.onChange({ target: { checked: false } }));
+  assert.match(field({ 'aria-label': 'Select low' }).props.title, /Unavailable on Windows/);
+  view.click('Mac');
+  assert.doesNotMatch(field({ 'aria-label': 'Select low' }).props.title, /Unavailable/);
+  assert.equal(sent.length, 0);
+  view.click('Save family settings');
+  assert.deepEqual(sent[0].config.tables.os_incompatible, { ...live.config.tables.os_incompatible,
+    lowpass: { windows: 0, mac: 1, exclude: 0 } });
+  view.close();
+});
+
 test('arranging columns and operators changes only the draft until Save and preserves the other tables', () => {
   const { view, sent, live, field } = preview();
   const press = name => act(() => field({ 'aria-label': name }).props.onClick());
@@ -245,7 +271,7 @@ test('family controls and menu data round-trip together, preserving custom keys 
   view.click('Labels');
   type({ 'aria-label': 'Replace with 1' }, '');
   view.click('Compatibility');
-  type({ 'aria-label': 'Operator type 1' }, 'complex');
+  type({ 'aria-label': 'Operator name 1' }, 'complex');
   view.click('Save family settings');
   const [message] = sent;
   assert.equal(message.type, 'savesettings');
