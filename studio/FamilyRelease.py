@@ -391,10 +391,8 @@ class FamilyRelease:
 			self._error('', 'The packed Package COMP must refer to its enclosing COMP by a relative path.')
 		if layout.package_of(family) != package:
 			self._error('', 'The packed family lost its package reference.')
-		for name in ('Opcomp', 'Callbackdat', 'Infocomp'):
-			if live.par[name] is None:
-				continue
-			target = live.par[name].eval()
+		for name, par in layout.references(live):
+			target = par.eval()
 			if target is not None:
 				relative = target.path[len(self.package.path) + 1:]
 				packed = package.op(relative) if relative else package

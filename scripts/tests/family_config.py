@@ -34,6 +34,7 @@ class Family:
         self.par = {'Infocomp': NS(eval=lambda: external, style='COMP') if external else None}
         self.children = {k: Dat([row]) for k, row in api['HEADERS'].items()}
         self.children['family_info'] = Dat('{}')
+        self.children['TDXFamRegistry'] = object()
         self.op = self.children.get
 
 
@@ -73,6 +74,9 @@ def test_template():
 
 def test_config():
     api = runpy.run_path('install_scripts/src/config_system.py')
+    legacy = Family(api, Family(api))
+    legacy.children['TDFamRegistry'] = legacy.children.pop('TDXFamRegistry')
+    assert api['info_comp'](legacy) is legacy  # existing custom parameter with the same name
     for sibling in (None, Family(api)):
         family = Family(api, sibling)
         active = sibling or family

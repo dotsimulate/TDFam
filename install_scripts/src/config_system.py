@@ -23,7 +23,7 @@ DEFAULT_INFO = {'summary': '', 'doc_url': '', 'support_url': '', 'PopMenu': []}
 
 def info_comp(family: COMP) -> COMP:
     par = family.par['Infocomp']
-    target = par.eval() if par is not None and par.style == 'COMP' else None
+    target = par.eval() if par is not None and par.style == 'COMP' and family.op('TDXFamRegistry') else None
     return target if target is not None and target.isCOMP else family
 
 

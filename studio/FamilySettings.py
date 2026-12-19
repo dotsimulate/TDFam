@@ -175,6 +175,7 @@ def describe(store, config) -> dict:
 	owner = config.info_comp(family)
 	result = dict(values=values, locked=locked, info=owner.path, config=config.read_document(family))
 	if (owner == family and store.package != family and family.op('TDXFamRegistry')
+			and (family.par['Infocomp'] is None or family.par.Infocomp.style == 'COMP')
 			and store.layout.contains(store.package, family.parent()) and not family.parent().op(INFO)):
 		result['moveTo'] = family.parent().path.rstrip('/') + '/' + INFO
 	_validate_menu(result['config']['family_info'])

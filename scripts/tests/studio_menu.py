@@ -76,6 +76,15 @@ def test_studio():
     assert layout.is_legacy(standalone) and not layout.is_legacy(current)
     assert layout.package_of(standalone) is standalone
     assert layout.resolve(workspace, ValueError) is workspace
+    # A legacy author's custom Infocomp must not change which network ships.
+    custom = Op('/work/Custom', workspace)
+    standalone.par.Infocomp = NS(style='COMP', eval=lambda: custom)
+    assert layout.package_of(standalone) is standalone
+    current.par.Infocomp = NS(style='Str', eval=lambda: 'custom')
+    assert layout.package_of(current) is current
+    current.par.Infocomp = NS(style='COMP', eval=lambda: custom)
+    assert layout.package_of(current) is workspace
+    del current.par.Infocomp, standalone.par.Infocomp
     assert studio._familyFor(legacy) is legacy and studio._familyFor(package) is legacy
     assert layout.package_of(legacy) is package
     # The same files work on the old registry and through a modern registry.
@@ -167,6 +176,12 @@ def test_release_layout():
             ref = NS(mode='constant', val='/author/Pack', help=layout._OLD_PACKAGE_HELP)
             ref.eval = lambda: wrapper if ref.val in (path, '..') else None
             family.par.Packagecomp = ref
+            info = Op(path + '/TDXFam_Info', wrapper)
+            for name in ('family_info', 'settings', 'group_mapping', 'label_replacements', 'os_incompatible'):
+                Op(info.path + '/' + name, info).text = 'original'
+            family.par.Infocomp = NS(style='COMP', eval=lambda: info)
+        else:
+            family.par.Infocomp = NS(style='Str', eval=lambda: 'keep')
         return wrapper, family
 
     for registry in ('TDXFamRegistry', 'TDFamRegistry'):
@@ -181,6 +196,10 @@ def test_release_layout():
         assert not release.findings
         if registry == 'TDXFamRegistry':
             assert original.par.Packagecomp.val == live.path and packed.par.Packagecomp.val == '..'
+            packed.par.Infocomp.eval().op('settings').text = 'changed'
+            release._verify_layout(top, packed)
+            assert any('settings' in f['text'] for f in release.findings)
+            packed.par.Infocomp.eval().op('settings').text = 'original'
             layout.update_package_help(packed.par.Packagecomp)
             assert packed.par.Packagecomp.help == layout.PACKAGE_HELP
             assert original.par.Packagecomp.help == layout._OLD_PACKAGE_HELP

@@ -128,8 +128,19 @@ def declared(family):
 	return par.eval() if par is not None else None
 
 
+def references(family):
+	"""Only the TDX family runtime owns an Info COMP. Older authors may use that parameter name."""
+	for name in ('Opcomp', 'Callbackdat', 'Infocomp'):
+		par = family.par[name]
+		if par is None:
+			continue
+		if name == 'Infocomp' and (par.style != 'COMP' or not family.op('TDXFamRegistry')):
+			continue
+		yield name, par
+
+
 def package_of(family):
-	"""An explicit package wins. A sibling master or callback identifies older wrappers.
+	"""An explicit package wins. Sibling masters, callbacks or data identify older wrappers.
 
 	A standalone family can live in any network. An operator folder on disk and the
 	mere presence of a child family are never evidence that its parent should ship.
@@ -140,9 +151,8 @@ def package_of(family):
 	parent = family.parent()
 	if not _can_wrap(parent):
 		return family
-	for name in ('Opcomp', 'Callbackdat', 'Infocomp'):
-		par = family.par[name]
-		target = par.eval() if par is not None else None
+	for _, par in references(family):
+		target = par.eval()
 		if target is not None and target.parent() == parent and target != family:
 			return parent
 	return family
@@ -176,9 +186,10 @@ def protected():
 		if not _can_wrap(package) or not contains(package, family):
 			package = family
 		yield package
-		for name in ('Opcomp', 'Infocomp'):
-			par = family.par[name]
-			target = par.eval() if par is not None else None
+		for name, par in references(family):
+			if name == 'Callbackdat':
+				continue
+			target = par.eval()
 			if target is not None and target.path != '/' and not contains(package, target):
 				yield target
 

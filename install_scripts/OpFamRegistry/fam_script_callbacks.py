@@ -100,7 +100,7 @@ def cook(scriptOp):
                 continue
             
             info = installer.par['Infocomp']
-            config_owner = (info.eval() if info is not None and info.style == 'COMP' else None) or installer
+            config_owner = (info.eval() if info is not None and info.style == 'COMP' and installer.op('TDXFamRegistry') else None) or installer
             group_table = config_owner.op('group_mapping') or installer.op('group_mapping')
 
             # Set up OS compatibility and exclude table
