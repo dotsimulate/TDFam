@@ -166,7 +166,8 @@ export function OperatorTable({ studio, shown, onOpen, query, setQuery, filter, 
         </table>
       </div>
       {embedded && <p className="note">
-        Drop a family or its package here to open it. Drop a placed operator to compare it with its master, or another COMP to add it.
+        Drop a family or package here to open it. Drop a placed operator to compare it, or one from another family to open it or adopt a copy.
+        Drop any other COMP to add it.
         Drop a parameter to describe it and to choose if placed operators keep its value.
         The studio button in the main menu bar takes both too.
       </p>}

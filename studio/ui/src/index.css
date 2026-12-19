@@ -94,16 +94,24 @@ th {
 }
 th.num { text-align: right; }
 td { padding: 7px 12px 7px 0; border-bottom: 1px solid var(--border); vertical-align: top; overflow-wrap: anywhere; }
-.operators { min-width: 900px; }
+.operators { min-width: 708px; }
 .operators tr.selected td { background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .c-check { width: 30px; padding-left: 4px; }
-.c-label { width: 150px; }
-.c-source { width: 110px; }
-.c-group { width: 120px; }
-.c-words { width: 190px; }
-.c-help { width: 62px; }
-.c-version { width: 70px; }
-.c-problems { width: 150px; }
+.c-label { width: min(14%, 150px); }
+.c-source { width: 100px; }
+.c-group { width: min(11%, 120px); }
+.c-words { width: min(16%, 190px); }
+.c-help { width: 54px; }
+.c-version { width: 66px; }
+.c-problems { width: min(14%, 150px); }
+@media (max-width: 900px) {
+  main { padding-inline: 12px; }
+  .operators td, .operators th { padding-right: 7px; }
+  .c-check { width: 26px; padding-left: 1px; }
+  .c-source { width: 92px; }
+  .c-help { width: 48px; }
+  .c-version { width: 60px; }
+}
 
 .cell {
   display: block; width: 100%; margin: -3px 0 -3px -6px; padding: 2px 5px;
@@ -212,6 +220,7 @@ summary { cursor: pointer; margin-top: 14px; }
 .remove .confirm { border: 1px solid var(--error); border-radius: 6px; padding: 10px 14px; max-width: 760px; }
 .remove .confirm ul { margin: 6px 0; padding-left: 20px; }
 .btn.danger { background: var(--error); border-color: var(--error); color: #fff; }
+.dark .btn.danger { color: #30120f; }
 
 /* Steps.tsx: a guided flow */
 .flow { max-width: 900px; }
@@ -233,6 +242,7 @@ summary { cursor: pointer; margin-top: 14px; }
 .flow .hint { font-size: 12.5px; margin-top: 4px; }
 .flow .workflow { margin-top: 0; }
 .flow .workflow label span.dim { display: block; }
+.flow .workflow label strong span.dim { display: inline; font-weight: 400; }
 .flow .sources { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 6px; }
 .sources .field { grid-column: 1 / -1; }
 .flow .template { max-width: 760px; margin: 16px 0; overflow-wrap: anywhere; }
@@ -279,6 +289,9 @@ summary { cursor: pointer; margin-top: 14px; }
 .studio-dialog::backdrop { background: #070a1099; }
 .studio-dialog .title { margin-bottom: 12px; }
 .studio-dialog .lead { max-width: 66ch; }
+.studio-dialog .mono, .connection .mono, .title .mono, .title h2 { overflow-wrap: anywhere; min-width: 0; }
+.studio-dialog .btn { white-space: normal; overflow-wrap: anywhere; }
+.editor-row :is(input, textarea), .settings-editor input { scroll-margin-block: 74px; }
 .review-overwrite { margin-top: 6px; }
 .json-editor { resize: vertical; max-height: 52vh; tab-size: 2; }
 .settings-editor, .manifest-editor { max-width: 840px; }
