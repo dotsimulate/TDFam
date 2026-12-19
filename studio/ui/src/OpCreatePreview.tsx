@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { matches, menuSort, moveColumn, moveItem, type Layout, type Menu, type MenuItem, type Platform } from './opCreate';
+import { PreviewActions, type ActionTarget } from './PreviewActions';
 import { PreviewEditor, type PreviewSession } from './PreviewEditor';
 import { Select } from './Select';
 import { useMenuDrag } from './useMenuDrag';
@@ -17,7 +18,8 @@ interface Props {
   onOrganize: () => void;
   onChange: (patch: Partial<Layout>) => void;
   onUndo?: () => void;
-  onRule?: (name: string, index: number) => void;
+  compatibility: boolean;
+  onRule: (name: string, index: number) => void;
   sourcesChanged: boolean;
 }
 
@@ -32,13 +34,14 @@ function familyColors(values: FamilyValues) {
 /** Based on website-redesign's OP Create dialog. Stay on this family, even when searching.
  * Everything here uses the unsaved settings and the currently installed operators. */
 export function OpCreatePreview({ studio, familyDirty, menu, draft, platform, onPlatform, organize, onOrganize,
-  onChange, onUndo, onRule, sourcesChanged }: Props) {
+  onChange, onUndo, compatibility, onRule, sourcesChanged }: Props) {
   const [query, changeQuery] = useState('');
   const returning = useRef('');
   const setQuery = (text: string) => { returning.current = ''; changeQuery(text); };
   const [showHidden, setShowHidden] = useState(false);
   const [hover, setHover] = useState('');
   const [selected, select] = useState('');
+  const [popup, setPopup] = useState<ActionTarget | null>(null);
   const [editor, setEditor] = useState<PreviewSession | null>(null);
   const restoreFocus = useRef(false);
   const field = useRef<HTMLInputElement>(null);
@@ -62,6 +65,15 @@ export function OpCreatePreview({ studio, familyDirty, menu, draft, platform, on
   const position = chosen ? siblings.indexOf(chosen) : -1;
   const arrange = organize && !menu.issue && !searching;
   const connected = studio.link === 'open';
+  const editLabel = chosen?.op.locked ? 'View operator' : 'Edit operator';
+  const locateLabel = chosen?.op.source === 'embedded' ? 'Show in TouchDesigner' : 'Show the file';
+  const locate = () => chosen && studio.send({ type: 'locate', id: chosen.op.id });
+
+  function actionsFor(id: string, opener: HTMLElement, point?: ActionTarget['point']) {
+    select(id);
+    setHover('');
+    setPopup({ id, opener, point });
+  }
 
   function edit(item: MenuItem, tab: PreviewSession['tab'] = 'details') {
     if (!connected) return;
@@ -86,6 +98,10 @@ export function OpCreatePreview({ studio, familyDirty, menu, draft, platform, on
   }, [showHidden]);
 
   useEffect(() => {
+    if (popup) {
+      if (popup.id !== chosen?.op.id) setPopup(null);
+      return;
+    }
     if (editor || document.activeElement?.closest('.group-editor')) return;
     // Clicking Back can blur a field before its edit reaches TouchDesigner.
     // Follow this operator through that reply until the user types a new query.
@@ -156,7 +172,10 @@ export function OpCreatePreview({ studio, familyDirty, menu, draft, platform, on
     const buttons = Array.from(panel.current?.querySelectorAll<HTMLButtonElement>('[data-op-id]') ?? []);
     if (!buttons.length) return;
     const at = buttons.indexOf(target as HTMLButtonElement);
-    if (!search && (e.key === 'F2' || (e.key === 'Enter' && chosen?.op.id === target.dataset.opId))) {
+    if (target.dataset.opId && (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey))) {
+      e.preventDefault();
+      actionsFor(target.dataset.opId, target);
+    } else if (!search && (e.key === 'F2' || (e.key === 'Enter' && chosen?.op.id === target.dataset.opId))) {
       e.preventDefault();
       const item = all.find(entry => entry.op.id === target.dataset.opId);
       if (item) edit(item);
@@ -194,7 +213,11 @@ export function OpCreatePreview({ studio, familyDirty, menu, draft, platform, on
       drag?.source.id === op.id && 'op-moving', drag?.target?.before === op.id && 'op-drop-before'];
     return <button key={op.id} type="button" className={classes.filter(Boolean).join(' ')}
       title={detail + (connected ? ' · Double-click for details' : '')} aria-label={'Select ' + op.type} aria-pressed={chosen === item}
-      aria-keyshortcuts="F2" onDoubleClick={() => edit(item)}
+      aria-keyshortcuts="F2 Shift+F10" onDoubleClick={() => edit(item)}
+      onContextMenu={e => {
+        e.preventDefault();
+        actionsFor(op.id, e.currentTarget, e.clientX || e.clientY ? { x: e.clientX, y: e.clientY } : undefined);
+      }}
       data-op-id={op.id} tabIndex={active === item ? 0 : -1}
       onPointerEnter={() => setHover(op.id)} onPointerLeave={() => setHover('')}
       onFocus={() => setHover(op.id)} onBlur={() => setHover('')}
@@ -245,15 +268,28 @@ export function OpCreatePreview({ studio, familyDirty, menu, draft, platform, on
       </div>
       {chosen && <div className="op-selection">
         <button type="button" className="op-edit" disabled={!connected} title={'Open ' + chosen.op.type + ' · F2'}
-          onClick={() => edit(chosen)}>{chosen.op.locked ? 'View operator' : 'Edit operator'}</button>
-        <button type="button" disabled={!connected} onClick={() => studio.send({ type: 'locate', id: chosen.op.id })}>
-          {chosen.op.source === 'embedded' ? 'Show in TouchDesigner' : 'Show the file'}
-        </button>
+          onClick={() => edit(chosen)}>{editLabel}</button>
+        <button type="button" disabled={!connected} onClick={locate}>{locateLabel}</button>
+        <button type="button" className="op-more" aria-haspopup="menu" aria-expanded={!!popup}
+          aria-label={'More actions for ' + chosen.op.type}
+          onClick={e => popup ? setPopup(null) : actionsFor(chosen.op.id, e.currentTarget)}>More <span aria-hidden>▾</span></button>
         <button type="button" className="op-done" onClick={() => { select(''); setHover(''); }}>Done</button>
       </div>}
     </div>
   </section>
-  {onRule && chosen && <div className="op-controls op-organize">
+  {popup && chosen && popup.id === chosen.op.id && <PreviewActions target={popup} type={chosen.op.type}
+    onClose={() => setPopup(null)} actions={[
+      { label: editLabel, run: () => edit(chosen), shortcut: 'F2', disabled: !connected },
+      { label: 'Parameters', run: () => edit(chosen, 'parameters'), disabled: !connected },
+      { label: 'Shortcuts & state', run: () => edit(chosen, 'manifest'), disabled: !connected },
+      { label: 'Copies', run: () => edit(chosen, 'copies'), disabled: !connected },
+      { label: locateLabel, run: locate, disabled: !connected, divider: true },
+      { label: 'Copy operator type', run: () => studio.send({ type: 'copy', text: chosen.op.type }), disabled: !connected },
+      { label: rule < 0 ? 'Add compatibility rule' : 'Edit compatibility rule', run: () => onRule(chosen.name, rule), divider: true },
+      ...(typeRule >= 0 && typeRule !== rule ? [{ label: 'Edit rule for ' + chosen.key, run: () => onRule(chosen.key, typeRule) }] : []),
+      ...(!organize ? [{ label: 'Arrange groups', run: onOrganize }] : []),
+    ]} />}
+  {compatibility && chosen && <div className="op-controls op-organize">
     <button className="btn" type="button" onClick={() => onRule(chosen.name, rule)}>
       {rule < 0 ? 'Add rule for ' : 'Edit rule for '}{chosen.name}
     </button>

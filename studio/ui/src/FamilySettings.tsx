@@ -91,6 +91,7 @@ export function FamilySettings({ studio, live }: { studio: Studio; live: Setting
   const locked = (...names: (keyof FamilyValues)[]) => names.some(key => base.locked.includes(key));
   const change = (patch: Partial<Form>) => edit.change({ ...data, ...patch });
   const editRule = (name: string, index: number) => {
+    setTab('Compatibility');
     if (index < 0) change({ systems: [...data.systems, [name, { windows: 1, mac: 1, exclude: 0 }]] });
     setFocusRule(index < 0 ? data.systems.length : index);
   };
@@ -156,7 +157,7 @@ export function FamilySettings({ studio, live }: { studio: Studio; live: Setting
         draft={data} menu={menu} platform={platform} onPlatform={setPlatform}
         organize={tab === 'Groups'} onOrganize={() => setTab('Groups')}
         onChange={arrange} onUndo={canUndo ? undo : undefined}
-        onRule={tab === 'Compatibility' ? editRule : undefined}
+        compatibility={tab === 'Compatibility'} onRule={editRule}
         sourcesChanged={values.Opcomp !== base.values.Opcomp || values.Opfolder !== base.values.Opfolder} />}
       {tab === 'Family' && <>
         {live.moveTo && <div className="bar">

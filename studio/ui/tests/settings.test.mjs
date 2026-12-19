@@ -459,6 +459,74 @@ test('a late edit reply reveals the returning operator unless the user has enter
   }
 });
 
+function actions(view, type) {
+  const opener = { focus() {} };
+  const row = view.root.findByProps({ 'aria-label': 'Select ' + type });
+  act(() => row.props.onContextMenu({ currentTarget: opener, preventDefault() {}, clientX: 120, clientY: 210 }));
+  const menu = view.root.findByProps({ 'aria-label': 'Actions for ' + type });
+  const item = name => menu.findAllByProps({ role: 'menuitem' }).find(b => b.children[0] === name);
+  return {
+    item,
+    click(name) {
+      const option = item(name);
+      assert.ok(option && !option.props.disabled, name);
+      act(() => option.props.onClick());
+      assert.equal(view.root.findAllByProps({ role: 'menu' }).length, 0);
+    },
+  };
+}
+
+test('right-click targets the clicked operator and opens the requested tab without creating an instance', () => {
+  const { view, sent, field, studio, live } = preview();
+  view.click('Simple');
+  for (const [label, id] of [['Parameters', 'parameters'], ['Shortcuts & state', 'manifest'], ['Copies', 'copies']]) {
+    actions(view, 'low').click(label);
+    assert.equal(field({ id: 'tab-' + id }).props['aria-selected'], true);
+    assert.equal(sent.at(-1).id, 'embedded:low');
+    assert.equal(sent.at(-1).type, id === 'manifest' ? 'manifest' : 'open');
+    view.click('← Back to preview');
+    assert.equal(view.button('Low').props['aria-pressed'], true);
+  }
+  actions(view, 'simple').click('Show in TouchDesigner');
+  assert.deepEqual(sent.at(-1), { type: 'locate', id: 'embedded:simple' });
+  actions(view, 'extra').click('Copy operator type');
+  assert.deepEqual(sent.at(-1), { type: 'copy', text: 'extra' });
+  assert.ok(view.button('Save family settings').props.disabled);
+  assert.ok(sent.every(m => ['open', 'manifest', 'locate', 'copy'].includes(m.type)));
+  studio.link = 'lost';
+  view.update({ studio, live });
+  const popup = actions(view, 'high');
+  assert.ok(popup.item('Parameters').props.disabled);
+  assert.ok(popup.item('Show in TouchDesigner').props.disabled);
+  studio.snap.operators = studio.snap.operators.filter(o => o.type !== 'high');
+  view.update({ studio, live });
+  assert.equal(view.root.findAllByProps({ role: 'menu' }).length, 0);
+  view.close();
+});
+
+test('preview actions use the internal compatibility name, preserve existing rules and keep group edits', () => {
+  const { view, sent, studio, live, field } = preview();
+  studio.snap.operators[0].menu = { key: 'simple', name: 'wave_simple', label: 'Sine', category: '' };
+  view.update({ studio, live });
+  act(() => field({ 'aria-label': 'Move Filters left' }).props.onClick());
+  const menu = actions(view, 'simple');
+  assert.ok(menu.item('Edit rule for simple'));
+  menu.click('Add compatibility rule');
+  assert.equal(view.button('Compatibility').props['aria-selected'], true);
+  assert.equal(field({ 'aria-label': 'Operator name 2' }).props.value, 'wave_simple');
+  actions(view, 'simple').click('Edit compatibility rule');
+  assert.equal(view.root.findAllByProps({ 'data-rule': 2 }).length, 0);
+  actions(view, 'simple').click('Arrange groups');
+  assert.equal(field({ 'aria-label': 'Group 1' }).props.value, 'Filters');
+  assert.deepEqual(sent, []);
+  view.click('Save family settings');
+  assert.deepEqual(Object.keys(sent[0].config.tables.group_mapping), ['Filters', 'Basic']);
+  assert.deepEqual(sent[0].config.tables.os_incompatible, {
+    ...live.config.tables.os_incompatible, wave_simple: { windows: 1, mac: 1, exclude: 0 },
+  });
+  view.close();
+});
+
 test('selection on any tab supports source lookup, read-only details and disconnected previews', () => {
   const { view, studio, live, sent } = preview();
   view.click('Menu');
