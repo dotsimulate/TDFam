@@ -36,7 +36,7 @@ and Enter again to edit it. Selecting an entry never places an operator in
 the network. Locked entries offer **View operator**.
 
 - Use **Details** to change the label, summary, group, search words or
-  documentation link. The operator type ID stays the same. Leaving a field
+  documentation link. Editing a label preserves the type ID. Leaving a field
   saves its value to the operator. Press Escape while typing to cancel that
   field. Discarding the family settings draft leaves saved operator edits intact.
 - Right-click an entry, choose **More** or press **Shift + F10** to jump to
@@ -50,6 +50,34 @@ the network. Locked entries offer **View operator**.
   **Back to preview** returns to the last operator with your pending family
   settings and group undo history intact. The preview keeps your search unless
   it would hide the edited operator.
+
+### Rename an operator type
+
+Open an operator and choose **Rename type…** beside its ID. In OP Create
+you can also right-click an entry or select it and choose **More → Rename type…**.
+Save or discard any pending **Shortcuts & state** edits first.
+
+Enter an unused type such as `tape_delay`. Use lowercase letters, digits and
+underscores. Start with a letter and finish with a letter or underscore.
+Choose **Review rename** to see the affected masters, placed copies, stubs,
+group entries, compatibility rules, shortcuts and files. Choose **Rename type**
+to apply the review. The change takes effect immediately. Pending group moves
+and compatibility edits follow the new ID and stay in the family draft.
+
+- A master named after the type follows the rename, including any numeric
+  suffix. Placed node names and custom display labels stay the same.
+- For folder operators, check every listed version, including any
+  `.tox.previous`, JSON sidecar and shared manifest. Studio repacks files
+  containing the old type in their internal metadata. The current TouchDesigner
+  build writes those files, which can affect compatibility with older builds.
+- **Undo** restores the original values and files. If a target has changed
+  independently or new copies exist, review a new rename instead.
+- Scripts, callbacks, other projects and earlier releases can still refer to
+  the old ID. Check those references before distributing the family.
+  Release comparisons use the new ID.
+
+For a source-linked Studio that predates this command, see the
+[type rename migration](tdx-integration.md#after-the-authoring-migration).
 
 ### Edit group rows
 

@@ -3,9 +3,27 @@
 The starting point is `dev` at `14a2258`. The project and its two suspect files
 already use `TDXFam_create` and `TDXFamRegistry`. No rename step is needed.
 
+## After the authoring migration
+
+If you already ran `studio_authoring.py` before **Rename type…** was added,
+run this incremental update in the TouchDesigner textport. Set `DRY_RUN = True`
+in the script first to preview the changes.
+
+```python
+exec(open(project.folder + '/scripts/migrations/studio_rename.py', encoding='utf-8').read())
+```
+
+It adds the linked `OperatorRename` DAT to the development Studio and refreshes
+the extension and built page if needed. No family data changes during setup.
+In TD 2023, verify [Rename type…](config-reference.md#rename-an-operator-type)
+in Operator Details, then save the Studio suspect with Private Investigator
+and save the project. TD 2025 is for in-memory checks.
+
+The current first installation and authoring scripts already include this DAT.
+
 ## After the first Studio migration
 
-If you already ran `dev_studio.py`, run **only this follow-up** in the
+If you ran `dev_studio.py` and still need the authoring update, run this in the
 TouchDesigner textport with `opfam-create_dev.toe` open in the integration
 checkout. For a preview, set `DRY_RUN = True` in the script first.
 
@@ -162,6 +180,12 @@ empty or missing. See the [config reference](config-reference.md) for recovery.
   starting values, keeping the destination manifest and existing copies.
   **Copies** can restore the previous master. Files also have a
   `.tox.previous` backup. The next overwrite replaces that backup.
+
+- To change the ID itself, [rename the operator type](config-reference.md#rename-an-operator-type)
+  from Operator Details or the OP Create preview. Python can request the same
+  review with `plan = studio.RenameOperator('tone', 'synth')` on the Studio COMP.
+  After checking the plan, pass `expected=plan['stamp']` to the same call to
+  apply it. Studio checks the plan again before writing.
 
 ### Checking external files
 
