@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { OperatorPage, type Tab } from './OperatorPage';
 import { FamilySettings } from './FamilySettings';
+import { ForeignDrop } from './ForeignDrop';
 import { Migrate } from './Migrate';
 import { NewFamily } from './NewFamily';
 import { NewOperator } from './NewOperator';
@@ -165,9 +166,10 @@ export function App() {
           : <p className="warning">{snap.settingsProblem || 'Update Studio with scripts/migrations/studio_authoring.py.'}</p>)
         : current ? <OperatorPage studio={studio} operator={current} onBack={() => open(null)} onStep={step}
             tab={tab} setTab={setTab} />
-          : candidate ? <NewOperator key={candidate.path} studio={studio} candidate={candidate} />
+          : candidate ? <NewOperator key={candidate.path + (candidate.origin?.stamp ?? candidate.sourceId)} studio={studio} candidate={candidate} />
           : <OperatorTable key={snap.path} studio={studio} shown={shown} onOpen={open}
               query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} />}
+      {studio.foreign && <ForeignDrop studio={studio} drop={studio.foreign} />}
     </main>
   );
 }

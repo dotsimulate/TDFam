@@ -34,7 +34,8 @@ export function NewOperator({ studio, candidate }: { studio: Studio; candidate: 
   const duplicate = taken.includes(type);
   const problem = typeProblem(type, taken, snap!.family);
   const review = studio.replacement;
-  const source = { path: candidate.path, family: candidate.family, sourceId: candidate.sourceId, name: type };
+  const source = { path: candidate.path, family: candidate.family, sourceId: candidate.sourceId, name: type,
+    ...(candidate.origin && { origin: candidate.origin }) };
   const closeReview = () => studio.setReplacement(null);
   const choosable = candidate.parameters.filter(p => !p.fixed);
   const keptOf = (p: { name: string; kept: Kept | 'mixed' }) => kept[p.name] ?? p.kept;
@@ -53,7 +54,7 @@ export function NewOperator({ studio, candidate }: { studio: Studio; candidate: 
       answer: !choosable.length ? 'No parameters to choose for' : reset.length ? `${reset.length} not always kept` : 'Everything is kept' },
     { id: 'help', title: 'Help', skipped: !candidate.parameters.length, locked: !!problem,
       answer: !candidate.parameters.length ? 'No custom parameters' : missing.length ? `${missing.length} without help` : 'All written' },
-    { id: 'add', title: 'Add', locked: !!problem },
+    { id: 'add', title: candidate.origin ? 'Adopt' : 'Add', locked: !!problem },
   ];
   const next = neighbour(steps, step, 1);
   const back = neighbour(steps, step, -1);
@@ -61,6 +62,7 @@ export function NewOperator({ studio, candidate }: { studio: Studio; candidate: 
   const cancel = () => { clearNotice(); closeReview(); studio.setCandidate(null); };
 
   const add = () => {
+    if (problem) return;
     const manifest: Record<string, unknown> = {};
     for (const field of FIELDS) {
       if (fields[field].trim() !== candidate.fields[field]) manifest[field] = fields[field].trim();
@@ -82,20 +84,25 @@ export function NewOperator({ studio, candidate }: { studio: Studio; candidate: 
   return (
     <section className="flow">
       <div className="title">
-        <h2>New operator</h2>
+        <h2>{candidate.origin ? 'Adopt into ' + snap!.family : 'New operator'}</h2>
         <span className="mono dim">{candidate.path}</span>
       </div>
+      {candidate.origin && <p className="note">
+        Studio will copy this operator from {candidate.origin.name}. The original and its placed copies stay unchanged.
+        Check that {snap!.family} provides any callbacks used by the manifest.
+      </p>}
       <Steps steps={steps} current={step} onOpen={go} />
       <form onSubmit={e => { e.preventDefault(); if (step === 'add') add(); else if (next && (step === 'comp' || !problem)) go(next); }}>
         {step === 'comp' && <>
-          <p>
+          {!candidate.origin && <p>
             <span className="mono">{candidate.path}</span> becomes the master of the new operator. The values it has now
             become the starting values. It stays where it is, as the first placed copy.
-          </p>
+          </p>}
           {adopted && <p>
-            It is a copy of <span className="mono">{adopted.type}</span>, which is no longer in the family. Its earlier
-            FamManifest is kept{adopted.kept.length ? `, with ${adopted.kept.join(' and ')}` : ''}.
-            {!!adopted.dropped.length && <> Left out: {adopted.dropped.join('; ')}.</>}
+            {candidate.origin ? <>Copy <span className="mono">{adopted.type}</span> from {candidate.origin.name}. </>
+              : <>This copy’s type <span className="mono">{adopted.type}</span> is no longer in the family. </>}
+            Its manifest is kept{adopted.kept.length ? `, with ${adopted.kept.join(' and ')}` : ''}.
+            {!!adopted.dropped.length && <> Studio will leave out {adopted.dropped.join(' and ')}.</>}
           </p>}
           <p className="dim">
             To use another COMP, select it in the network editor.{' '}
@@ -181,7 +188,8 @@ export function NewOperator({ studio, candidate }: { studio: Studio; candidate: 
         </>}
 
         {step === 'add' && <>
-          <p className="lead">Add writes this, and nothing was written before:</p>
+          <p className="lead">Review the operator before adding it to {snap!.family}.</p>
+          {!!adopted?.dropped.length && <p className="warning">Studio will leave out {adopted.dropped.join(' and ')}.</p>}
           <dl className="summary">
             <dt>Operator</dt>
             <dd><span className="mono">{type}</span>{fields.label.trim() && `, shown as ${fields.label.trim()}`}
@@ -204,13 +212,14 @@ export function NewOperator({ studio, candidate }: { studio: Studio; candidate: 
                 {!!missing.length && <span className="warning">, {missing.length} of {candidate.parameters.length} still missing</span>}</dd>
             </>}
             <dt>This COMP</dt>
-            <dd><span className="mono">{candidate.path}</span> stays as a placed copy and gets a FamManifest</dd>
+            <dd><span className="mono">{candidate.path}</span> {candidate.origin
+              ? 'stays in ' + candidate.origin.name + ' unchanged' : 'stays as a placed copy and gets a FamManifest'}</dd>
           </dl>
         </>}
 
         <div className="bar foot">
           {back && <button type="button" className="btn" onClick={() => go(back)}>Back</button>}
-          {step === 'add' ? <button className="btn main">Add operator</button>
+          {step === 'add' ? <button className="btn main" disabled={!!problem}>{candidate.origin ? 'Adopt a copy' : 'Add operator'}</button>
             : <button className="btn main" disabled={!!problem && step !== 'comp'}>Next</button>}
           <button type="button" className="btn" onClick={cancel}>Cancel</button>
           <Status studio={studio} />

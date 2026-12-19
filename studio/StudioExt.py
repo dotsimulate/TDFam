@@ -1,4 +1,4 @@
-"""
+﻿"""
 TDXFam studio: edit the metadata of an operator family.
 
 Point the Family parameter at a family COMP and pulse Open. The panel shows a web page
@@ -7,7 +7,7 @@ a WebSocket on the same port, so the same page also works in a normal browser. A
 reading and writing of the family is in OperatorStore.
 
 From the page: edit, undo, open, compare, promote, previous, remove, editcopy, candidate, newcomp, add,
-               source, download, choosefile, newfamily, migrate, savesettings, manifest, savemanifest, replacement, overwrite,
+               source, download, choosefile, newfamily, migrate, savesettings, manifest, savemanifest, replacement, overwrite, dropchoice,
                follow, link, unlink, update, release, prepare, write, released, showrelease, createhooks, moveoperators,
                unwire, install, releasefolder, refresh, family, locate, paste, copy, ping.
 A refused message answers with a `result` that says what to do, and with a `fix` when one
@@ -321,7 +321,7 @@ class StudioExt:
 			self._promoter(store).MarkBase(copy, master)
 		return copy
 
-	def AddOperator(self, comp, op_type, family=None, as_file=None, manifest=None):
+	def AddOperator(self, comp, op_type, family=None, as_file=None, manifest=None, adopt_from=None):
 		"""
 		Make a COMP from an open network the master of a new operator. Its values become the
 		starting values. The COMP stays in place. By default use the masters COMP if present,
@@ -331,12 +331,14 @@ class StudioExt:
 		          {'label', 'group', 'summary', 'words': 'a, b',
 		           'kept': {parameter: 'both', 'update', 'stub' or 'none'},
 		           'help': {parameter: text}}
+		adopt_from  original family of a foreign master or placed operator. Copies it without changing the source.
 		Nothing is written if one of them is refused. Returns notes.
 		"""
 		store = self._store(family)
 		if as_file is None:
 			as_file = store.ext.operators_comp is None
-		notes = self._promoter(store).AddOperator(op(comp), op_type, as_file, manifest)
+		origin = self._store(adopt_from) if adopt_from is not None else None
+		notes = self._promoter(store).AddOperator(op(comp), op_type, as_file, manifest, origin)
 		self._mastersChanged()
 		return notes
 
@@ -730,7 +732,21 @@ class StudioExt:
 				studio.par.Family = target
 				return [self._snapshot(), {'type': 'selected'}]
 			return [self._candidate(target)]
-		store, _ = self._placed(target)
+		store = self._familyOfMaster(target) or self._placed(target)[0]
+		try:
+			selected = self._store()
+		except refused:
+			selected = None  # opening an installed family is still possible
+		if selected and selected.family != store.family and '<STUB>' not in target.op('FamManifest').tags:
+			return [dict(type='foreign', family=selected.family.path, destination=selected.name, sourceId=target.id,
+			             origin=store.family.path, source=store.name, name=store._type_of(target), path=target.path)]
+		return self._openOperator(store, target)
+
+	def _openOperator(self, store, target):
+		studio = self.ownerComp
+		if target in store._masters():
+			studio.par.Family = store.family
+			return [self._snapshot(), {'type': 'show', 'id': store.RowOf(store._type_of(target)), 'path': ''}]
 		if self._promoter(store).Adoptable(target) is not None:
 			# Its operator was taken out of the family: offer to add it again
 			if studio.par.Family.eval() != store.family:
@@ -779,16 +795,18 @@ class StudioExt:
 				return self._store(family)
 		return None
 
-	def _candidate(self, comp):
+	def _candidate(self, comp, origin=None):
 		store = self._store()
 		promoter = self._promoter(store)
-		suggestion = promoter.CheckNew(comp)
+		suggestion = promoter.CheckNew(comp, origin)
 		folder = store.ext.Properties.get('operators_folder') or ''
 		folder = folder if folder and os.path.isdir(os.path.join(project.folder, folder)) else ''
 		masters = store.ext.operators_comp
 		message = {'type': 'candidate', 'path': comp.path, 'sourceId': comp.id, 'name': suggestion, 'folder': folder,
 		           'family': store.family.path, 'masters': masters.path if masters else ''}
-		adopted = promoter.Adoptable(comp)
+		adopted = promoter.Adoptable(comp, origin)
+		if origin is not None:
+			message['origin'] = promoter.Origin(origin, comp)
 		# What the steps of the page start with. Nothing is written before Add.
 		info = adopted['OpInfo'] if adopted else {}
 		message['fields'] = {field: self._module.shown(field, info) for field in self._module.NEW_FIELDS}
@@ -797,6 +815,8 @@ class StudioExt:
 			info = adopted['OpInfo']
 			kept = ['%d retain rule%s' % (len(adopted['ParRetain']), '' if len(adopted['ParRetain']) == 1 else 's')] if adopted['ParRetain'] else []
 			kept += ['%d shortcut%s' % (len(adopted['Shortcuts']), '' if len(adopted['Shortcuts']) == 1 else 's')] if adopted['Shortcuts'] else []
+			if adopted['StateRetain']:
+				kept.append('retained state')
 			message['adopted'] = {
 				'type': adopted['type'], 'label': str(info.get('op_label', '')), 'group': str(info.get('op_group', '')),
 				'version': str(info.get('op_version', '')), 'kept': kept, 'dropped': adopted['dropped'],
@@ -937,6 +957,22 @@ class StudioExt:
 		self._show(comp)
 		self._send(client, candidate)
 
+	def _onDropchoiceMessage(self, client, message):
+		store = self._store()
+		comp = op(message.get('path', ''))
+		if store.family.path != message.get('family') or comp is None or comp.id != message.get('sourceId'):
+			raise self._module.EditRefused('The family or dropped operator changed. Drop it again.')
+		origin = self._familyOfMaster(comp) or self._placed(comp)[0]
+		if origin.family.path != message.get('origin') or origin.family == store.family:
+			raise self._module.EditRefused('The operator’s original family changed. Drop it again.')
+		if message.get('choice') == 'adopt':
+			self._send(client, self._candidate(comp, origin))
+		elif message.get('choice') == 'open':
+			for answer in self._openOperator(origin, comp):
+				self._send(client, answer)
+		else:
+			raise self._module.EditRefused('Choose Open or Adopt a copy.')
+
 	def _candidateSource(self, message):
 		store = self._store()
 		if message.get('family') != store.family.path:
@@ -944,31 +980,36 @@ class StudioExt:
 		comp = op(message.get('path', ''))
 		if comp is None or message.get('sourceId') != comp.id:
 			raise self._module.EditRefused('The selected COMP changed. Drop it on Studio again.')
-		self._promoter(store).CheckNew(comp)
-		return store, comp
+		promoter, origin = self._promoter(store), None
+		if message.get('origin'):
+			origin = self._familyOfMaster(comp) or self._placed(comp)[0]
+			if promoter.Origin(origin, comp) != message['origin']:
+				raise self._module.EditRefused('The original operator changed. Drop it again to review the new version.')
+		promoter.CheckNew(comp, origin)
+		return store, comp, origin
 
 	def _onReplacementMessage(self, client, message):
-		store, comp = self._candidateSource(message)
+		store, comp, _ = self._candidateSource(message)
 		plan = self._promoter(store).Replacement(comp, message['name'])
 		self._send(client, dict(plan, type='replacement'))
 
 	def _onOverwriteMessage(self, client, message):
-		store, comp = self._candidateSource(message)
+		store, comp, _ = self._candidateSource(message)
 		plan = self._promoter(store).Overwrite(comp, message['name'], message.get('stamp'))
 		self._mastersChanged()
 		self._send(client, {'type': 'show', 'id': store.RowOf(plan['name']), 'path': ''})
 		self._answer(client, 'Replaced %s. Restore the previous version from Copies.' % plan['name'])
 
 	def _onAddMessage(self, client, message):
-		self._candidateSource(message)
+		store, comp, origin = self._candidateSource(message)
 		as_file = message.get('ships') == 'file'
-		notes = self.AddOperator(message['path'], message['name'], as_file=as_file, manifest=message.get('manifest'))
-		store = self._store()
+		notes = self.AddOperator(comp, message['name'], family=store.family, as_file=as_file,
+		                         manifest=message.get('manifest'), adopt_from=origin.family if origin else None)
 		row_id = store.RowOf(message['name'])
 		self._send(client, {'type': 'candidate', 'path': '', 'name': ''})
 		# Its page opens with the COMP as the copy that is worked on
 		for answer in (self._snapshot(), self._describeCopies(store, row_id),
-		               {'type': 'show', 'id': row_id, 'path': message['path'], 'added': True}):
+		               {'type': 'show', 'id': row_id, 'path': '' if origin else comp.path, 'added': True}):
 			self._send(client, answer)
 		self._answer(client, 'Added %s to the family%s.' % (message['name'], ' as a file in its folder' if as_file else ''), notes)
 

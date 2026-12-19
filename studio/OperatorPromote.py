@@ -379,19 +379,24 @@ class OperatorPromote:
 
 # region New operators
 
-	def CheckNew(self, comp):
+	def CheckNew(self, comp, origin=None):
 		"""Raise if a COMP cannot become a new operator. Returns a type name to suggest."""
 		if comp is None or not comp.isCOMP:
 			raise self.refused('Select a COMP in the network editor first.')
 		folder = self.store.ext.Properties.get('operators_folder')
 		if self.store.ext.operators_comp is None and not (folder and os.path.isdir(os.path.join(project.folder, folder))):
 			raise self.refused('Set a valid operator folder or create a masters COMP on %s first.' % self.store.family.path)
+		foreign_master = origin is not None and comp in origin._masters()
+		if origin is not None and (origin.family == self.store.family or self.compare.LINK in comp.storage):
+			raise self.refused('Adopt an independent operator from a different family.')
 		for owner in self.store.layout.protected():
-			if self.store.layout.contains(owner, comp):
+			if self.store.layout.contains(owner, comp) and not foreign_master:
 				raise self.refused('%s is part of a family. Choose a COMP in your own network.' % comp.path)
 			if self.store.layout.contains(comp, owner):
 				raise self.refused('%s contains the family COMP %s.' % (comp.path, owner.path))
-		adopted = self.Adoptable(comp) if comp.op(self.compare.MANIFEST) else None
+		adopted = self.Adoptable(comp, origin) if comp.op(self.compare.MANIFEST) else None
+		if origin is not None and adopted is None:
+			raise self.refused('The original family or manifest changed, or this is a stub. Drop the full operator again.')
 		if comp.op(self.compare.MANIFEST) and adopted is None:
 			raise self.refused('%s is already a placed operator. Drop it on the studio to compare it with its master.' % comp.path)
 		self._check_clone(comp)
@@ -399,16 +404,16 @@ class OperatorPromote:
 			return adopted['type']
 		return re.sub(r'[^a-z0-9_]', '_', tdu.base(comp.name).lower()).strip('_') or 'operator'
 
-	def Adoptable(self, comp):
+	def Adoptable(self, comp, origin=None):
 		"""
-		For a placed copy of an operator that is no longer in this family (removed, or its file
+		For an explicitly selected foreign operator or a placed copy that is no longer in this family (removed, or its file
 		gone): what of its FamManifest still applies, as {'type', 'OpInfo', 'ParRetain', 'Shortcuts',
 		'StateRetain', 'dropped'}. Retain rules for operators that are not inside it any more and
 		shortcuts to parameters it does not have are left out and named in 'dropped'. None for any
 		other COMP.
 		"""
 		manifest = comp.op(self.compare.MANIFEST) if comp is not None and comp.isCOMP else None
-		if manifest is None or '<FAM:%s>' % self.store.name not in manifest.tags or '<STUB>' in manifest.tags:
+		if manifest is None or '<FAM:%s>' % (origin or self.store).name not in manifest.tags or '<STUB>' in manifest.tags:
 			return None
 		read = {}
 		for name in ('OpInfo', 'ParRetain', 'Shortcuts', 'StateRetain'):
@@ -416,10 +421,12 @@ class OperatorPromote:
 			try:
 				value = json.loads(dat.text) if dat is not None and dat.text.strip() else {}
 			except ValueError:
-				value = {}
-			read[name] = value if isinstance(value, dict) else {}
+				raise self.refused('Check the JSON in %s/%s before adopting it.' % (manifest.path, name))
+			if not isinstance(value, dict):
+				raise self.refused('%s/%s must hold a JSON object.' % (manifest.path, name))
+			read[name] = value
 		op_type = str(read['OpInfo'].get('op_type') or self.store._type_of(comp))
-		if self._taken(op_type) or self._taken(op_type.lower()):
+		if origin is None and (self._taken(op_type) or self._taken(op_type.lower())):
 			return None
 		inside = [c.path[len(comp.path) + 1:] for c in comp.findChildren() if c != manifest
 		          and not c.path.startswith(manifest.path + '/')]
@@ -429,12 +436,19 @@ class OperatorPromote:
 				dropped.append('the retain rule for %s, nothing inside matches it' % key)
 				del read['ParRetain'][key]
 		for keys, target in list(read['Shortcuts'].items()):
+			if isinstance(target, dict) and target.get('callback'):
+				continue
 			if comp.par[str(target)] is None:
 				dropped.append('the shortcut %s, %s has no parameter %s' % (keys, comp.name, target))
 				del read['Shortcuts'][keys]
 		for key in ('fam_version', 'op_fam'):      # always the family's own
 			read['OpInfo'].pop(key, None)
 		return dict(read, type=op_type, dropped=dropped)
+
+	def Origin(self, origin, comp):
+		key = [origin.family.id, origin.name, self.store.family.id, self.store.name, self._signature(comp)]
+		return dict(name=origin.name, family=origin.family.path,
+		            stamp=hashlib.sha256(json.dumps(key, sort_keys=True, default=str).encode()).hexdigest())
 
 	def _adopt_manifest(self, new, adopted, op_type):
 		"""Writes what Adoptable kept into the copied FamManifest of the new master, as `op_type`."""
@@ -556,15 +570,15 @@ class OperatorPromote:
 			self._replace(master, new, master.par.opshortcut.eval())
 		return plan
 
-	def AddOperator(self, comp, op_type, as_file=False, answers=None):
+	def AddOperator(self, comp, op_type, as_file=False, answers=None, origin=None):
 		"""
 		Make a COMP the master of a new operator: embedded in the family, or with as_file a .tox
 		in the folder of the family. Its values become the starting values, and the COMP stays
 		where it is as a placed copy. answers: what OperatorStore.WithAnswers takes, and 'help',
-		{parameter: text}. Returns notes.
+		{parameter: text}. With origin, only the new master is changed. Returns notes.
 		"""
-		self.CheckNew(comp)
-		adopted = self.Adoptable(comp)
+		self.CheckNew(comp, origin)
+		adopted = self.Adoptable(comp, origin)
 		answers = answers or {}
 		masters, family, registry = self.store.ext.operators_comp, self.store.family, self.store.registry
 		if not as_file and masters is None:
@@ -590,13 +604,17 @@ class OperatorPromote:
 			holder = op('/sys/quiet').create(baseCOMP, 'studio_new')
 			holder.allowCooking = False
 		new = placed = None
-		earlier = comp.op(self.compare.MANIFEST) if adopted else None
+		earlier = comp.op(self.compare.MANIFEST) if adopted and origin is None else None
 		try:
 			new = self._copy_into(holder or masters, comp, op_type)
-			for par, _, text in helps:      # the copy that stays and the new master
-				par.help = new.par[par.name].help = text
+			new.storage.pop(self.compare.BASE, None)
+			for par, _, text in helps:
+				new.par[par.name].help = text
+				if origin is None:
+					par.help = text
 			if adopted:
 				self._adopt_manifest(new, adopted, op_type)
+			if earlier:
 				earlier.name = self.compare.MANIFEST + '_earlier'      # the copy gets the new one
 			for name in ('opshortcut', 'externaltox'):
 				if new.par[name].eval():
@@ -614,10 +632,11 @@ class OperatorPromote:
 			registry.OpManager._tag_op(family, new, info[0])
 			registry.OpManager._clean_manifest_examples(new.op(self.compare.MANIFEST))
 			registry.CallHook(self.store.name, '_DeployManifest', new, *info)
-			# From now on the COMP in the open network is a placed copy
-			right = max([c.nodeX + c.nodeWidth for c in comp.children], default=-200)
-			placed = comp.copy(new.op(self.compare.MANIFEST), name=self.compare.MANIFEST)
-			placed.nodeX, placed.nodeY = (right // 200 + 2) * 200, 0
+			if origin is None:
+				# A foreign master or placed copy must stay with its original family.
+				right = max([c.nodeX + c.nodeWidth for c in comp.children], default=-200)
+				placed = comp.copy(new.op(self.compare.MANIFEST), name=self.compare.MANIFEST)
+				placed.nodeX, placed.nodeY = (right // 200 + 2) * 200, 0
 			if as_file:
 				# A file has its metadata in the JSON beside it, placing it adds the FamManifest
 				state = new.op(self.compare.MANIFEST + '/StateRetain')
@@ -628,7 +647,8 @@ class OperatorPromote:
 					manifest['StateRetain'] = retained
 				manifest.update({key: value for key, value in (('ParRetain', info[1]), ('Shortcuts', info[2])) if value})
 				self.store.operator_file.add_file(self.store, new, manifest)
-			self.MarkBase(comp, new)
+			if origin is None:
+				self.MarkBase(comp, new)
 			if earlier:
 				earlier.destroy()
 		except Exception:
@@ -638,8 +658,9 @@ class OperatorPromote:
 				placed.destroy()
 			if earlier and earlier.valid:
 				earlier.name = self.compare.MANIFEST
-			for par, before, _ in helps:
-				par.help = before
+			if origin is None:
+				for par, before, _ in helps:
+					par.help = before
 			raise
 		finally:
 			if holder:

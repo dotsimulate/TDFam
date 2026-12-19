@@ -166,6 +166,16 @@ export interface Removal {
 }
 
 /** The selected COMP that can become a new operator. */
+export interface Foreign {
+  path: string;
+  sourceId: number;
+  origin: string;
+  family: string;
+  source: string;
+  destination: string;
+  name: string;
+}
+
 export interface Replacement {
   path: string;
   family: string;
@@ -181,6 +191,7 @@ export interface Replacement {
 export interface Candidate {
   path: string;
   sourceId: number;
+  origin?: { family: string; name: string; stamp: string };
   family: string;
   masters: string;
   name: string;
@@ -357,6 +368,7 @@ const port = new URLSearchParams(location.search).get('port') ?? location.port;
 export function useStudio() {
   const [link, setLink] = useState<Link>('connecting');
   const [snap, setSnap] = useState<Snap | null>(null);
+  const [foreign, setForeign] = useState<Foreign | null>(null);
   const [replacement, setReplacement] = useState<Replacement | null>(null);
   const [parameters, setParameters] = useState<{ id: string; found: Parameters | null } | null>(null);
   const [manifest, setManifest] = useState<Manifest | { id: string; problem: string } | null>(null);
@@ -408,6 +420,7 @@ export function useStudio() {
         if (type === 'snap') {
           if (message.path !== familyPath.current) {
             familyPath.current = message.path;
+            setForeign(null);
             setReplacement(null);
             setCandidate(null);
             setComparison(null);
@@ -452,13 +465,20 @@ export function useStudio() {
           setPlan(null);
           setRelease(null);
           setSelections(n => n + 1);
+        } else if (type === 'foreign') {
+          if (message.family === familyPath.current) {
+            setForeign(message);
+            setNotice(null);
+          }
         } else if (type === 'replacement') {
           if (message.family === familyPath.current) setReplacement(message);
         } else if (type === 'candidate') {
+          setForeign(null);
           setReplacement(null);
           setCandidate(message.path ? message : null);
           if (message.path) setNotice(null);
         } else if (type === 'show') {
+          setForeign(null);
           setReplacement(null);
           setCandidate(null);
           setNotice(null);
@@ -519,7 +539,7 @@ export function useStudio() {
 
   const clearNotice = useCallback(() => setNotice(null), []);
 
-  return { link, snap, source, familyPlan, migrationPlan, selections, answeredRequest, parameters, manifest, copies, release, plan, comparison, setComparison, candidate, setCandidate, replacement, setReplacement, removal, setRemoval, dropped, setDropped, marked, setMarked, notice, clearNotice, answers, send, edit };
+  return { link, snap, source, familyPlan, migrationPlan, selections, answeredRequest, parameters, manifest, copies, release, plan, comparison, setComparison, candidate, setCandidate, foreign, setForeign, replacement, setReplacement, removal, setRemoval, dropped, setDropped, marked, setMarked, notice, clearNotice, answers, send, edit };
 }
 
 export type Studio = ReturnType<typeof useStudio>;
