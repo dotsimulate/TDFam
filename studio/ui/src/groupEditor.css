@@ -10,9 +10,9 @@
   min-width: 0; min-height: 36px; border: 1px solid var(--border);
   border-radius: 6px; padding: 4px; cursor: text;
 }
-.group-members:focus-within { border-color: var(--accent); outline: 1px solid var(--accent); }
+.group-members:has(input:focus) { border-color: var(--accent); outline: 1px solid var(--accent); }
 .group-chip {
-  display: inline-flex; align-items: center; max-width: 100%; gap: 2px;
+  position: relative; display: inline-flex; align-items: center; max-width: 100%; gap: 2px;
   border-radius: 4px; background: var(--hover); border: 1px solid var(--border);
   padding-left: 7px; color: var(--foreground); font-size: 12.5px; cursor: default;
 }
@@ -24,6 +24,29 @@
   color: var(--dim); font-size: 15px; line-height: 23px; cursor: pointer;
 }
 .group-chip button:hover { color: var(--error); background: color-mix(in srgb, var(--error) 10%, transparent); }
+.group-chip[tabindex] { cursor: grab; user-select: none; touch-action: none; scroll-margin-block: 74px; }
+.group-chip[tabindex]:hover { border-color: var(--accent); }
+.group-editor[data-dragging=true] * { cursor: grabbing; }
+.group-chip[tabindex][data-moving=true] {
+  outline: 0; color: var(--dim); background: transparent; border: 1px dashed var(--border);
+}
+.group-members[data-drop=true] {
+  border-color: var(--accent); outline: 1px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+.group-chip[data-insert]::after {
+  content: ''; position: absolute; top: -3px; bottom: -3px; width: 3px;
+  background: var(--accent); border-radius: 2px; pointer-events: none;
+}
+.group-chip[data-insert=before]::after { left: -4.5px; }
+.group-chip[data-insert=after]::after { right: -4.5px; }
+.group-drag-label {
+  position: fixed; z-index: 20; pointer-events: none; user-select: none;
+  padding: 3px 8px; border-radius: 4px;
+  background: var(--background); border: 1px solid var(--accent); color: var(--foreground);
+  font-size: 13px; max-width: min(240px, 100vw - 16px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  box-shadow: 0 3px 10px rgb(0 0 0 / .24);
+}
 .group-editor .group-search {
   display: flex; align-items: center; flex: 1 1 108px; min-width: 0;
   gap: 4px; padding-left: 3px; cursor: text; color: var(--accent);

@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 're
 import { Rows } from './Editors';
 import { groupChoices, groupMembers, moveItem, removeMember,
   type GroupRows, type Layout, type Menu, type MenuItem } from './opCreate';
+import { useMemberDrag, type MemberDrag } from './useMemberDrag';
 import './groupEditor.css';
 
 interface Props {
@@ -15,11 +16,12 @@ interface Props {
 
 export function GroupEditor({ draft, menu, family, onChange, onArrange, onUndo }: Props) {
   const [textMode, setTextMode] = useState(false);
-  return <div className="group-editor">
+  const { panel, events, drag, keyDown } = useMemberDrag(!textMode && !menu.issue, draft, menu, onArrange);
+  return <div className="group-editor" ref={panel} data-dragging={!!drag} {...events}>
     <div className="group-toolbar">
       {menu.issue ? <span className="warning" role="status">{menu.issue}</span> :
         <span className="note">{textMode ? 'Separate operator types with commas.' :
-          'Browse or search by label, type or keyword.'} Groups set in Operator Details take priority.</span>}
+          'Drag to move or reorder. Search by label, type or keyword.'} Groups set in Operator Details take priority.</span>}
       {onUndo && <button type="button" className="link" onClick={onUndo}>Undo move</button>}
       <button type="button" className="link" onClick={() => setTextMode(!textMode)}>
         {textMode ? 'Use picker' : 'Edit as text'}
@@ -37,9 +39,16 @@ export function GroupEditor({ draft, menu, family, onChange, onArrange, onUndo }
           }} />
         {textMode ? <input className="field" value={text} aria-label={'Operator types ' + (i + 1)}
           placeholder="Operator types" onChange={e => update([name, e.target.value])} /> :
-          <GroupOperators index={i} draft={draft} menu={menu} family={family} onArrange={onArrange} />}
+          <GroupOperators index={i} draft={draft} menu={menu} family={family} onArrange={onArrange}
+            drag={drag} onChipKey={keyDown} />}
       </>}
     </Rows>
+    {drag && <span className="group-drag-label" aria-hidden="true" style={{
+      left: drag.x, top: drag.y,
+      transform: `translate(clamp(${8 - drag.x}px, -50%, calc(100vw - ${drag.x + 8}px - 100%)), ${drag.y < 48 ? '14px' : 'calc(-100% - 14px)'})`,
+    }}>
+      {drag.source.label}{drag.source.fixed && !drag.target ? ' · Group locked' : ''}
+    </span>}
   </div>;
 }
 
@@ -50,11 +59,18 @@ function status(item: MenuItem) {
   return 'Ungrouped';
 }
 
-/** TouchDesigner's offscreen browser needs a list drawn inside the page. Search
- * is transient. Only choosing an option or removing a chip changes the draft. */
-function GroupOperators({ index, draft, menu, family, onArrange }: Omit<Props, 'onChange' | 'onUndo'> & { index: number }) {
+interface RowProps extends Omit<Props, 'onChange' | 'onUndo'> {
+  index: number;
+  drag: MemberDrag['drag'];
+  onChipKey: MemberDrag['keyDown'];
+}
+
+/** TouchDesigner's offscreen browser needs a list drawn inside the page.
+ * The search text stays local and is never part of the saved mapping. */
+function GroupOperators({ index, draft, menu, family, onArrange, drag, onChipKey }: RowProps) {
   const [name, text] = draft.groups[index];
   const members = groupMembers(text, menu);
+  const target = drag?.target?.row === index ? drag.target : undefined;
   const [query, setQuery] = useState<string | null>(null);
   const [cursor, setCursor] = useState('');
   const input = useRef<HTMLInputElement>(null);
@@ -136,17 +152,26 @@ function GroupOperators({ index, draft, menu, family, onArrange }: Omit<Props, '
     }
   }
 
-  return <div className="group-members" onMouseDown={e => {
+  return <div className="group-members" data-member-row={index} data-drop={!!target} onMouseDown={e => {
     if (!menu.issue && e.target === e.currentTarget) { e.preventDefault(); input.current?.focus(); search(''); }
   }}>
-    {members.map(member => {
+    {members.map((member, i) => {
       const { item, key } = member;
       const fixed = item?.op.group;
       const reason = !item ? 'Not loaded' : fixed ? 'Group set in Operator Details · ' + fixed :
         item.hidden || item.disabled;
       const label = item?.label || key;
+      const moving = drag?.source.row === index && drag.source.key === key;
+      const edge = target && target.slot === i + Number(target.after) ? (target.after ? 'after' : 'before') : undefined;
+      const hint = menu.issue ? '' : fixed ? 'Drag to reorder · Alt + ← or →' :
+        'Drag or use Alt + ← → to reorder, Alt + ↑ ↓ to move between groups';
       return <span className={'group-chip' + (reason ? ' flagged' : '')} key={key}
-        title={[label, ...member.keys, reason].filter(Boolean).join(' · ')}>
+        role="group" aria-label={label + ' in ' + name} tabIndex={menu.issue ? undefined : 0}
+        aria-keyshortcuts={menu.issue ? undefined : fixed ? 'Alt+ArrowLeft Alt+ArrowRight' :
+          'Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown'}
+        data-chip={key} data-fixed={!!fixed} data-moving={moving} data-insert={edge}
+        onKeyDown={e => onChipKey(e, index, key, i)}
+        title={[label, ...member.keys, reason, hint].filter(Boolean).join(' · ')}>
         <span>{label}</span>
         {fixed && fixed === name ?
           <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5"
@@ -160,7 +185,8 @@ function GroupOperators({ index, draft, menu, family, onArrange }: Omit<Props, '
     <label className="group-search">
       <span aria-hidden="true">+</span>
       <input ref={input} type="text" role="combobox" aria-label={'Add operator to ' + (name || 'group ' + (index + 1))}
-        placeholder={open ? 'Search…' : 'Add operator'} autoComplete="off" spellCheck={false} disabled={!!menu.issue}
+        placeholder={open ? 'Search…' : target && !members.length ? 'Drop here' : 'Add operator'}
+        autoComplete="off" spellCheck={false} disabled={!!menu.issue}
         aria-expanded={open} aria-controls={open ? listId : undefined} aria-autocomplete="list"
         aria-activedescendant={active >= 0 ? listId + '-' + active : undefined}
         value={query ?? ''} onChange={e => search(e.target.value)} onKeyDown={keyDown}

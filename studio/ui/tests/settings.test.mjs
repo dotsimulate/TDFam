@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { act } from 'react-test-renderer';
-import { component, mount, textOf } from './components.mjs';
+import { component, exportsOf, mount, textOf } from './components.mjs';
 
 const FamilySettings = component('FamilySettings');
+const { chipGap } = exportsOf('useMemberDrag.ts');
 
 function setup() {
   const sent = [];
@@ -171,6 +172,61 @@ test('a blank or duplicate group needs a distinct name before picking an operato
   p.choose('Low');
   view.click('Save family settings');
   assert.deepEqual(sent[0].config.tables.group_mapping, { Basic: ['simple'], Filters: [], Utilities: ['low'] });
+  view.close();
+});
+
+test('drop markers follow the nearest line and identify both sides of a wrap as the same gap', () => {
+  const box = (left, top, width) => ({ left, top, width, height: 24 });
+  const chips = [box(8, 8, 70), box(82, 8, 90), box(8, 36, 110), box(122, 36, 80)];
+  assert.deepEqual(chipGap([], 90, 8), { slot: 0, after: false });
+  assert.deepEqual(chipGap(chips, 6, 8), { slot: 0, after: false });
+  assert.deepEqual(chipGap(chips, 65, 27), { slot: 1, after: false });
+  assert.deepEqual(chipGap(chips, 230, 33), { slot: 2, after: true });
+  assert.deepEqual(chipGap(chips, 9, 35), { slot: 2, after: false });
+  assert.deepEqual(chipGap(chips, 108, 48), { slot: 3, after: false });
+  assert.deepEqual(chipGap(chips, 200, 61), { slot: 4, after: true });
+});
+
+test('chip keyboard moves follow the mapping, preview, manual sort, undo stack and save path', () => {
+  const { view, studio, live, sent, field } = preview();
+  live.config.tables.group_mapping.Basic.push('future', 'high');
+  live.config.tables.group_mapping.Fixed = ['extra'];
+  studio.snap.operators[2].menu = { key: 'high', name: 'high_op', label: 'High', category: '' };
+  view.update({ studio, live });
+  const press = (key, direction) => {
+    const chip = field({ 'data-chip': key });
+    act(() => chip.props.onKeyDown({ key: 'Arrow' + direction, altKey: true, nativeEvent: {},
+      target: chip, currentTarget: chip, preventDefault() {}, stopPropagation() {} }));
+  };
+  const chips = row => field({ 'data-member-row': row }).findAll(node => !!node.props['data-chip'])
+    .map(node => node.props['data-chip']);
+  const sort = () => field({ 'aria-label': 'Sort within groups' }).props.value;
+  press('extra', 'Up');
+  press('simple', 'Left');
+  assert.ok(view.button('Save family settings').props.disabled);
+  press('simple', 'Right');
+  assert.deepEqual(chips(0), ['future', 'simple', 'high']);
+  assert.equal(sort(), 'custom');
+  view.click('Undo move');
+  assert.equal(sort(), 'alphabetical');
+  assert.ok(view.button('Save family settings').props.disabled);
+  press('low', 'Up');
+  press('low', 'Left');
+  assert.deepEqual(chips(0), ['simple', 'future', 'low', 'high']);
+  assert.deepEqual(field({ 'data-group': 'Basic' }).findAll(node => !!node.props['data-op-id']).map(textOf),
+    ['Simple', 'Low', 'High']);
+  assert.deepEqual(chips(1), []);
+  view.click('Hide preview');
+  press('high', 'Down');
+  assert.deepEqual(chips(1), ['high']);
+  view.click('Undo move');
+  assert.deepEqual(chips(1), []);
+  assert.equal(sent.length, 0);
+  view.click('Save family settings');
+  assert.equal(sent[0].config.settings.sort_within_group, 'custom');
+  assert.deepEqual(sent[0].config.tables.group_mapping, {
+    Basic: ['simple', 'future', 'low', 'high', 'high_op'], Filters: [], Fixed: ['extra'],
+  });
   view.close();
 });
 
