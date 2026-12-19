@@ -28,6 +28,16 @@ labels, groups and menu settings. **Labels** and **Compatibility** also show
 the preview by default. Choose **OP Create preview** on any other settings tab.
 Changing an operator source takes effect after you save.
 
+- Click **+ Add operator** in a group to browse the family. To narrow the list,
+  type a label, operator type, internal name or keyword. Click a result or use
+  the arrow keys and Enter. **Move from** shows which group an operator will
+  leave. The list stays open for more choices. Escape closes it. When you
+  name a new group, press Enter to open its picker.
+- Click **×** beside a label to remove its mapping. The operator stays in the
+  family and follows its folder or the ungrouped settings. A lock marks a
+  group set in **Operator Details**.
+- Choose **Edit as text** to paste comma-separated types, including operators
+  that are not loaded. **Use picker** switches back.
 - Drag a group header or use its arrows to move the column. Empty columns are
   drop targets in the editor. The live dialog skips them.
 - Drag an operator into a column, or click it and choose **Group → New group…**
@@ -50,8 +60,8 @@ An operator’s own `OpInfo.op_group` takes priority. You can reorder it within
 that group. To change the group, follow **Operator Details** and edit or clear
 its Group field. Save or discard a draft first so it is safe to leave Settings.
 
-**Undo move** reverses consecutive preview edits. Direct form edits, imports
-and saves start a new undo history. Choose **Save family settings** to apply
+**Undo move** reverses consecutive picker and preview edits. Other form edits,
+imports and saves start a new undo history. Choose **Save family settings** to apply
 the draft, or **Discard changes** to drop it. The preview uses the same
 configuration as [JSON import and export](#json-importexport).
 
@@ -79,7 +89,7 @@ Controls default operator grouping and optional custom sort order.
 
 The registry looks up membership by operator type and custom order by
 `op_name`. If they differ, a manual reorder can put both names in the
-same column. They refer to one operator in the preview and live dialog.
+same column. They refer to one operator in the picker, preview and live dialog.
 
 Example:
 
