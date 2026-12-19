@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { matches, menuSort, moveColumn, moveItem, type Layout, type Menu, type MenuItem, type Platform } from './opCreate';
 import { PreviewActions, type ActionTarget } from './PreviewActions';
 import { PreviewEditor, type PreviewSession } from './PreviewEditor';
+import { RenameType } from './RenameType';
 import { Select } from './Select';
 import { useMenuDrag } from './useMenuDrag';
 import type { FamilyValues, Studio } from './studio';
@@ -43,6 +44,7 @@ export function OpCreatePreview({ studio, familyDirty, menu, draft, platform, on
   const [selected, select] = useState('');
   const [popup, setPopup] = useState<ActionTarget | null>(null);
   const [editor, setEditor] = useState<PreviewSession | null>(null);
+  const [renaming, setRenaming] = useState(false);
   const restoreFocus = useRef(false);
   const field = useRef<HTMLInputElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -68,6 +70,23 @@ export function OpCreatePreview({ studio, familyDirty, menu, draft, platform, on
   const editLabel = chosen?.op.locked ? 'View operator' : 'Edit operator';
   const locateLabel = chosen?.op.source === 'embedded' ? 'Show in TouchDesigner' : 'Show the file';
   const locate = () => chosen && studio.send({ type: 'locate', id: chosen.op.id });
+
+  const renamed = studio.snap?.renamed;
+  useLayoutEffect(() => {
+    if (!renamed) return;
+    const follow = (id: string) => id === renamed.oldId ? renamed.id : id;
+    setEditor(value => value && ({ ...value, id: follow(value.id), order: value.order.map(follow) }));
+    if (selected !== renamed.oldId) return;
+    const item = menu.items.find(entry => entry.op.id === renamed.id);
+    setRenaming(false);
+    setPopup(null);
+    setHover('');
+    select(renamed.id);
+    if (item?.hidden) setShowHidden(true);
+    if (item && searching && !matches(item, query, family)) setQuery('');
+    returning.current = item;
+    restoreFocus.current = !editor && (renaming || document.activeElement === document.body);
+  }, [renamed]);
 
   function actionsFor(id: string, opener: HTMLElement, point?: ActionTarget['point']) {
     select(id);
@@ -102,7 +121,9 @@ export function OpCreatePreview({ studio, familyDirty, menu, draft, platform, on
       if (popup.id !== chosen?.op.id) setPopup(null);
       return;
     }
-    if (editor || document.activeElement?.closest('.group-editor')) return;
+    // Wait for selection to catch up with a renamed row before restoring keyboard focus.
+    if (editor || renaming || (renamed?.oldId === selected && renamed.id !== selected) ||
+      document.activeElement?.closest('.group-editor')) return;
     // Clicking Back can blur a field before its edit reaches TouchDesigner.
     // Follow this operator through that reply until the user types a new query.
     if (selected && selected === returning.current?.op.id && !chosen) {
@@ -123,7 +144,7 @@ export function OpCreatePreview({ studio, familyDirty, menu, draft, platform, on
       (entry ?? field.current)?.focus({ preventScroll: true });
     }
     if (selected) entry?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, [editor, selected, chosen?.group, position, query, showHidden]);
+  }, [editor, renaming, selected, chosen?.group, position, query, showHidden, renamed]);
 
   function move(item: MenuItem, group: string, index?: number) {
     const patch = moveItem(draft, menu, item, group, index);
@@ -287,6 +308,7 @@ export function OpCreatePreview({ studio, familyDirty, menu, draft, platform, on
       { label: 'Parameters', run: () => edit(chosen, 'parameters'), disabled: !connected },
       { label: 'Shortcuts & state', run: () => edit(chosen, 'manifest'), disabled: !connected },
       { label: 'Copies', run: () => edit(chosen, 'copies'), disabled: !connected },
+      ...(studio.snap?.canRename ? [{ label: 'Rename type…', run: () => setRenaming(true), disabled: !connected }] : []),
       { label: locateLabel, run: locate, disabled: !connected, divider: true },
       { label: 'Copy operator type', run: () => studio.send({ type: 'copy', text: chosen.op.type }), disabled: !connected },
       { label: rule < 0 ? 'Add compatibility rule' : 'Edit compatibility rule', run: () => onRule(chosen.name, rule), divider: true },
@@ -334,7 +356,9 @@ export function OpCreatePreview({ studio, familyDirty, menu, draft, platform, on
     {!searching && !menu.issue && sort !== 'custom' && named.some(col => col.items.length > 1) &&
       <p className="note">Moving a row switches sorting to Order in Groups for the whole family.</p>}
   </div>}
-  {editor && <PreviewEditor studio={studio} menu={menu} familyDirty={familyDirty} session={editor}
+  {renaming && chosen && <RenameType studio={studio} operator={chosen.op} draft={familyDirty ? draft : undefined}
+    onClose={() => setRenaming(false)} />}
+  {editor && <PreviewEditor studio={studio} menu={menu} familyDirty={familyDirty} draft={familyDirty ? draft : undefined} session={editor}
     onStep={id => { select(id); setEditor({ ...editor, id }); }} onClose={closeEditor} />}
   </>;
 }

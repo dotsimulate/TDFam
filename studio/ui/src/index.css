@@ -292,6 +292,31 @@ summary { cursor: pointer; margin-top: 14px; }
 .studio-dialog .lead { max-width: 66ch; }
 .studio-dialog .mono, .connection .mono, .title .mono, .title h2 { overflow-wrap: anywhere; min-width: 0; }
 .studio-dialog .btn { white-space: normal; overflow-wrap: anywhere; }
+.rename-pair {
+  display: flex; align-items: baseline; flex-wrap: wrap; gap: 5px 12px;
+  padding: 10px 12px; background: var(--hover); border-radius: 6px; margin-block: 4px 16px;
+}
+.rename-pair strong { font-size: 15px; }
+.rename-pair strong + span { color: var(--dim); }
+.rename-pair strong + span + strong { color: var(--accent); }
+.rename-type .field { display: block; margin-top: 6px; font-size: 14px; }
+.rename-type .note { margin-block: 8px; }
+.rename-type .warning { font-size: 13px; }
+.rename-impact { max-height: 40vh; overflow-y: auto; overscroll-behavior: contain; }
+.rename-impact > * { padding-block: 6px; border-bottom: 1px solid var(--border); }
+.rename-impact > :first-child { padding-top: 0; }
+.rename-impact summary { margin: 0; padding: 0; }
+.rename-impact details .mono { padding: 4px 0 0 16px; }
+.rename-impact .mono { color: var(--dim); }
+.rename-type .actions {
+  position: sticky; bottom: -20px; margin-bottom: -20px; padding: 6px 0 20px; box-shadow: 0 -7px 7px var(--background);
+  background: var(--background);
+}
+@media (max-width: 520px), (max-height: 640px) {
+  .studio-dialog:has(> .rename-type) { width: min(660px, 100vw - 16px); max-height: calc(100vh - 16px); padding: 12px; }
+  .rename-type .actions { bottom: -12px; margin-bottom: -12px; padding-bottom: 12px; }
+  .rename-impact { max-height: none; overflow: visible; }
+}
 .editor-row :is(input, textarea), .settings-editor input { scroll-margin-block: 74px; }
 .review-overwrite { margin-top: 6px; }
 .json-editor { resize: vertical; max-height: 52vh; tab-size: 2; }

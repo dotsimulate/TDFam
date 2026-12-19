@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Modal } from './Editors';
 import type { ManifestState } from './OperatorManifest';
 import { OperatorPage, type Tab } from './OperatorPage';
-import type { Menu } from './opCreate';
+import type { Layout, Menu } from './opCreate';
 import type { Studio } from './studio';
 
 export interface PreviewSession {
@@ -17,13 +17,14 @@ interface Props {
   menu: Menu;
   session: PreviewSession;
   familyDirty: boolean;
+  draft?: Layout;
   onStep: (id: string) => void;
   onClose: () => void;
 }
 
 /** Keep Settings and the preview mounted. Operator writes go through the same
  * editor as the Operators page and never submit the family settings draft. */
-export function PreviewEditor({ studio, menu, session, familyDirty, onStep, onClose }: Props) {
+export function PreviewEditor({ studio, menu, session, familyDirty, draft, onStep, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [tab, setTab] = useState(session.tab);
   const [manifest, setManifest] = useState<ManifestState>('clean');
@@ -65,7 +66,7 @@ export function PreviewEditor({ studio, menu, session, familyDirty, onStep, onCl
     {/* Keep Previous and Next focused across steps. Operator-specific fields are keyed inside OperatorPage. */}
     {item ? <OperatorPage studio={studio} operator={item.op}
       tab={tab} setTab={setTab} onStep={leave} onBack={() => leave(0)}
-      preview={{ groups, inherited: item.mapped || item.category, dirty: familyDirty, position: index + 1,
+      preview={{ groups, inherited: item.mapped || item.category, dirty: familyDirty, draft, position: index + 1,
         count: order.length, saving: manifest === 'saving', onManifestState: setManifest }} /> : <>
       <p role="status">This operator is no longer in the family.</p>
       <button className="btn" type="button" onClick={onClose}>Back to preview</button>

@@ -33,6 +33,19 @@ export interface Column {
 
 export const splitTypes = (text: string) => text.split(/[,\n]/).map(s => s.trim()).filter(Boolean);
 const normal = (s: string) => s.toLowerCase().replace(/ /g, '_');
+export function usesType(layout: Layout, name: string) {
+  return layout.groups.some(([, text]) => splitTypes(text).some(key => normal(key) === normal(name))) ||
+    layout.systems.some(([key]) => normal(key.trim()) === normal(name));
+}
+
+/** Match whole type tokens, leaving group names, other operators and label replacements alone. */
+export function renamedLayout<T extends Layout>(layout: T, from: string, to: string): T {
+  const replace = (key: string) => normal(key.trim()) === normal(from) ? key.replace(key.trim(), to) : key;
+  return { ...layout,
+    groups: layout.groups.map(([group, text]) => [group, text.replace(/[^,\n]+/g, replace)]),
+    systems: layout.systems.map(([key, flags]) => [replace(key), flags]),
+  };
+}
 const compare = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
 
 /** Mirror GetMasterOps, fam_create_callback and the registry's fam_script_callbacks.

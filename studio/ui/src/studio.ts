@@ -331,7 +331,30 @@ export interface CallbackTarget {
   templates?: Record<CallbackKind, string>;
 }
 
+interface Rename {
+  id: string;
+  from: string;
+  to: string;
+}
+
+export interface RenamePlan extends Rename {
+  request: string;
+  stamp: string;
+  path: string;
+  masters: { path: string; name: string }[];
+  previous: boolean;
+  copies: string[];
+  stubs: string[];
+  files: { path: string; target: string }[];
+  repack: string[];
+  groups: number;
+  rules: number;
+  shortcuts: number;
+}
+
 export interface Snap {
+  canRename?: boolean;
+  renamed?: Rename & { oldId: string; settingsBefore: string | null };
   platform?: 'windows' | 'mac';
   families: string[];
   choices: { name: string; path: string; legacy: boolean; installed: boolean }[];
@@ -402,6 +425,7 @@ export function useStudio() {
   const [source, setSource] = useState<Source | null>(null);
   const [familyPlan, setFamilyPlan] = useState<FamilyPlan | null>(null);
   const [migrationPlan, setMigrationPlan] = useState<MigrationPlan | null>(null);
+  const [renamePlan, setRenamePlan] = useState<RenamePlan | null>(null);
   const [selections, setSelections] = useState(0);
   const [answeredRequest, setAnsweredRequest] = useState('');
   const familyPath = useRef('');
@@ -456,6 +480,17 @@ export function useStudio() {
             setPlan(null);
             setFamilyPlan(null);
             setMigrationPlan(null);
+            setRenamePlan(null);
+          } else if (message.renamed) {
+            const { oldId } = message.renamed;
+            setRenamePlan(null);
+            setParameters(value => value?.id === oldId ? null : value);
+            setManifest(value => value?.id === oldId ? null : value);
+            setCopies(value => value?.id === oldId ? null : value);
+            setComparison(null);
+            setRemoval(null);
+            setReplacement(null);
+            setPlan(null);
           }
           setSnap(message);
           setLink('open');
@@ -479,6 +514,8 @@ export function useStudio() {
           setFamilyPlan(message);
         } else if (type === 'migrationplan') {
           setMigrationPlan(message);
+        } else if (type === 'renameplan') {
+          if (message.path === familyPath.current) setRenamePlan(message);
         } else if (type === 'familymade' || type === 'selected') {
           setFamilyPlan(null);
           setMigrationPlan(null);
@@ -561,7 +598,7 @@ export function useStudio() {
 
   const clearNotice = useCallback(() => setNotice(null), []);
 
-  return { link, snap, source, familyPlan, migrationPlan, selections, answeredRequest, parameters, manifest, copies, release, plan, comparison, setComparison, candidate, setCandidate, foreign, setForeign, replacement, setReplacement, removal, setRemoval, dropped, setDropped, marked, setMarked, notice, clearNotice, answers, send, edit };
+  return { link, snap, source, familyPlan, migrationPlan, renamePlan, selections, answeredRequest, parameters, manifest, copies, release, plan, comparison, setComparison, candidate, setCandidate, foreign, setForeign, replacement, setReplacement, removal, setRemoval, dropped, setDropped, marked, setMarked, notice, clearNotice, answers, send, edit };
 }
 
 export type Studio = ReturnType<typeof useStudio>;

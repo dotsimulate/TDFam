@@ -4,7 +4,7 @@ import { JsonEditor, Modal, Rows, object, unique, useDraft } from './Editors';
 import { GroupEditor } from './GroupEditor';
 import { COLORS, nameProblem, rgb } from './NewFamily';
 import { OpCreatePreview } from './OpCreatePreview';
-import { buildMenu, menuSort, splitTypes, type Platform } from './opCreate';
+import { buildMenu, menuSort, renamedLayout, splitTypes, usesType, type Platform } from './opCreate';
 import { Select } from './Select';
 import type { Compatibility, FamilyConfig, FamilyValues, MenuEntry, Settings, Studio } from './studio';
 
@@ -105,6 +105,20 @@ export function FamilySettings({ studio, live }: { studio: Studio; live: Setting
   // Only consecutive group and preview gestures are undoable here. A raw edit, reload,
   // JSON import or successful save replaces the draft and invalidates the stack.
   const canUndo = moves.length > 0 && moves[moves.length - 1].after === data;
+  const renamed = studio.snap?.renamed;
+  useLayoutEffect(() => {
+    if (!renamed || !edit.dirty || renamed.settingsBefore !== base.stamp) return;
+    // A rename made elsewhere may target a name already in this draft. Keep the conflict visible.
+    if (usesType(data, renamed.to)) return;
+    const updated = new Map<Form, Form>();
+    const follow = (value: Form) => {
+      if (!updated.has(value)) updated.set(value, renamedLayout(value, renamed.from, renamed.to));
+      return updated.get(value)!;
+    };
+    edit.rebase(follow(data), live);
+    // The local Undo button uses reference equality to recognize consecutive drag operations.
+    if (canUndo) setMoves(moves.map(({ before, after }) => ({ before: before && follow(before), after: follow(after) })));
+  }, [renamed]);
   const arrange = (patch: Partial<Form>) => {
     const after = { ...data, ...patch };
     setMoves([...(canUndo ? moves.slice(-19) : []), { before: edit.dirty ? data : null, after }]);

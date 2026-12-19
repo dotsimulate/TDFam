@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import { OperatorPage, type Tab } from './OperatorPage';
 import { FamilySettings } from './FamilySettings';
 import { ForeignDrop } from './ForeignDrop';
@@ -43,6 +43,13 @@ export function App() {
     setFilter('all');
     setQuery('');
   }, [studio.selections]);
+
+  const renamed = snap?.renamed;
+  useLayoutEffect(() => {
+    if (!renamed || openId !== renamed.oldId) return;
+    history.replaceState({ ...history.state, open: renamed.id }, '');
+    setOpenId(renamed.id);
+  }, [renamed]);
 
   // The browser's Back button leaves an operator
   useEffect(() => {
@@ -109,7 +116,7 @@ export function App() {
   const text = query.trim().toLowerCase();
   const shown = snap.operators.filter(o => FILTERS[filter][1](o) && (!text ||
     [o.type, o.label || o.derivedLabel, o.group || o.derivedGroup, o.words, o.summary].join(' ').toLowerCase().includes(text)));
-  const current = snap.operators.find(o => o.id === openId);
+  const current = snap.operators.find(o => o.id === (renamed?.oldId === openId ? renamed.id : openId));
 
   const step = (by: number) => {
     const list = shown.length ? shown : snap.operators;

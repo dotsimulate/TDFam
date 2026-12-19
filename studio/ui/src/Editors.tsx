@@ -107,7 +107,8 @@ export function useDraft<T extends { stamp: string }, D>(studio: Studio, live: T
     }
   }, [studio.link, studio.answeredRequest, request, studio.notice]);
 
-  const change = (value: D, origin = base) => { setDraft({ base: origin, value }); setError(''); studio.clearNotice(); };
+  const rebase = (value: D, origin: T) => setDraft({ base: origin, value });
+  const change = (value: D, origin = base) => { rebase(value, origin); setError(''); studio.clearNotice(); };
   const submit = (message: object) => {
     if (busy || stale || !draft) return;
     const id = `${Date.now()}-${base.stamp}`;
@@ -126,5 +127,5 @@ export function useDraft<T extends { stamp: string }, D>(studio: Studio, live: T
       <Status studio={studio} />
     </div>
   </div>;
-  return { value: draft?.value ?? convert(base), base, change, reset, submit, actions, busy, dirty: !!draft, setError };
+  return { value: draft?.value ?? convert(base), base, change, rebase, reset, submit, actions, busy, dirty: !!draft, setError };
 }

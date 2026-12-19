@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Cell } from './Cell';
 import { Copies } from './Copies';
 import { FileLamp } from './FileLamp';
 import { OperatorManifest, type ManifestState } from './OperatorManifest';
+import { RenameType } from './RenameType';
+import type { Layout } from './opCreate';
 import { Select } from './Select';
 import { Status } from './Status';
 import type { Field, Kept, Operator, Parameter, Studio } from './studio';
@@ -36,6 +38,7 @@ interface Props {
     groups: string[];
     inherited: string;
     dirty: boolean;
+    draft?: Layout;
     position: number;
     count: number;
     saving: boolean;
@@ -45,6 +48,16 @@ interface Props {
 
 export function OperatorPage({ studio, operator: o, onBack, onStep, tab: chosen, setTab, preview }: Props) {
   const { parameters, answers, edit, send, link, marked, setMarked, copies, dropped } = studio;
+  const [renaming, setRenaming] = useState(false);
+  const [rules, setRules] = useState<ManifestState>('clean');
+  const reportRules = useCallback((state: ManifestState) => {
+    setRules(state);
+    preview?.onManifestState(state);
+  }, [preview?.onManifestState]);
+  useLayoutEffect(() => {
+    setRenaming(false);
+    reportRules('clean');
+  }, [o.id, o.type, reportRules]);
 
   // Also after every answer, because an undo can change anything on this page
   useEffect(() => {
@@ -161,11 +174,20 @@ export function OperatorPage({ studio, operator: o, onBack, onStep, tab: chosen,
       <div className="title">
         <h2>{o.label || o.derivedLabel}</h2>
         <span className="mono dim">{o.type}</span>
+        {studio.snap!.canRename && <button className="link" type="button" disabled={link !== 'open' || rules !== 'clean'}
+          onClick={() => setRenaming(true)}>Rename type…</button>}
         <span className="dim">{SOURCE[o.source]}{o.version && `, version ${o.version}`}</span>
         <button className="link" disabled={link !== 'open'} onClick={() => send({ type: 'locate', id: o.id })}>
           {o.source === 'embedded' ? 'Show in TouchDesigner' : 'Show the file'}
         </button>
       </div>
+      {renaming && <RenameType studio={studio} operator={o} draft={preview?.draft} onClose={() => setRenaming(false)} />}
+      {studio.snap!.canRename && rules === 'dirty' && <p className="note">
+        Save or discard your Shortcuts &amp; state changes before renaming this type.
+      </p>}
+      {studio.snap!.canRename === false && <p className="note">
+        Run <code>scripts/migrations/studio_rename.py</code> to enable type renaming.
+      </p>}
       {o.locked && <p className="warning">{o.locked}</p>}
       {o.fileStatus && <p className="note"><FileLamp status={o.fileStatus} detail /></p>}
       {o.problems.filter(([level]) => level === 'error').map(([level, text]) => <p key={text} className={level}>{text}</p>)}
@@ -203,7 +225,7 @@ export function OperatorPage({ studio, operator: o, onBack, onStep, tab: chosen,
       <div {...panel('manifest')}>
         {!manifest ? <p className="dim">Reading the manifest…</p>
           : 'problem' in manifest ? <p className="error">{manifest.problem}</p>
-          : <OperatorManifest key={o.id} studio={studio} live={manifest} onState={preview?.onManifestState} />}
+          : <OperatorManifest key={o.id} studio={studio} live={manifest} onState={reportRules} />}
       </div>
 
       <div {...panel('copies')}>

@@ -505,6 +505,99 @@ function actions(view, type) {
   };
 }
 
+function renamedPreview(ctx, from = 'simple', to = 'synth', settingsBefore = ctx.live.stamp) {
+  const { view, studio, live } = ctx;
+  const id = 'embedded:' + to, oldId = 'embedded:' + from;
+  const next = structuredClone(live);
+  next.stamp = 'after-' + to;
+  const tables = next.config.tables;
+  tables.group_mapping.Basic = [to];
+  tables.os_incompatible = { [to]: tables.os_incompatible[from] };
+  studio.snap = { ...studio.snap, renamed: { oldId, id, from, to, settingsBefore },
+    operators: studio.snap.operators.map(op => op.id === oldId ? { ...op, id, type: to } : op) };
+  view.update({ studio, live: next });
+  ctx.live = next;
+}
+
+test('right-click rename keeps the draft, compatibility rule, manual order and local move history', () => {
+  const ctx = preview();
+  const { view, studio, field, sent, live } = ctx;
+  studio.snap.canRename = true;
+  studio.snap.family = 'Wave';
+  view.update({ studio, live });
+  view.click('Mac');
+  act(() => field({ 'aria-label': 'Move Filters left' }).props.onClick());
+  act(() => field({ 'aria-label': 'Move Basic left' }).props.onClick());
+  actions(view, 'simple').click('Rename type…');
+  const input = view.root.findByType('form').findByType('input');
+  act(() => input.props.onChange({ target: { value: 'synth' } }));
+  act(() => view.root.findByType('form').props.onSubmit({ preventDefault() {} }));
+  studio.renamePlan = { ...sent[0], stamp: 'rename-check', masters: [], copies: [], stubs: [], files: [],
+    repack: [], groups: 1, rules: 1, shortcuts: 0 };
+  view.update({ studio, live });
+  view.click('Rename type');
+  assert.equal(sent.at(-1).stamp, 'rename-check');
+  assert.ok(sent.every(m => m.type === 'rename'));
+  renamedPreview(ctx);
+  assert.equal(field({ 'aria-label': 'Select synth' }).props['aria-pressed'], true);
+  assert.equal(view.button('Mac').props['aria-pressed'], true);
+  assert.equal(view.button('Rename type'), undefined);
+  assert.equal(field({ 'data-chip': 'synth' }).props['data-chip'], 'synth');
+  view.click('Undo move');
+  assert.equal(field({ 'aria-label': 'Group 1' }).props.value, 'Filters');
+  view.click('Save family settings');
+  const save = sent.at(-1);
+  assert.equal(save.stamp, 'after-synth');
+  assert.deepEqual(save.config.tables.group_mapping, { Filters: ['low'], Basic: ['synth'] });
+  assert.deepEqual(save.config.tables.os_incompatible, { synth: { windows: 1, mac: 0, exclude: 0 } });
+  assert.equal(save.config.settings.my_custom_key, 'custom');
+  view.close();
+});
+
+test('an open preview editor follows renames and TD undo through Previous and Next', () => {
+  const ctx = preview();
+  const { view, studio, field, sent } = ctx;
+  studio.snap.canRename = true;
+  view.click('Simple');
+  view.click('Edit operator');
+  view.click('Rename type…');
+  assert.ok(view.button('Review rename'));
+  renamedPreview(ctx);
+  assert.equal(view.button('Review rename'), undefined);
+  assert.ok(field({ 'aria-label': 'Operator synth' }));
+  assert.equal(sent.at(-1).id, 'embedded:synth');
+  view.click('Next');
+  assert.ok(field({ 'aria-label': 'Operator low' }));
+  view.click('Previous');
+  assert.ok(field({ 'aria-label': 'Operator synth' }));
+  renamedPreview(ctx, 'synth', 'simple');
+  assert.ok(field({ 'aria-label': 'Operator simple' }));
+  view.click('← Back to preview');
+  assert.equal(field({ 'aria-label': 'Select simple' }).props['aria-pressed'], true);
+  assert.ok(view.button('Save family settings').props.disabled);
+  view.close();
+});
+
+test('rename clears only searches that hide the selected type and keeps an unrelated callback conflict stale', () => {
+  const ctx = preview();
+  const { view, studio, live, field, type } = ctx;
+  studio.snap.operators[0].label = 'Lead';
+  view.update({ studio, live });
+  act(() => field({ 'aria-label': 'Move Filters left' }).props.onClick());
+  const search = { 'aria-label': 'Search OP Create' };
+  type(search, 'simple');
+  view.click('Lead');
+  renamedPreview(ctx, 'simple', 'synth', 'changed-by-callback');
+  assert.equal(field(search).props.value, '');
+  assert.equal(view.button('Lead').props['aria-pressed'], true);
+  assert.ok(view.button('Save family settings').props.disabled);
+  assert.ok(textOf(view.root).includes('This data changed in TouchDesigner'));
+  type(search, 'lead');
+  renamedPreview(ctx, 'synth', 'simple');
+  assert.equal(field(search).props.value, 'lead');
+  view.close();
+});
+
 test('right-click targets the clicked operator and opens the requested tab without creating an instance', () => {
   const { view, sent, field, studio, live } = preview();
   view.click('Simple');

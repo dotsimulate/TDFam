@@ -5,18 +5,10 @@ import { KEPT } from './OperatorPage';
 import { Select } from './Select';
 import { Status } from './Status';
 import { Steps, neighbour, type Step } from './Steps';
+import { typeProblem } from './typeName';
 import type { Candidate, Kept, Studio } from './studio';
 
 const FIELDS = ['label', 'group', 'summary', 'words'] as const;
-
-/** Why a type name cannot be used, or empty. TouchDesigner checks again when the operator is added. */
-function typeProblem(name: string, taken: string[], family: string) {
-  if (!name) return 'The type is the name the operator has in the family, like noise or audio_filter.';
-  if (!/^[a-z][a-z0-9_]*$/.test(name) || /\d$/.test(name)) {
-    return 'Use lowercase letters, numbers and _. Start with a letter and do not end with a number.';
-  }
-  return taken.includes(name) ? `${family} already has an operator ${name}.` : '';
-}
 
 /** Step by step from a COMP to a new operator of the family. Nothing is written before Add. */
 export function NewOperator({ studio, candidate }: { studio: Studio; candidate: Candidate }) {
