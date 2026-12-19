@@ -35,7 +35,7 @@ export function Release({ studio }: { studio: Studio }) {
         {' ships as '}<span className="mono">{release.file}</span>
         {release.external && <> with <span className="mono">{release.external}/</span> in the receiving project folder</>}.
       </p> : <Status studio={studio} />}
-      {release && <Flow key={`${plan?.id ?? 0}:${pending?.version ?? ''}`} studio={studio} plan={plan} pending={pending}
+      {release && <Flow key={`${studio.snap?.family}:${pending?.version}:${pending?.written}`} studio={studio} plan={plan} pending={pending}
         folder={release.folder} busy={busy} ask={ask} />}
       {!!release?.records.length && <Records records={release.records} pending={pending} busy={!!busy} ask={ask} />}
       {release && (
@@ -59,13 +59,14 @@ interface FlowProps {
   ask: Ask;
 }
 
-/**
- * The steps of a release. Which one is open comes from the project: a release that is written
- * and not released opens Try and publish, anything else opens Check.
- */
-function Flow({ studio, plan, pending, folder, busy, ask }: FlowProps) {
-  // A new plan or pending version remounts this flow before rendering its controls.
-  const [step, setStep] = useState(pending ? 'try' : 'check');
+/** A write or publication starts a new flow. Rechecking resets the form but keeps Check open. */
+function Flow(props: FlowProps) {
+  const [step, setStep] = useState(props.pending ? 'try' : 'check');
+  return <ReleaseForm key={props.plan?.id ?? 0} {...props} step={step} setStep={setStep} />;
+}
+
+function ReleaseForm({ studio, plan, pending, folder, busy, ask, step, setStep }:
+  FlowProps & { step: string; setStep: (id: string) => void }) {
   const [version, setVersion] = useState(plan?.suggested ?? '');
   const [versions, setVersions] = useState<Record<string, string>>({});
   const [accepted, setAccepted] = useState<Set<string>>(new Set());
