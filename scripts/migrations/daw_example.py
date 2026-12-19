@@ -1126,6 +1126,14 @@ def _create_family(source):
 
 
 def _prepare_family(family):
+	# The demo ships as a standalone family. A copied relative link could otherwise
+	# resolve back to the development template's TDXFam_Info when placed beside it.
+	if family.par['Infocomp'] is not None:
+		family.par.Infocomp = ''
+		for name in ('family_info', 'settings', 'group_mapping', 'label_replacements', 'os_incompatible'):
+			dat = family.op(name)
+			if dat is not None:
+				dat.expose = True
 	below = (min(c.nodeY for c in family.children) // 200 - 2) * 200
 	callbacks = family.create(textDAT, 'daw_callbacks')
 	callbacks.par.language = 'python'
