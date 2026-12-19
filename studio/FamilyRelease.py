@@ -96,7 +96,7 @@ def stamp(master, version, family_version):
 
 class FamilyRelease:
 
-	def __init__(self, store, rules, folder, hooks):
+	def __init__(self, store, rules, folder, hooks, first_seen=None):
 		"""
 		rules   the module ReleaseRules
 		folder  where releases are written
@@ -105,6 +105,7 @@ class FamilyRelease:
 		Release the same package Studio opened, including inferred legacy wrappers.
 		"""
 		self.store, self.rules, self.hooks = store, rules, hooks
+		self.first_seen = first_seen if first_seen is not None else {}
 		self.package = store.package
 		self.operator_folder = rules.operator_folder(store.family)
 		self.refused = store.refused
@@ -294,11 +295,16 @@ class FamilyRelease:
 		       'last': before['version'] if before else '', 'change': 'new' if last else 'first',
 		       'editable': now_is['source'] == 'embedded' and stage.staged[name]['comp'].isCOMP}
 		if 'source_hashes' in now_is:
-			row['fileStatus'] = file_status(now_is['source_hashes'], (before or {}).get('source_hashes'),
-			                                last['version'] if last else '')
+			previous = (before or {}).get('source_hashes')
+			if previous:
+				row['fileStatus'] = file_status(now_is['source_hashes'], previous, last['version'])
+			else:
+				key = (self.store.family.id, stage.staged[name]['row_id'])
+				row['fileStatus'] = file_status(now_is['source_hashes'], self.first_seen.get(key), 'opening Studio')
+				self.first_seen.setdefault(key, now_is['source_hashes'])
 		if not before:
 			return row
-		if row.get('fileStatus', {}).get('state') == 'changed':
+		if before.get('source_hashes') and row.get('fileStatus', {}).get('state') == 'changed':
 			row['change'] = 'changed'
 		elif last['td_build'] != app.build:      # other builds can have other default values
 			row['change'] = 'unknown'
@@ -590,7 +596,7 @@ class Stage:
 		# A patch for an embedded operator is released beside it
 		key = name + ' (file)' if name in self.staged else name
 		unchanged = not fixed and self._fingerprint(comp) == before
-		self.staged[key] = {'comp': comp, 'source': 'folder', 'file': path, 'version': row['version'],
+		self.staged[key] = {'comp': comp, 'source': 'folder', 'file': path, 'row_id': row['id'], 'version': row['version'],
 		                    'data': data if unchanged else None}
 		self.types[path] = key
 		target = self.store._folder_target(entry)
@@ -598,9 +604,7 @@ class Stage:
 		if os.path.isfile(target.path):
 			with open(target.path, 'rb') as f:
 				raw = self.manifests[released_as(target.path)] = f.read()
-			manifest = json.loads(raw.decode('utf-8-sig') or '{}')
-			if target.key:
-				manifest = manifest.get(target.key) or {}
+			manifest = target.parse(raw.decode('utf-8-sig'))
 		self.staged[key]['source_hashes'] = source_hashes(hashlib.sha256(data).hexdigest(), manifest)
 		info = manifest.get('OpInfo') or {}
 		for where, version in (('its JSON file', info.get('op_version')), ('the operator inside', self._own_version(comp))):

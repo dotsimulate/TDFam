@@ -812,7 +812,10 @@ class FileTarget:
 	def load(self):
 		if not os.path.isfile(self.path):
 			return {}
-		data = parse_manifest(read_text(self.path), os.path.basename(self.path))
+		return self.parse(read_text(self.path))
+
+	def parse(self, text):
+		data = parse_manifest(text, os.path.basename(self.path))
 		entry = (data.get(self.key) or {}) if self.key else data
 		if not isinstance(entry, dict) or not isinstance(entry.get('OpInfo', {}), dict):
 			raise EditRefused('Check the manifest entry in %s. Expected a JSON object.' % self.path)

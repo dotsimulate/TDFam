@@ -48,6 +48,8 @@ def test_manifest():
         store._existing_entry = lambda _: {'path': file.path}
         store._file_name = lambda _: 'simple'
         target = api['FileTarget'](str(sidecar), starter={'op_type': 'simple'})
+        assert target.parse('  \n') == {}
+        refused(lambda: target.parse('{"OpInfo":[]}'), 'JSON object')
         store._folder_target = lambda _: target
         key = 'folder:simple'
         restore(changes, True)

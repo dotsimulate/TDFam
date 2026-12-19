@@ -47,7 +47,9 @@ def test_files():
         manifest.clear()
         assert lamp() == 'changed'
         now = dict(entry, source_hashes=api['source_hashes'](snapshot['tox'], manifest))
-        stage = NS(describe=lambda name: now)
+        stage = NS(describe=lambda name: now, staged={'simple': {'row_id': row['id']}})
+        release.first_seen = first
+        assert release._compare('simple', stage, None)['fileStatus']['state'] == 'changed'
         result = release._compare('simple', stage, record)
         assert result['change'] == 'changed' and release.findings[-1][0] == 'warning'
         del entry['source_hashes']  # older release records still use their fingerprints

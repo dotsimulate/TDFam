@@ -587,7 +587,7 @@ class StudioExt:
 			                               {'type': 'releasefolder', 'label': 'Use the folder %s' % RELEASE_FOLDER})
 		return self.ownerComp.op('FamilyRelease').module.FamilyRelease(
 			self._store(family), self.ownerComp.op('ReleaseRules').module,
-			os.path.join(project.folder, folder), self.ownerComp.par.Releasehooks.eval())
+			os.path.join(project.folder, folder), self.ownerComp.par.Releasehooks.eval(), self._firstSeen)
 
 	def _promoter(self, store):
 		return self.ownerComp.op('OperatorPromote').module.OperatorPromote(store, self._shelf)
