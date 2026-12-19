@@ -37,6 +37,143 @@ function preview() {
   return ctx;
 }
 
+function picker(view, name) {
+  const field = () => view.root.findByProps({ 'aria-label': 'Add operator to ' + name });
+  const options = () => view.root.findAllByProps({ role: 'option' });
+  return {
+    field, options,
+    open: () => act(() => field().props.onFocus()),
+    type: value => act(() => field().props.onChange({ target: { value } })),
+    press: key => act(() => field().props.onKeyDown({ key, nativeEvent: {}, preventDefault() {}, stopPropagation() {} })),
+    choose: label => act(() => options().find(item => textOf(item).startsWith(label)).props.onClick()),
+  };
+}
+
+test('browse, add and move from another group without typing, then remove and undo individual mappings', () => {
+  const { view, field, sent, live } = preview();
+  const p = picker(view, 'Basic');
+  assert.equal(view.root.findAllByProps({ 'aria-label': 'Operator types 1' }).length, 0);
+  assert.equal(p.field().props.role, 'combobox');
+  assert.ok(field({ 'aria-label': 'Remove simple from Basic' }));
+  p.open();
+  assert.equal(p.field().props['aria-expanded'], true);
+  assert.equal(p.options().length, 3);
+  assert.match(textOf(p.options()[0]), /^High.*Ungrouped/);
+  assert.match(textOf(p.options()[1]), /^Low.*Move from Filters/);
+  assert.equal(p.options()[2].props['aria-disabled'], true);
+  p.choose('Extra');
+  assert.ok(view.button('Save family settings').props.disabled);
+  p.choose('High');
+  assert.ok(field({ 'aria-label': 'Remove high from Basic' }));
+  assert.equal(p.options().length, 2);
+  p.choose('Low');
+  assert.equal(view.root.findAllByProps({ 'aria-label': 'Remove low from Filters' }).length, 0);
+  assert.deepEqual(field({ 'data-group': 'Basic' }).findAll(node => !!node.props['data-op-id']).map(textOf),
+    ['High', 'Low', 'Simple']);
+  p.press('Escape');
+  act(() => field({ 'aria-label': 'Remove simple from Basic' }).props.onClick());
+  assert.ok(view.button('Simple'));
+  view.click('Undo move');
+  assert.ok(field({ 'aria-label': 'Remove simple from Basic' }));
+  assert.equal(sent.length, 0);
+  view.click('Save family settings');
+  assert.deepEqual(sent[0].config.tables, { ...live.config.tables, group_mapping: { Basic: ['simple', 'high', 'low'], Filters: [] } });
+  view.close();
+});
+
+test('typing filters only, Enter commits a suggestion and Escape or blur never saves the query', () => {
+  const { view, studio, live, field, sent } = preview();
+  view.click('Hide preview');
+  studio.snap.operators[1].menu = { key: 'low', name: 'filter_echo', label: 'Low Pass', category: '' };
+  view.update({ studio, live });
+  const p = picker(view, 'Basic');
+  p.open();
+  p.type('does not exist');
+  p.press('Enter');
+  assert.equal(p.options().length, 0);
+  p.press('Escape');
+  assert.equal(p.field().props['aria-expanded'], false);
+  assert.equal(p.field().props.value, '');
+  p.type('lo');
+  act(() => p.field().props.onBlur());
+  assert.ok(view.button('Save family settings').props.disabled);
+  p.press('ArrowDown');
+  assert.equal(p.field().props['aria-activedescendant'], p.options()[0].props.id);
+  p.press('ArrowUp');
+  assert.equal(p.field().props['aria-activedescendant'], p.options()[1].props.id, 'skip the fixed operator');
+  for (const q of ['Low Pass', 'bass', 'filter echo']) {
+    p.type(q);
+    assert.equal(p.options().length, 1);
+    assert.match(textOf(p.options()[0]), /^Low Pass/);
+  }
+  p.press('Enter');
+  assert.equal(p.field().props.value, '');
+  assert.ok(field({ 'aria-label': 'Remove low from Basic' }));
+  view.click('Undo move');
+  assert.ok(view.button('Save family settings').props.disabled);
+  assert.equal(sent.length, 0);
+  view.close();
+});
+
+test('manual text, aliases, unavailable operators and hidden choices round-trip through the picker', () => {
+  const { view, studio, live, field, sent, type } = preview();
+  studio.snap.operators[2].menu = { key: 'high', name: 'high_op', label: 'High Pass', category: '' };
+  live.config.settings.sort_within_group = 'custom';
+  live.config.tables.os_incompatible.high = { windows: 1, mac: 1, exclude: 1 };
+  view.update({ studio, live });
+  view.click('Edit as text');
+  type({ 'aria-label': 'Operator types 1' }, 'future, simple');
+  view.click('Use picker');
+  assert.ok(field({ 'aria-label': 'Remove future from Basic' }));
+  const p = picker(view, 'Basic');
+  p.open();
+  assert.match(textOf(p.options()[0]), /High Pass.*Excluded/);
+  p.choose('High Pass');
+  assert.ok(field({ 'aria-label': 'Remove high from Basic' }));
+  assert.equal(view.root.findAllByProps({ 'aria-label': 'Remove high_op from Basic' }).length, 0);
+  view.click('Edit as text');
+  assert.equal(field({ 'aria-label': 'Operator types 1' }).props.value, 'future, simple, high, high_op');
+  view.click('Use picker');
+  act(() => field({ 'aria-label': 'Remove high from Basic' }).props.onClick());
+  view.click('Save family settings');
+  assert.deepEqual(sent[0].config.tables.group_mapping, { Basic: ['future', 'simple'], Filters: ['low'] });
+  assert.deepEqual(sent[0].config.tables.os_incompatible, live.config.tables.os_incompatible);
+  view.close();
+});
+
+test('a mapping pinned by Operator Details is locked in the picker and preserved in text mode', () => {
+  const { view, studio, live, field } = preview();
+  studio.snap.operators[0].group = 'Basic';
+  view.update({ studio, live });
+  assert.ok(field({ 'aria-label': 'Group set in Operator Details' }));
+  assert.equal(view.root.findAllByProps({ 'aria-label': 'Remove simple from Basic' }).length, 0);
+  const p = picker(view, 'Filters');
+  p.open();
+  p.type('simple');
+  assert.equal(p.options()[0].props['aria-disabled'], true);
+  p.press('Enter');
+  assert.ok(view.button('Save family settings').props.disabled);
+  view.click('Edit as text');
+  assert.equal(field({ 'aria-label': 'Operator types 1' }).props.value, 'simple');
+  view.close();
+});
+
+test('a blank or duplicate group needs a distinct name before picking an operator', () => {
+  const { view, type, sent } = preview();
+  view.click('Add group');
+  assert.ok(picker(view, 'group 3').field().props.disabled);
+  type({ 'aria-label': 'Group 3' }, 'Basic');
+  assert.ok(picker(view, 'Filters').field().props.disabled);
+  type({ 'aria-label': 'Group 3' }, 'Utilities');
+  const p = picker(view, 'Utilities');
+  assert.equal(p.field().props.disabled, false);
+  p.open();
+  p.choose('Low');
+  view.click('Save family settings');
+  assert.deepEqual(sent[0].config.tables.group_mapping, { Basic: ['simple'], Filters: [], Utilities: ['low'] });
+  view.close();
+});
+
 test('OP Create follows unsaved family, group, label and platform settings and never sends preview actions', () => {
   const { view, sent, field, type } = preview();
   const names = () => view.root.findAll(node => !!node.props['data-op-id']).map(btn => btn.children.join(''));
@@ -48,6 +185,7 @@ test('OP Create follows unsaved family, group, label and platform settings and n
   type(search, 'nothing');
   assert.deepEqual(names(), []);
   type(search, '');
+  view.click('Edit as text');
   type({ 'aria-label': 'Operator types 1' }, 'simple,high');
   assert.deepEqual(names(), ['High', 'Simple', 'Low', 'Extra']);
   view.click('Labels');
@@ -106,6 +244,7 @@ test('arranging columns and operators changes only the draft until Save and pres
     act(() => select.props.onChange(select.props.choices.find(c => c.label === value).value));
   };
   const types = i => field({ 'aria-label': 'Operator types ' + i }).props.value;
+  view.click('Edit as text');
   press('Move Filters left');
   assert.equal(types(1), 'low');
   view.click('High');
@@ -136,6 +275,7 @@ test('hidden operators stay accessible, a manual move can be discarded and a sta
   view.click('1 hidden');
   view.click('High');
   act(() => field({ 'aria-label': 'Group for high' }).props.onChange('0'));
+  view.click('Edit as text');
   assert.equal(field({ 'aria-label': 'Operator types 1' }).props.value, 'simple, high');
   view.click('Discard changes');
   assert.equal(field({ 'aria-label': 'Operator types 1' }).props.value, 'simple');
@@ -161,6 +301,7 @@ test('create a group from an operator and undo consecutive moves without losing 
   assert.ok(view.button('Create').props.disabled);
   type({ 'aria-label': 'New group name' }, 'Motion');
   view.click('Create');
+  view.click('Edit as text');
   assert.equal(field({ 'aria-label': 'Operator types 3' }).props.value, 'high');
   act(() => field({ 'aria-label': 'Move Motion left' }).props.onClick());
   assert.equal(field({ 'aria-label': 'Group 2' }).props.value, 'Motion');
@@ -282,6 +423,7 @@ test('family controls and menu data round-trip together, preserving custom keys 
   type({ 'aria-label': 'Callback 1' }, 'onNewWave');
   view.click('Groups');
   act(() => field({ 'aria-label': 'Move group 2 up' }).props.onClick());
+  view.click('Edit as text');
   type({ 'aria-label': 'Operator types 1' }, 'low, high');
   view.click('Labels');
   type({ 'aria-label': 'Replace with 1' }, '');

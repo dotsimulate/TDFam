@@ -1,14 +1,15 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
-import { buildMenu, matches, menuSort, moveColumn, moveItem, type Layout, type MenuItem, type Platform } from './opCreate';
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { matches, menuSort, moveColumn, moveItem, type Layout, type Menu, type MenuItem, type Platform } from './opCreate';
 import { Select } from './Select';
 import { useMenuDrag } from './useMenuDrag';
-import type { FamilyValues, Operator } from './studio';
+import type { FamilyValues } from './studio';
 import './opCreate.css';
 
 interface Props {
-  operators: Operator[];
+  menu: Menu;
   draft: Layout & { values: FamilyValues; info: { summary?: string } };
   platform: Platform;
+  onPlatform: (platform: Platform) => void;
   organize: boolean;
   onOrganize: () => void;
   onChange: (patch: Partial<Layout>) => void;
@@ -28,8 +29,7 @@ function familyColors(values: FamilyValues) {
 
 /** Based on website-redesign's OP Create dialog. Stay on this family, even when searching.
  * Everything here uses the unsaved settings and the currently installed operators. */
-export function OpCreatePreview({ operators, draft, platform: initial, organize, onOrganize, onChange, onUndo, onDetails, onRule, sourcesChanged }: Props) {
-  const [platform, setPlatform] = useState(initial);
+export function OpCreatePreview({ menu, draft, platform, onPlatform, organize, onOrganize, onChange, onUndo, onDetails, onRule, sourcesChanged }: Props) {
   const [query, setQuery] = useState('');
   const [showHidden, setShowHidden] = useState(false);
   const [hover, setHover] = useState('');
@@ -37,7 +37,6 @@ export function OpCreatePreview({ operators, draft, platform: initial, organize,
   const field = useRef<HTMLInputElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const family = draft.values.Family.trim() || 'Family';
-  const menu = useMemo(() => buildMenu(operators, draft, platform), [operators, draft, platform]);
   const searching = !!query.trim();
   const columns = menu.columns.map(col => searching ? { ...col, items: col.items.filter(item => matches(item, query, family)) } : col)
     .filter(col => col.items.length || (organize && col.configured && !searching));
@@ -61,6 +60,7 @@ export function OpCreatePreview({ operators, draft, platform: initial, organize,
   }, [showHidden]);
 
   useEffect(() => {
+    if (document.activeElement?.closest('.group-editor')) return;
     if (selected) panel.current?.querySelector('.op-entry[aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [selected, chosen?.group, position]);
 
@@ -162,7 +162,7 @@ export function OpCreatePreview({ operators, draft, platform: initial, organize,
       <h3>OP Create Dialog</h3><span>Preview</span>
       <div className="op-platform" role="group" aria-label="Preview platform">
         {(['windows', 'mac'] as const).map(p => <button key={p} type="button"
-          aria-pressed={platform === p} onClick={() => setPlatform(p)}>{p === 'mac' ? 'Mac' : 'Windows'}</button>)}
+          aria-pressed={platform === p} onClick={() => onPlatform(p)}>{p === 'mac' ? 'Mac' : 'Windows'}</button>)}
       </div>
     </div>
     <div className="op-tools">
@@ -214,7 +214,7 @@ export function OpCreatePreview({ operators, draft, platform: initial, organize,
         <Select aria-label="Sort within groups" value={sort} choices={menuSort.map(([value, label]) => ({ value, label }))}
           onChange={sort_within_group => onChange({ settings: { ...draft.settings, sort_within_group } })} />
       </div>
-      {menu.issue ? <span className="warning">{menu.issue}</span> : chosen ? <>
+      {menu.issue ? null : chosen ? <>
         <strong className="mono" title={chosen.op.type}>{chosen.op.type}</strong>
         {chosen.op.group ? <span className="note">
           {onDetails ? <>Group set in <button type="button" className="link" onClick={() => onDetails(chosen.op.id)}>Operator Details</button>.</>

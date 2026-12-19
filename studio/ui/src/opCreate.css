@@ -62,7 +62,6 @@
 .op-controls .btn { padding: 4px 10px; }
 .op-controls > span.note, .op-controls > span.warning { font-size: 13px; flex: 1 1 210px; }
 .op-organize p { margin: 8px 0 0; }
-.settings-editor .group-hint { max-width: none; margin: 12px 0 8px; }
 .op-column .op-entry { background: var(--op-tint); color: #f4f4f6; font-size: 14px; }
 .op-column .op-muted { color: #a5a6af; background: #292a2e; }
 .op-column .op-entry[aria-pressed=true] { background: #e8e8ec; color: #111114; }

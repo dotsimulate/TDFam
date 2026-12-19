@@ -1,9 +1,10 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { CallbackField, CallbackHeading } from './Callbacks';
 import { JsonEditor, Modal, Rows, object, unique, useDraft } from './Editors';
+import { GroupEditor } from './GroupEditor';
 import { COLORS, nameProblem, rgb } from './NewFamily';
 import { OpCreatePreview } from './OpCreatePreview';
-import { menuSort, splitTypes } from './opCreate';
+import { buildMenu, menuSort, splitTypes, type Platform } from './opCreate';
 import { Select } from './Select';
 import type { Compatibility, FamilyConfig, FamilyValues, MenuEntry, Settings, Studio } from './studio';
 
@@ -79,6 +80,11 @@ export function FamilySettings({ studio, live, onDetails }: { studio: Studio; li
   const [focusRule, setFocusRule] = useState<number>();
   const fields = useRef<HTMLFieldSetElement>(null);
   const showPreview = preview ?? (tab === 'Groups' || tab === 'Labels' || tab === 'Compatibility');
+  const [platform, setPlatform] = useState<Platform>(studio.snap?.platform ?? 'windows');
+  const operators = studio.snap?.operators;
+  const needsMenu = showPreview || tab === 'Groups';
+  const menu = useMemo(() => needsMenu ? buildMenu(operators ?? [], data, platform) : null,
+    [needsMenu, operators, data, platform]);
   const [move, setMove] = useState<Settings | null>(null);
   const [json, setJson] = useState<{ config: FamilyConfig; base: Settings; form: Form } | null>(null);
   const { values, settings, info } = data;
@@ -95,7 +101,7 @@ export function FamilySettings({ studio, live, onDetails }: { studio: Studio; li
     input?.focus();
     setFocusRule(undefined);
   }, [focusRule]);
-  // Only consecutive preview gestures are undoable here. A raw edit, reload,
+  // Only consecutive group and preview gestures are undoable here. A raw edit, reload,
   // JSON import or successful save replaces the draft and invalidates the stack.
   const canUndo = moves.length > 0 && moves[moves.length - 1].after === data;
   const arrange = (patch: Partial<Form>) => {
@@ -146,8 +152,8 @@ export function FamilySettings({ studio, live, onDetails }: { studio: Studio; li
         onClick={() => setPreview(!showPreview)}>{showPreview ? 'Hide preview' : 'OP Create preview'}</button>
     </div>
     <fieldset disabled={edit.busy} ref={fields}>
-      {showPreview && <OpCreatePreview draft={data} operators={studio.snap?.operators ?? []}
-        platform={studio.snap?.platform ?? 'windows'} organize={tab === 'Groups'} onOrganize={() => setTab('Groups')}
+      {showPreview && menu && <OpCreatePreview draft={data} menu={menu} platform={platform} onPlatform={setPlatform}
+        organize={tab === 'Groups'} onOrganize={() => setTab('Groups')}
         onChange={arrange} onUndo={canUndo ? undo : undefined} onDetails={edit.dirty ? undefined : onDetails}
         onRule={tab === 'Compatibility' ? editRule : undefined}
         sourcesChanged={values.Opcomp !== base.values.Opcomp || values.Opfolder !== base.values.Opfolder} />}
@@ -247,10 +253,9 @@ export function FamilySettings({ studio, live, onDetails }: { studio: Studio; li
           Read a saved value with <code>family.Config['settings'].get('key')</code>.</p>
         <Pairs items={data.custom} label="setting" names={['Key', 'Value']} onChange={custom => change({ custom })} />
       </>}
-      {tab === 'Groups' && <>
-        <p className="note group-hint">Separate operator types with commas. A group set in Operator Details takes priority.</p>
-        <Pairs items={data.groups} label="group" names={['Group', 'Operator types']} ordered onChange={groups => change({ groups })} />
-      </>}
+      {tab === 'Groups' && menu && <GroupEditor draft={data} family={values.Family} menu={menu}
+        onChange={groups => change({ groups })} onArrange={arrange}
+        onUndo={!showPreview && canUndo ? undo : undefined} />}
       {tab === 'Labels' && <>
         <p className="note">Studio applies replacements from top to bottom. Leave the replacement empty to remove text.</p>
         <Pairs items={data.labels} label="replacement" names={['Find', 'Replace with']} ordered onChange={labels => change({ labels })} />
