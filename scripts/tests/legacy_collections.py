@@ -100,15 +100,30 @@ def test_registration():
     assert settings.par.Winw.mode == 'constant' and settings.par.Winw.enable == 0
     assert settings.par.Winh.mode == 'bind' and settings.par.Winh.enable == 1
     owner = family('Music')
+    owner.Properties['compatible_types'] = ['CHOP', 'TOP']
+    owner.document['family_info'] = {
+        'summary': 'Music generators and effects',
+        'doc_url': 'https://example.com/music',
+        'support_url': 'https://example.com/music/support',
+        'PopMenu': [{'label': 'Open Music Tools', 'callback': 'onOpenMusicTools', 'disabled': False}],
+    }
     embedded = Op('/package/masters/osc1')
-    sections = {'OpInfo': {'op_type': 'tone', 'summary': 'A tone', 'search_words': ['osc'],
-                           'isFilter': False, 'audio': {'instrument': True}},
-                'ParRetain': {'.': ['!Gain']}, 'Shortcuts': {'ctrl.a': {'callback': 'onTone'}},
-                'StateRetain': {'.': {'storage': ['notes']}}}
+    sections = {
+        'OpInfo': {
+            'op_type': 'tone', 'summary': 'Generate a test tone.', 'op_color': [0.2, 0.6, 0.4],
+            'compatible_types': ['CHOP'], 'search_words': ['osc'], 'isFilter': False,
+            'pop_menu': [{'label': 'Preview Tone', 'callback': 'onPreviewTone', 'disabled': False}],
+            'audio': {'instrument': True},
+        },
+        'ParRetain': {'.': ['!Gain']},
+        'StateRetain': {'.': {'storage': ['notes']}},
+        'Shortcuts': {'ctrl.shift.m': 'Mute', 'ctrl.shift.r': 'Reset', 'ctrl.a': {'callback': 'onTone'}},
+    }
     dats = {'FamManifest/' + k: NS(text=json.dumps(v)) for k, v in sections.items()}
     embedded.op = dats.get
     sidecar = {'OpInfo': {'op_type': 'Delay', 'doc_url': 'https://example.com/delay',
-                          'isFilter': True, 'search_words': DependList(['echo'])}}
+                          'isFilter': True, 'search_words': DependList(['echo'])},
+               'Shortcuts': {'ctrl.shift.b': 'Bypass'}}
     owner.Properties['folder_cache']['echo'] = {'manifest': sidecar}
     owner.rows = {
         'tone': dict(op_type='tone', op_name='osc1', op_label='Tone', group='Mix',
@@ -127,13 +142,17 @@ def test_registration():
 
     # A host retaining or mutating its argument must never mutate family data.
     config['tables']['group_mapping']['Mix'].clear()
+    config['family_info']['PopMenu'].clear()
     manifest['delay']['OpInfo']['search_words'].clear()
+    manifest['delay']['Shortcuts'].clear()
     assert owner.document['tables']['group_mapping']['Mix'] == ['tone']
+    assert owner.document['family_info']['PopMenu'][0]['callback'] == 'onOpenMusicTools'
     assert sidecar['OpInfo']['search_words'].values == ['echo'] and 'source' not in sidecar
+    assert sidecar['Shortcuts'] == {'ctrl.shift.b': 'Bypass'}
     ui = reg.global_ui_injector
     ui.refresh_after_deploy('Music')
     assert len(calls) == 1
-    owner.document['family_info'] = {'summary': 'Updated'}
+    owner.document['family_info']['summary'] = 'Updated'
     owner.rows['tone']['op_label'] = 'Sine'
     ui.refresh_after_deploy('Music')
     assert calls[-1]['config']['family_info'] == owner.document['family_info']
@@ -171,6 +190,8 @@ def test_registration():
 def test_restore_and_failure():
     def register(payload):
         name = payload['config']['family_name']
+        # Older exports omit family_info, so restore must get it from the registry.
+        assert payload['config']['family_info'] == {'summary': name + ' generators and effects'}
         if name == 'Broken':
             raise ValueError('host unavailable')
         sent.append(name)
