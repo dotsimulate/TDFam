@@ -49,7 +49,8 @@ FAMILY_TOX = project.folder + '/modules/release/TDXFam_create.tox'
 RELEASE_BUILD = '2023.'                            # the only build that may save the .tox
 METRONOME = FOLDER + '/operators/Utility/metronome_1.0.0'
 VERSION = '1.0.0'
-DIGESTS = 'daw_example_digests'      # storage key on the COMP that holds the masters
+DIGESTS = 'daw_example_digests_2'    # storage key on the COMP that holds the masters
+OLD_DIGESTS = 'daw_example_digests'  # changed with every save and reopen: full digits, and the audio devices found
 ENGINE = 'parent.Daw.par.Engine.eval()'
 
 FAMILY_PARS = {
@@ -945,6 +946,15 @@ def _build_masters(family):
 	_build_attachables(family)
 
 
+def _plain(value):
+	"""A value as it compares after a save. A .toe keeps 6 digits of a number, so 5 are compared."""
+	if isinstance(value, float):
+		return float('%.5g' % value)
+	if isinstance(value, (list, tuple)):
+		return [_plain(item) for item in value]
+	return value
+
+
 def _describe(operator, path, lines):
 	"""What a developer can change in a master, as lines. Without positions, comments, viewers and annotations."""
 	lines.append('%s %s' % (path, operator.OPType))
@@ -953,13 +963,15 @@ def _describe(operator, path, lines):
 		if plugin and (par.isCustom or par.name == 'mode'):
 			continue      # the plugin makes these
 		if par.isCustom:
-			lines.append('%s' % [par.name, par.label, par.help, par.style, par.page.name, par.default, par.min, par.max,
-			                     par.normMin, par.normMax, par.menuNames, par.menuLabels, par.menuSource])
+			# A menu with a source lists what that operator finds on this computer, such as audio devices
+			names, labels = ([], []) if par.menuSource else (par.menuNames, par.menuLabels)
+			lines.append('%s' % _plain([par.name, par.label, par.help, par.style, par.page.name, par.default, par.min, par.max,
+			                            par.normMin, par.normMax, names, labels, par.menuSource]))
 		# isDefault alone is not reliable: a copied menu can deny it while it has its default value
 		default = par.isDefault or (par.mode == par.defaultMode == ParMode.CONSTANT and par.val == par.default)
 		if default or par.isPulse or par.isMomentary or par.readOnly or par.name == 'pageindex':
 			continue
-		value = {'EXPRESSION': par.expr, 'BIND': par.bindExpr}.get(par.mode.name, par.val)
+		value = {'EXPRESSION': par.expr, 'BIND': par.bindExpr}.get(par.mode.name, _plain(par.val))
 		lines.append('%s %s %s' % (par.name, par.mode.name, value))
 	if path:
 		lines.append('%s' % [[(source.owner.name, source.index) for source in connector.connections]
@@ -1004,6 +1016,8 @@ def _store_digests(family, changed):
 	digests = dict(network.fetch(DIGESTS, {}, search=False))
 	digests.update({name: _digest(network.op(name)) for name in OPERATORS if name not in changed})
 	network.store(DIGESTS, digests)
+	if OLD_DIGESTS in network.storage:
+		network.unstore(OLD_DIGESTS)
 
 
 def _refresh_code(family, keep):
