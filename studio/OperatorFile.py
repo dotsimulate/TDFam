@@ -60,6 +60,15 @@ def make_paths_relative(new, holder, refused):
 			                   'Make it relative.' % (par.name, operator.path[len(new.path) + 1:] or 'the operator'))
 
 
+def versioned_name(store, op_type, version):
+	"""The file name of an operator with a version, in the naming of the family, or None if there is none."""
+	own = store.ext.Properties.get('naming_convention')
+	names = [op_type + between + version + '.tox' for between in ('_v', '_', '-v', '-', '.')]
+	# Every family also reads the first two, but a new file is named like the ones it has
+	names.sort(key=lambda name: not (own and re.match(own, name)))
+	return next((n for n in names if store.files._parse_tox_info(store.ext, n) == (op_type, version)), None)
+
+
 def add_file(store, new, manifest):
 	"""
 	Write a new operator into the folder of the family: <name>.tox in the naming the family reads,
@@ -73,10 +82,8 @@ def add_file(store, new, manifest):
 		raise refused('%s has no operator folder. Set Opfolder on %s first.' % (store.name, store.family.path))
 	info = manifest['OpInfo']
 	op_type, version = str(info['op_type']), str(info.get('op_version') or '')
-	parse = lambda filename: store.files._parse_tox_info(store.ext, filename)
-	names = [op_type + between + version + '.tox' for between in ('_v', '_', '-v', '-', '.')] if version else []
-	name = next((n for n in names if parse(n) == (op_type, version)), op_type + '.tox')
-	if parse(name)[0] != op_type:
+	name = version and versioned_name(store, op_type, version) or op_type + '.tox'
+	if store.files._parse_tox_info(store.ext, name)[0] != op_type:
 		raise refused('The file names of %s have no place for %s.' % (store.name, op_type))
 	target = folder + '/' + name
 	sidecar = target[:-len('.tox')] + '.json'
@@ -312,10 +319,11 @@ class OperatorFile:
 		name = self._parse(self.name)[0]
 		if self.version:
 			start = self.name.rindex(self.version)
-			names = [self.name[:start] + version + self.name[start + len(self.version):]]
+			fitting = self.name[:start] + version + self.name[start + len(self.version):]
+			if self._parse(fitting) != (name, version):
+				return None
 		else:
-			names = [name + between + version + '.tox' for between in ('_', '_v', '-', '-v', '.')]
-		fitting = next((n for n in names if self._parse(n) == (name, version)), None)
+			fitting = versioned_name(self.store, name, version)
 		return '%s/%s' % (self.folder, fitting) if fitting else None
 
 	def _write_version(self, target, data, version):

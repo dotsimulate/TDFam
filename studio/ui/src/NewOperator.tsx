@@ -11,7 +11,7 @@ import type { Candidate, Kept, Studio } from './studio';
 const FIELDS = ['label', 'group', 'summary', 'words'] as const;
 
 /** Step by step from a COMP to a new operator of the family. Nothing is written before Add. */
-export function NewOperator({ studio, candidate }: { studio: Studio; candidate: Candidate }) {
+export function NewOperator({ studio, unsaved, candidate }: { studio: Studio; unsaved?: boolean; candidate: Candidate }) {
   const { snap, send, clearNotice } = studio;
   const adopted = candidate.adopted;
   const [step, setStep] = useState('name');
@@ -57,6 +57,7 @@ export function NewOperator({ studio, candidate }: { studio: Studio; candidate: 
     if (problem) return;
     const manifest: Record<string, unknown> = {};
     for (const field of FIELDS) {
+      if (field === 'group' && unsaved) continue;
       if (fields[field].trim() !== candidate.fields[field]) manifest[field] = fields[field].trim();
     }
     if (changedKept.length) manifest.kept = Object.fromEntries(changedKept.map(p => [p.name, keptOf(p)]));
@@ -108,7 +109,7 @@ export function NewOperator({ studio, candidate }: { studio: Studio; candidate: 
             <input id="new-type" type="text" className="field mono" value={name} autoFocus
               aria-invalid={!!problem} aria-describedby="new-type-note" onChange={e => { closeReview(); setName(e.target.value); }} />
             <div id="new-type-note" className={problem && type ? 'warning hint' : 'dim hint'}>
-              {problem || 'How the family knows the operator. It cannot be changed later without breaking placed copies.'}
+              {problem || 'How the family knows the operator. Rename type… can change it later and updates the copies in this project, not in others.'}
               {duplicate && <> Choose another type or review the existing master.</>}
             </div>
             {duplicate && <button className="btn review-overwrite" type="button" disabled={studio.link !== 'open'}
@@ -116,8 +117,9 @@ export function NewOperator({ studio, candidate }: { studio: Studio; candidate: 
           </div>
           {text('label', 'Label', 'From the type')}
           <span className="name">Group</span>
-          <Cell name="Group" className="field" derived value={fields.group} placeholder="None" suggestions={snap!.groups}
-            answers={studio.answers} onSave={group => setFields(old => ({ ...old, group }))} />
+          {unsaved ? <span className="dim">Save or discard your settings to set a group.</span>
+            : <Cell name="Group" className="field" derived value={fields.group} placeholder="None" suggestions={snap!.groups}
+                answers={studio.answers} onSave={group => setFields(old => ({ ...old, group }))} />}
           {text('summary', 'Summary', 'One sentence on what it does, shown in the menu')}
           {text('words', 'Search words', 'Other words people may search for, separated by commas')}
         </div>}
@@ -185,7 +187,7 @@ export function NewOperator({ studio, candidate }: { studio: Studio; candidate: 
           <dl className="summary">
             <dt>Operator</dt>
             <dd><span className="mono">{type}</span>{fields.label.trim() && `, shown as ${fields.label.trim()}`}
-              {fields.group.trim() && `, in the group ${fields.group.trim()}`}</dd>
+              {!unsaved && fields.group.trim() && `, in the group ${fields.group.trim()}`}</dd>
             <dt>Lives</dt>
             <dd>{ships === 'file' ? <>as a .tox and a JSON in <span className="mono">{candidate.folder}</span></>
               : <>embedded in <span className="mono">{candidate.masters}</span></>}</dd>

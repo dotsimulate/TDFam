@@ -1,10 +1,10 @@
 import { useEffect, useState, type CSSProperties } from 'react';
-import { applyAccent } from './color';
+import { ColorField } from './ColorField';
+import { applyAccent, parseColor } from './color';
 import { Status } from './Status';
 import { TemplateChoice, useReview, useTemplate } from './TemplateStep';
 import type { RGB, Studio } from './studio';
 
-export const COLORS = ['#e5484d', '#f76b15', '#ffc53d', '#46a758', '#12a594', '#3e63dd', '#8e4ec6', '#d6409f', '#8b8d98'];
 export const rgb = (hex: string) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255) as RGB;
 
 /** Tabs either side of the new one, as TouchDesigner draws them when another tab is current */
@@ -49,7 +49,8 @@ export function nameProblem(name: string, taken: string[]) {
   if (!name) return 'Use letters, numbers and underscores. Start with a letter.';
   if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(name)) return 'Use letters, numbers and _, starting with a letter.';
   if (['COMP', 'TOP', 'CHOP', 'SOP', 'POP', 'MAT', 'DAT', 'CUSTOM'].includes(name.toUpperCase())) return 'TouchDesigner already has that tab.';
-  return taken.includes(name) ? `This project already has a family ${name}.` : '';
+  const same = taken.find(other => other.toLowerCase() === name.toLowerCase());
+  return same ? `This project already has a family ${same}.` : '';
 }
 
 /** Choose the family and operator source first. Any installed template can be changed here. */
@@ -58,18 +59,21 @@ export function NewFamily({ studio, onClose }: { studio: Studio; onClose?: () =>
   const template = useTemplate(studio);
   const [name, setName] = useState('');
   const [version, setVersion] = useState('0.1.0');
-  const [color, setColor] = useState('');
+  const [typed, setTyped] = useState('');
+  const color = parseColor(typed);
   const [operators, setOperators] = useState<'embedded' | 'folder'>('embedded');
   const [folder, setFolder] = useState<string | null>(null);
   const family = name.trim();
   const problem = nameProblem(family, snap!.families);
+  const badVersion = !!version.trim() && !/^\d+\.\d+\.\d+$/.test(version.trim());
   const where = operators === 'folder' ? (folder ?? `operators/${family.toLowerCase()}`).trim() : '';
   const review = useReview(studio, familyPlan, {
     type: 'newfamily', source: template.from, name: family, version: version.trim(),
     color: color ? rgb(color) : null, operators, folder: where,
   });
   const planned = review.checked;
-  const ready = studio.link === 'open' && template.from && !problem && (operators === 'embedded' || where);
+  const ready = studio.link === 'open' && template.from && !problem && !badVersion && (color || !typed.trim())
+    && (operators === 'embedded' || where);
   const destination = planned && `${planned.network.replace(/\/$/, '')}/${planned.package}`;
   // The page takes the new family's color as it is picked
   useEffect(() => applyAccent(color ? rgb(color) : null), [color]);
@@ -106,15 +110,13 @@ export function NewFamily({ studio, onClose }: { studio: Studio; onClose?: () =>
               </div>
             </div>
             <span className="name">Color</span>
-            <div className="swatches" role="group" aria-label="Family color">
-              <button type="button" aria-pressed={!color} className="swatch none" onClick={() => setColor('')}>Template</button>
-              {COLORS.map(hex => (
-                <button key={hex} type="button" aria-pressed={color === hex} aria-label={hex} title={hex}
-                  className="swatch" style={{ background: hex }} onClick={() => setColor(hex)} />
-              ))}
-            </div>
+            <ColorField value={typed} onChange={setTyped} none="Template" />
             <label className="name" htmlFor="family-version">Version</label>
-            <input id="family-version" type="text" className="field mono short" value={version} onChange={e => setVersion(e.target.value)} />
+            <div>
+              <input id="family-version" type="text" className="field mono short" value={version} placeholder="0.1.0"
+                aria-invalid={badVersion} onChange={e => setVersion(e.target.value)} />
+              {badVersion && <div className="warning hint">Use three numbers, like 0.1.0.</div>}
+            </div>
             <span className="name" id="operator-source">Operators</span>
             <div className="workflow sources" role="radiogroup" aria-labelledby="operator-source">
               {([['embedded', 'Embedded', 'Keep the masters in the package. Distribute one .tox.'],

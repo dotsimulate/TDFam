@@ -26,9 +26,10 @@ OWN_PAGES = ('About', 'Version Ctrl')
 BUILT_IN = ('externaltox', 'enableexternaltox', 'reloadtoxonstart', 'parentshortcut')
 BACKUP_FOLDER = 'Backup'
 # sha256 of default_callbacks as every TDFam_create from 0.9.0 to 1.0.1 ships it, and as
-# TDXFam_create ships it now, after normalized(). A default_callbacks that matches was never edited.
+# TDXFam_create had and has it, after normalized(). A default_callbacks that matches was never edited.
 STOCK_CALLBACKS = ('8914fa5f9a42f81ecf9c2a01e09adaceaf190c0f7caf2b678c5436d2729aaf8e',
-                   'c1e3514a2a1aa931d5990c35d2a1b7b09d3ee2599422baf07c23550ba29ac099')
+                   'c1e3514a2a1aa931d5990c35d2a1b7b09d3ee2599422baf07c23550ba29ac099',
+                   '68c301a7a1953cec9d0ec50aac0aec687251ff68bcd6f2169213ce8d3be6d8a0')
 
 
 def normalized(text):

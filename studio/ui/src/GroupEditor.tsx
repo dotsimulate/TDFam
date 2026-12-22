@@ -12,16 +12,19 @@ interface Props {
   onChange: (groups: GroupRows) => void;
   onArrange: (patch: Partial<Layout>) => void;
   onUndo?: () => void;
+  /** Let this layout decide for an operator that names its own group. Without a group it stays where it is. */
+  onRelease: (item: MenuItem, group?: string) => void;
 }
 
-export function GroupEditor({ draft, menu, family, onChange, onArrange, onUndo }: Props) {
+export function GroupEditor({ draft, menu, family, onChange, onArrange, onUndo, onRelease }: Props) {
   const [textMode, setTextMode] = useState(false);
   const { panel, events, drag, keyDown } = useMemberDrag(!textMode && !menu.issue, draft, menu, onArrange);
   return <div className="group-editor" ref={panel} data-dragging={!!drag} {...events}>
     <div className="group-toolbar">
       {menu.issue ? <span className="warning" role="status">{menu.issue}</span> :
         <span className="note">{textMode ? 'Separate operator types with commas.' :
-          'Drag to move or reorder. Search by label, type or keyword.'} Groups set in Operator Details take priority.</span>}
+          'Drag to move or reorder. Search by label, type or keyword.'}
+          {menu.items.some(item => item.op.group) && ' A lock means the operator names its own group. Click the lock to arrange it here instead.'}</span>}
       {onUndo && <button type="button" className="link" onClick={onUndo}>Undo move</button>}
       <button type="button" className="link" onClick={() => setTextMode(!textMode)}>
         {textMode ? 'Use picker' : 'Edit as text'}
@@ -40,7 +43,7 @@ export function GroupEditor({ draft, menu, family, onChange, onArrange, onUndo }
         {textMode ? <input className="field" value={text} aria-label={'Operator types ' + (i + 1)}
           placeholder="Operator types" onChange={e => update([name, e.target.value])} /> :
           <GroupOperators index={i} draft={draft} menu={menu} family={family} onArrange={onArrange}
-            drag={drag} onChipKey={keyDown} />}
+            drag={drag} onChipKey={keyDown} onRelease={onRelease} />}
       </>}
     </Rows>
     {drag && <span className="group-drag-label" aria-hidden="true" style={{
@@ -67,7 +70,7 @@ interface RowProps extends Omit<Props, 'onChange' | 'onUndo'> {
 
 /** TouchDesigner's offscreen browser needs a list drawn inside the page.
  * The search text stays local and is never part of the saved mapping. */
-function GroupOperators({ index, draft, menu, family, onArrange, drag, onChipKey }: RowProps) {
+function GroupOperators({ index, draft, menu, family, onArrange, drag, onChipKey, onRelease }: RowProps) {
   const [name, text] = draft.groups[index];
   const members = groupMembers(text, menu);
   const target = drag?.target?.row === index ? drag.target : undefined;
@@ -78,15 +81,17 @@ function GroupOperators({ index, draft, menu, family, onArrange, drag, onChipKey
   const listId = useId();
   const open = query !== null && !menu.issue;
   const options = open ? groupChoices(menu, members, query, family) : [];
-  const first = options.findIndex(item => !item.op.group);
-  const active = cursor ? options.findIndex(item => item.op.id === cursor && !item.op.group)
-    : query?.trim() ? first : -1;
+  const active = cursor ? options.findIndex(item => item.op.id === cursor)
+    : query?.trim() && options.length ? 0 : -1;
   const close = () => { setQuery(null); setCursor(''); };
   const search = (value: string) => { setQuery(value); setCursor(''); };
   const choose = (item: MenuItem) => {
-    const patch = moveItem(draft, menu, item, name);
-    if (!patch) return;
-    onArrange(patch);
+    if (item.op.group) onRelease(item, name);
+    else {
+      const patch = moveItem(draft, menu, item, name);
+      if (!patch) return;
+      onArrange(patch);
+    }
     search('');
   };
 
@@ -140,11 +145,10 @@ function GroupOperators({ index, draft, menu, family, onArrange, drag, onChipKey
       e.preventDefault();
       const choices = open ? options : groupChoices(menu, members, '', family);
       if (!open) search('');
-      const selectable = choices.filter(item => !item.op.group);
-      const at = selectable.indexOf(options[active]);
+      const at = choices.indexOf(options[active]);
       const next = e.key === 'ArrowDown' ? at + 1 : (at < 0 ? 0 : at) - 1;
-      const n = selectable.length;
-      if (n) setCursor(selectable[(next + n) % n].op.id);
+      const n = choices.length;
+      if (n) setCursor(choices[(next + n) % n].op.id);
     } else if (e.key === 'Enter') {
       e.preventDefault();
       if (!open) search('');
@@ -173,11 +177,13 @@ function GroupOperators({ index, draft, menu, family, onArrange, drag, onChipKey
         onKeyDown={e => onChipKey(e, index, key, i)}
         title={[label, ...member.keys, reason, hint].filter(Boolean).join(' · ')}>
         <span>{label}</span>
-        {fixed && fixed === name ?
-          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5"
-            role="img" aria-label="Group set in Operator Details">
-            <rect x="3" y="7" width="10" height="7" rx="1.5" /><path d="M5 7V5a3 3 0 0 1 6 0v2" />
-          </svg> :
+        {item && fixed && fixed === name ?
+          <button type="button" className="release" aria-label={'Arrange ' + key + ' here'} title={'Arrange ' + label + ' here instead of on the operator'}
+            onClick={() => onRelease(item)}>
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+              <rect x="3" y="7" width="10" height="7" rx="1.5" /><path d="M5 7V5a3 3 0 0 1 6 0v2" />
+            </svg>
+          </button> :
           <button type="button" aria-label={'Remove ' + key + ' from ' + name} title="Remove mapping"
             onClick={() => onArrange({ groups: removeMember(draft.groups, index, member) })}>×</button>}
       </span>;
@@ -198,9 +204,9 @@ function GroupOperators({ index, draft, menu, family, onArrange, drag, onChipKey
         const label = item.label || item.key;
         const reason = item.hidden === 'Ungrouped' ? 'Hidden' : item.hidden || item.disabled;
         return <li key={item.op.id} id={listId + '-' + i} role="option" aria-selected={i === active}
-          aria-disabled={!!item.op.group} className={i === active ? 'active' : undefined}
-          title={item.op.group ? 'Change this group in Operator Details.' : item.op.summary}
-          onClick={() => { if (!item.op.group) choose(item); }}>
+          className={i === active ? 'active' : undefined}
+          title={item.op.group ? 'It names its own group now. Adding it here makes this page decide.' : item.op.summary}
+          onClick={() => choose(item)}>
           <span className="group-option-name">{label}
             {label.toLowerCase() !== item.key.toLowerCase() && <span className="mono dim">{item.key}</span>}</span>
           <span className="group-option-state">{[reason, status(item)].filter(Boolean).join(' · ')}</span>

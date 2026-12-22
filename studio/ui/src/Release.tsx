@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { CopyListing } from './CopyListing';
+import { form } from './FamilySettings';
 import { Status } from './Status';
 import { FileLamp } from './FileLamp';
 import { Steps, neighbour, type Step } from './Steps';
@@ -49,6 +51,12 @@ export function Release({ studio }: { studio: Studio }) {
               <button className="link" onClick={() => ask({ type: 'createhooks' })}>Create release hooks</button></>}
         </p>
       )}
+      {release && studio.snap?.settings && <>
+        <h3>On the website</h3>
+        <p className="note">To list this family, or to update its page after a release, copy its listing and paste it into the form.
+          Credit and links are under Settings → Website.</p>
+        <CopyListing studio={studio} family={form(studio.snap.settings)} />
+      </>}
     </section>
   );
 }

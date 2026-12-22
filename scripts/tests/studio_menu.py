@@ -31,7 +31,7 @@ class Op:
             self.ext.OpFamExt = NS(ownerComp=self)
             self.par = Pars(Family=par(self.name), Install=par(1), Opcomp=par(None), Callbackdat=par(None),
                             Opfolder=par(''))
-            Op(path + '/' + registry, self)
+            Op(path + '/' + registry + '/OpFamRegistryExt', Op(path + '/' + registry, self))
 
     def findChildren(self, **kw):
         if 'parName' in kw:
@@ -132,6 +132,19 @@ def test_studio():
     assert not holder.allowCooking
     holder.destroy.assert_called_once()
 
+    # A TDXFam_create saved from the source project brings an empty registry. Say which file to use.
+    shell = Op('/work/Shell', None, 'TDXFamRegistry')
+    for name in ('OpFamExt', 'default_callbacks'):
+        Op(shell.path + '/' + name, shell)
+    shell.par.Version = par('')
+    assert layout.registry_problem(shell) == ''
+    shell.op('TDXFamRegistry').children.clear()
+    holder.reset_mock()
+    holder.loadTox.return_value = shell
+    refused(inspect_template, 'is empty')
+    refused(inspect_template, 'TDXFam_create.tox of a release')
+    assert layout.registry_problem(legacy) == 'It has no TDXFamRegistry inside.'
+
     # Previews bind the actual template bytes, destination identity, and answers.
     from tempfile import TemporaryDirectory
     with TemporaryDirectory() as folder:
@@ -203,6 +216,11 @@ def test_release_layout():
         assert not release.findings
         if registry == 'TDXFamRegistry':
             assert original.par.Packagecomp.val == live.path and packed.par.Packagecomp.val == '..'
+            parts, packed.op(registry).children = packed.op(registry).children, []
+            release._verify_layout(top, packed)
+            assert any('is empty' in f['text'] for f in release.findings)
+            packed.op(registry).children = parts
+            release.findings.clear()
             packed.par.Infocomp.eval().op('settings').text = 'changed'
             release._verify_layout(top, packed)
             assert any('settings' in f['text'] for f in release.findings)

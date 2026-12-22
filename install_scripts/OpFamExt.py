@@ -12,7 +12,7 @@ For developers creating custom operator families:
 
 Available Callbacks (implement in par.Callbackdat):
     Installation:   onPreInstall, onPostInstall, onPreUninstall, onPostUninstall
-    Placement:      onPlaceOp, onPostPlaceOp
+    Placement:      onFilterMenu, onPlaceOp, onPostPlaceOp
     Stubs:          onPreStub, onPostStub, onPreReplace, onPostReplace
     Updates:        onPreUpdate, onPostUpdate, onPreserveSpecialParams
     Configuration:  onCaptureChildrenParams

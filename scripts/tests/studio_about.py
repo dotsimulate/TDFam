@@ -39,7 +39,7 @@ def setup():
     studio.op = dats.get
     ext_cls = runpy.run_path('studio/StudioExt.py', init_globals={'ui': ui})['StudioExt']
     ext = ext_cls.__new__(ext_cls)
-    ext.ownerComp, ext._sourceState, ext._studioUpdate = studio, None, None
+    ext.ownerComp, ext._sourceState, ext._studioUpdate, ext._website = studio, None, None, None
     studio.ext = NS(StudioExt=ext)
     return studio, ui, request, deferred
 
@@ -53,6 +53,50 @@ def test_credits():
         'https://github.com/dotsimulate/TDFam', 'https://dotsimulate.com', 'https://www.functionstore.xyz/link-in-bio']
     studio.op('LICENSE').openViewer.assert_called_once()
     request.assert_not_called()
+
+
+def test_website():
+    """The form opens at the address GitHub names, also after a rename, and at the usual one if there is none."""
+    def opened(*answers, problem=None):
+        studio, ui, request, _ = setup()
+        ext = studio.ext.StudioExt
+        SOURCE.Website.Open.__globals__['ui'] = ui
+        ext._onListMessage('page', {})
+        ext._onListMessage('page', {})
+        assert request.call_count == 1 and not ui.viewFile.called
+        assert request.call_args.args[0] == 'https://api.github.com/repos/' + REPO
+        for i, (code, headers, data) in enumerate(answers):
+            ext.receiveResponse({'code': code}, headers, data, 100 + i)
+            ext.endRequest(100 + i)
+        if problem:
+            ext.endRequest(100, problem)
+        ui.viewFile.assert_called_once()
+        return ui.viewFile.call_args.args[0], ext, ui, request
+
+    found = lambda site: (200, {}, json.dumps({'homepage': site}).encode())
+    usual, form = 'https://tdxfam.dev', '/get-listed/studio/'
+    url, ext, ui, request = opened(found('https://example.org/tdxfam/'))
+    assert url == 'https://example.org/tdxfam' + form
+    ext._onListMessage('page', {})
+    assert request.call_count == 1 and ui.viewFile.call_count == 2      # asked once
+    moved = (301, {'Location': 'https://api.github.com/repositories/1'}, b'')
+    url, _, _, request = opened(moved, found('https://example.org'))
+    assert url == 'https://example.org' + form and request.call_args.args[0].endswith('/repositories/1')
+    for answer in (found(''), found(None), found('C:/Windows/notepad.exe'), found('http://plain.example'), found('https://a b'),
+                   (200, {}, b'[]'), (200, {}, b'not json'), (403, {}, b''), (404, {}, b'')):
+        assert opened(answer)[0] == usual + form, answer
+    assert opened(problem='offline')[0] == usual + form
+
+
+def test_latest_follows_rename():
+    studio, ui, request, _ = setup()
+    state = SOURCE.empty_state()
+    client = SOURCE.ReleaseClient(studio, state, ValueError, 'TDXFam_create.tox')
+    client.AskLatest()
+    client.Received({'code': 301}, {'Location': 'https://api.github.com/repositories/1/releases/latest'}, b'', 100)
+    assert state['asked'] == {101: ('latest', '', 1)} and not state['problem']
+    client.Received({'code': 200}, {}, release(asset='TDXFam_create.tox'), 101)
+    assert state['known'] == 'yes' and state['release']['version'] == 'v1.1.0'
 
 
 def test_manual_update():
@@ -171,9 +215,11 @@ def test_reload_and_backup():
 
 if __name__ == '__main__':
     test_credits()
+    test_website()
+    test_latest_follows_rename()
     test_manual_update()
     test_refusals()
     test_corrupt_downloads()
     test_separate_assets()
     test_reload_and_backup()
-    print('Passed Studio credits, isolated release checks, update guards, download validation and reload flags')
+    print('Passed Studio credits, website link, isolated release checks, update guards, download validation and reload flags')

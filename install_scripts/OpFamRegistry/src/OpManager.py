@@ -2,6 +2,10 @@
 import re
 from RegistryHelpers import REGISTRY_NAME, LEGACY_REGISTRY_NAME, sanitize_name, ensure_manifest_tags, apply_family_color, resolve_op_type
 
+# An operator without a version of its own. Not the family's version: that would beat every
+# lower numbered file the author ships for the operator later.
+UNVERSIONED = '0.0.0'
+
 class OpManager:
 	def __init__(self, ownerComp, registry):
 		self.ownerComp = ownerComp
@@ -165,12 +169,12 @@ class OpManager:
 					except:
 						pass
 
-		# Fallback: op_version from par.Version, then family version
+		# Fallback: op_version from par.Version, else UNVERSIONED
 		if not OpInfo.get('op_version'):
 			if hasattr(_op, 'par') and _op.par['Version'] is not None:
 				OpInfo['op_version'] = str(_op.par.Version.eval())
-			elif family_owner and hasattr(family_owner.par, 'Version'):
-				OpInfo['op_version'] = str(family_owner.par.Version.eval())
+			elif family_owner:
+				OpInfo['op_version'] = UNVERSIONED
 
 		# Fallback: fam_version and op_fam from family_owner
 		if family_owner:
@@ -264,8 +268,8 @@ class OpManager:
 				cur_v = _parse(current.get('op_version'))
 				if par_v and cur_v and par_v > cur_v:
 					current['op_version'] = par_ver_str
-		elif 'op_version' not in current and hasattr(family_owner.par, 'Version'):
-			current['op_version'] = str(family_owner.par.Version.eval())
+		elif 'op_version' not in current and tox_file_version is None:
+			current['op_version'] = UNVERSIONED
 
 		# 5. Canonical validation rules (overwrites fam_version/op_fam, fills missing)
 		ordered = self._apply_opinfo_rules(

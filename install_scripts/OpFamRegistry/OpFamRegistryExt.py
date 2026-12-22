@@ -997,6 +997,18 @@ class OpFamRegistryExt:
 		info = {'about': 'Called after uninstallation'}
 		return self._dispatch_hook(fam_name, 'onPostUninstall', info)
 
+	def _FilterMenu(self, fam_name, source, connect_to, dragged, op_types):
+		"""What onFilterMenu returns for the wire being dragged. None lets every operator through."""
+		info = {
+			'source': source,
+			'connectTo': connect_to,
+			'op': dragged,
+			'opTypes': op_types,
+			'about': 'Return the operator types that fit the wire, or None for all'
+		}
+		result = self._dispatch_hook(fam_name, 'onFilterMenu', info)
+		return result.get('returnValue') if result else None
+
 	def _PlaceOp(self, fam_name, panelValue, lookup_name):
 		info = {
 			'panelValue': panelValue,

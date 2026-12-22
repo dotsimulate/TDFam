@@ -5,7 +5,7 @@ import json
 import runpy
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace as NS
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from studio_menu import Op, Pars, par, refused
 
@@ -204,6 +204,27 @@ def test_config():
         active.op('settings').fail_once = True
         assert not manager.import_config({'tables': {'group_mapping': {}}, 'settings': {'new': 'lost'}})[0]
         assert manager.export_config() == data and installer.Config['group_mapping'] == data['tables']['group_mapping']
+        # New operator puts its group here, in the order it was added, and out of any other group
+        add = runpy.run_path('studio/FamilySettings.py')['add_to_group']
+        family.valid = True
+        store = NS(family=family, ext=installer, refused=ValueError, RefreshFamily=Mock())
+        before = deepcopy(data['tables']['group_mapping'])
+        config = NS(**api)
+        groups = lambda: list(manager.export_config()['tables']['group_mapping'].items())
+        first = add(store, config, ['three'], 'Motion')
+        assert groups() == [('Motion', ['one', 'two', 'three']), ('Empty', [])]
+        # Set group takes several. Those that are there keep their place, and one undo takes it all back.
+        assert add(store, config, ['Two', 'one'], 'Motion') == [] and store.RefreshFamily.call_count == 1
+        second = add(store, config, ['two', 'one', 'four'], 'Fresh')
+        assert groups() == [('Motion', ['three']), ('Empty', []), ('Fresh', ['two', 'one', 'four'])]
+        restore = runpy.run_path('studio/OperatorStore.py')['restore']
+        assert restore(second, True) == 0 and groups() == [('Motion', ['one', 'two', 'three']), ('Empty', [])]
+        assert restore(second, False) == 0 and groups()[2] == ('Fresh', ['two', 'one', 'four'])
+        # Undo of an older change leaves newer groups alone
+        assert restore(first, True) == 1 and groups()[2] == ('Fresh', ['two', 'one', 'four'])
+        with patch.object(api['ConfigManager'], 'import_config', lambda self, source: (False, 'linked')):
+            refused(lambda: add(store, config, ['one'], 'Other'), 'linked')
+        assert manager.import_config({'tables': {'group_mapping': before}})[0] and manager.export_config() == data
         with TemporaryDirectory() as folder:
             path = Path(folder, 'config.json')
             assert manager.export_config(str(path))[0]
