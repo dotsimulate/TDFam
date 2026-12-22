@@ -429,12 +429,9 @@ def _validated(store, maker, current: dict, proposed: dict) -> dict:
 			changed[name] = int(changed[name])
 	if 'Opfolder' in changed and changed['Opfolder']:
 		changed['Opfolder'] = maker.Folder(store.name, changed['Opfolder'])
-		path = os.path.normcase(os.path.realpath(os.path.join(project.folder, changed['Opfolder'])))
-		for entry in store.layout.catalog().values():
-			other = entry['family']
-			folder = other.par.Opfolder.eval()
-			if other != store.family and folder and os.path.normcase(os.path.realpath(os.path.join(project.folder, folder))) == path:
-				raise store.refused('That folder belongs to %s. Choose a separate folder.' % entry['name'])
+		owner = maker.FolderOwner(changed['Opfolder'], store.family)
+		if owner:
+			raise store.refused('That folder belongs to %s. Choose a separate folder.' % owner)
 	if 'Opcomp' in changed:
 		target = _masters(store, changed['Opcomp'])
 		if target is not None:

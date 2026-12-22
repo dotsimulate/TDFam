@@ -216,6 +216,19 @@ def test_config():
         info = {'summary': 'updated', 'PopMenu': [{'label': 'Hello'}]}
         assert manager.import_config({'family_info': info})[0]
         assert manager.export_config()['family_info'] == info
+        # Invalid family_info JSON: exports keep the rest, Studio's strict read still reports it
+        active.children['family_info'] = Dat('{"summary": "trailing comma",}')
+        exported = manager.export_config()
+        assert 'family_info' not in exported and exported['settings'] == data['settings']
+        with TemporaryDirectory() as folder:
+            ok, message = manager.export_config(str(Path(folder, 'config.json')))
+            assert ok and 'without family_info' in message, message
+        try:
+            api['read_document'](family)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError('read_document must stay strict for Studio')
 
 
 if __name__ == '__main__':

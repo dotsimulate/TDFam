@@ -143,6 +143,13 @@ def test_studio():
             return source.Check('Test', str(file), workspace, 'folder', folder)
         before = plan()
         source.Confirm(plan(), before['stamp'])
+        # A new family can't reuse a name in another case, or another family's operator folder
+        refused(lambda: source.Check('New', str(file), workspace, 'folder', 'operators/x'), 'already has a family new')
+        current.par.Opfolder = par('operators/shared')
+        refused(lambda: plan('operators/shared'), 'belongs to new')
+        refused(lambda: plan('Operators/Shared/'), 'belongs to new')
+        current.par.Opfolder = par('')
+        assert plan('operators/shared')['folder'] == 'operators/shared'
         for bad in ('', '../elsewhere', '/outside', 'foo/../../escape', 'C:/anywhere'):
             refused(lambda: plan(bad), 'inside the project')
         workspace.id += 1
