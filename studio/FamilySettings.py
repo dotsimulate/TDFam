@@ -1,4 +1,4 @@
-﻿"""Family data layout for Studio packages and the follow-up development migration."""
+﻿"""Family data layout for Studio packages."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ INFO_HELP = ('Holds family_info, settings, group_mapping, label_replacements and
 INFO_DATS = ('family_info', 'settings', 'group_mapping', 'label_replacements', 'os_incompatible')
 # Stock v1.0.1 TDX template. Keep custom code (including its comments) intact.
 STOCK_CONFIG = 'f516f16aa1908c8dc2e3b56372527993b08798b691ca7663d9dd2eb5e17c01b0'
-# An earlier authoring migration added the Info COMP link without a native pulse.
+# Earlier templates had the Info COMP link without a native pulse.
 PRE_PULSE_CONFIG = 'ae0363d45a5c5a7135ec1f0c2f18556121a6c08f2a318cc9e318476381c707dd'
 PRE_COLLECTION_CONFIG = 'd6e75388bcab0fcf939298028f0ff0fa18a9ebde064d1e46912250bed9c30261'
 STOCK_WATCH = '92e1367300dbb78d34235a3652a5293b95d9e2da740dc645c401d11d4da4a23b'
@@ -49,7 +49,7 @@ def prepare_template(studio: COMP, staged: COMP, refused: type) -> None:
 			continue
 		module = studio.op(name)
 		if not module or not module.text.strip():
-			raise refused('Run scripts/migrations/studio_authoring.py to install ' + name + '.')
+			raise refused('Studio is missing ' + name + '. Update Studio and try again.')
 		dat.text = module.text
 
 
@@ -129,7 +129,7 @@ def attach_info(studio: COMP, family: COMP, spot: tuple, refused: type) -> COMP:
 	"""Create from the original values once. Replaying only updates wiring and stock code."""
 	config, watch = studio.op('FamilyConfig'), studio.op('FamilyWatch')
 	if config is None or watch is None or not hasattr(config.module, 'create_info_comp'):
-		raise refused('Run scripts/migrations/studio_authoring.py to install the Studio family editor.')
+		raise refused('Update Studio to enable the family editor.')
 	linked = check_info(family, config, watch, refused)
 	install_info_controls(family, refused)
 	for path, module in (('src/config_system', config), ('config_datexec_dat', watch)):

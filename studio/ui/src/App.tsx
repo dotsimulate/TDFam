@@ -173,7 +173,7 @@ export function App() {
           </div>
         : releasing ? <Release key={snap.path} studio={studio} />
         : settings ? (snap.settings ? <FamilySettings key={snap.path} studio={studio} live={snap.settings} />
-          : <p className="warning">{snap.settingsProblem || 'Update Studio with scripts/migrations/studio_authoring.py.'}</p>)
+          : <p className="warning">{snap.settingsProblem || 'Update Studio to enable the family editor.'}</p>)
         : current ? <OperatorPage studio={studio} operator={current} onBack={() => open(null)} onStep={step}
             tab={tab} setTab={setTab} />
           : candidate ? <NewOperator key={candidate.path + (candidate.origin?.stamp ?? candidate.sourceId)} studio={studio} candidate={candidate} />

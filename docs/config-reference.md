@@ -76,9 +76,6 @@ and compatibility edits follow the new ID and stay in the family draft.
   the old ID. Check those references before distributing the family.
   Release comparisons use the new ID.
 
-For a source-linked Studio that predates this command, see the
-[type rename migration](tdx-integration.md#after-the-authoring-migration).
-
 ### Edit group rows
 
 - Click **+ Add operator** in a group to browse the family. To narrow the list,

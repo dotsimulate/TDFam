@@ -186,7 +186,7 @@ export function OperatorPage({ studio, operator: o, onBack, onStep, tab: chosen,
         Save or discard your Shortcuts &amp; state changes before renaming this type.
       </p>}
       {studio.snap!.canRename === false && <p className="note">
-        Run <code>scripts/migrations/studio_rename.py</code> to enable type renaming.
+        Update Studio to enable type renaming.
       </p>}
       {o.locked && <p className="warning">{o.locked}</p>}
       {o.fileStatus && <p className="note"><FileLamp status={o.fileStatus} detail /></p>}

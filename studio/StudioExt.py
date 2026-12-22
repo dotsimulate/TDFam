@@ -91,7 +91,7 @@ class StudioExt:
 	def _layout(self):
 		dat = self.ownerComp.op('FamilyLayout')
 		if dat is None:
-			raise self._module.EditRefused('Run scripts/migrations/studio_authoring.py to update Studio.')
+			raise self._module.EditRefused('Studio is missing FamilyLayout. Update Studio and try again.')
 		return dat.module
 
 	def _families(self):
@@ -523,7 +523,7 @@ class StudioExt:
 	def _source(self):
 		dat = self.ownerComp.op('FamilySource')
 		if dat is None or self.ownerComp.par['Repository'] is None:
-			raise self._module.EditRefused('%s cannot make a family yet. Run scripts/migrations/family_studio.py first.'
+			raise self._module.EditRefused('Update Studio at %s before creating a family.'
 			                               % self.ownerComp.path)
 		if self._sourceState is None:
 			self._sourceState = dat.module.empty_state()
@@ -575,7 +575,7 @@ class StudioExt:
 	def _migrator(self):
 		dat = self.ownerComp.op('FamilyMigrate')
 		if dat is None:
-			raise self._module.EditRefused('Run scripts/migrations/family_studio.py to enable migration.')
+			raise self._module.EditRefused('Update Studio to enable family migration.')
 		return dat.module.FamilyMigrate(self._source(), self._module.EditRefused, self.ownerComp)
 
 # endregion
@@ -629,7 +629,7 @@ class StudioExt:
 		store = self._store(family)
 		module = self.ownerComp.op('OperatorRename')
 		if not module:
-			raise self._module.EditRefused('Run scripts/migrations/studio_rename.py to install type renaming.')
+			raise self._module.EditRefused('Update Studio to enable type renaming.')
 		job = module.module.OperatorRename(
 			store, self._promoter(store), self.ownerComp.op('FamilyConfig').module,
 			row_id or store.RowOf(old), old, new, confirm=expected is not None)
@@ -1397,7 +1397,7 @@ class StudioExt:
 			except (ValueError, TypeError, IndexError) as exc:
 				snap['settingsProblem'] = 'Check the family data in TouchDesigner. %s' % exc
 		else:
-			snap['settingsProblem'] = 'Run scripts/migrations/studio_authoring.py to install the family editor.'
+			snap['settingsProblem'] = 'Update Studio to enable the family editor.'
 		rows, promoter = store.Operators(), self._promoter(store)
 		if any(row['source'] != 'embedded' for row in rows):
 			folder = self.ownerComp.par.Releasefolder.eval() or RELEASE_FOLDER

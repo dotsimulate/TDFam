@@ -121,7 +121,7 @@ class FamilyMigrate:
 		"""Use the same linked Info COMP as the creation wizard. Never claim an existing sibling."""
 		settings = self.studio.op('FamilySettings')
 		if settings is None:
-			raise self.refused('Run scripts/migrations/studio_authoring.py to install the Studio family editor.')
+			raise self.refused('Update Studio to enable the family editor.')
 		for key in ('Infocomp', 'Createinfocomp'):
 			if legacy.par[key] is not None:
 				raise self.refused('The original family has a custom %s parameter. Resolve the name conflict first.' % key)

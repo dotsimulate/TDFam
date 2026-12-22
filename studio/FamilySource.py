@@ -109,7 +109,7 @@ class ReleaseClient:
 	def _ask(self, url, what):
 		client = self.studio.op('webclient')
 		if client is None:
-			raise self.refused('%s has no Web Client DAT yet. Run scripts/migrations/family_studio.py first.' % self.studio.path)
+			raise self.refused('%s is missing its Web Client DAT. Update Studio and try again.' % self.studio.path)
 		if self.validate_url:
 			self.validate_url(url, what)
 		try:
@@ -333,7 +333,7 @@ class FamilySource(ReleaseClient):
 			self.layout.detach_template(template)
 			settings = self.studio.op('FamilySettings')
 			if settings is None:
-				raise self.refused('Run scripts/migrations/studio_authoring.py before making a new family.')
+				raise self.refused('Update Studio before creating a family.')
 			settings.module.prepare_template(self.studio, template, self.refused)
 			yield template
 		finally:
@@ -402,8 +402,7 @@ class FamilySource(ReleaseClient):
 		family.par[PACKAGE_PAR].val = family.relativePath(package) if package != family else ''
 
 	def _add_package_par(self, family):
-		"""Add the Package COMP parameter as scripts/migrations/package_comp.py does, for a family
-		from a release made before it."""
+		"""Add the Package COMP parameter to families released before it was available."""
 		page = next((p for p in family.customPages if p.name == 'Family'), None) or family.appendCustomPage('Family')
 		par = page.appendCOMP(PACKAGE_PAR, label=PACKAGE_LABEL)[0]
 		par.startSection = True

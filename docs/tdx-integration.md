@@ -1,25 +1,18 @@
-# Studio on the renamed dev project
+# Studio in the TDXFam development project
 
-The starting point is `dev` at `14a2258`. The project and its two suspect files
-already use `TDXFam_create` and `TDXFamRegistry`. No rename step is needed.
+Open `opfam-create_dev.toe` in TouchDesigner 2023. The saved project already
+includes `TDXFam_create`, `TDXFamRegistry`, `TDXFam_studio` and the linked
+`TDXFam_Info` component. Select the development family in Studio and open
+**Settings** to check the family data path. No setup script is required.
+
+Save changed suspects with Private Investigator in TD 2023, then save the
+project. Use a separate project copy for checks in newer builds.
 
 ## Studio About and updates
 
 Select the **About** parameter page on the `TDXFam_studio` COMP. It has the
 project link, bundled license, creator support links and Studio version.
 The controls work without a family selected.
-
-Existing development projects that already have **Rename type…** can add
-the page by running this once in the TD 2023 Textport.
-
-```python
-exec(open(project.folder + '/scripts/migrations/studio_about.py', encoding='utf-8').read())
-```
-
-Save the Studio suspect with Private Investigator and then save the project.
-The family and registry stay unchanged. Current first installs and the full
-authoring migration include this step. Set `DRY_RUN = True` in the script
-to preview it. No migration starts a download or saves a component.
 
 **Check for Updates** looks for `TDXFam_studio.tox` in the latest GitHub
 release of the configured **Repository**. Checks run on demand. New Family
@@ -36,80 +29,12 @@ external link, the new file goes in the palette's `TDXFam/` folder and the
 original file stays in place. Save the project after a successful update.
 
 Before tagging a release, set `VERSION` in `studio/StudioUpdate.py` to match
-the release tag, run the About migration and save Studio in TD 2023.
+the release tag. Match the **Studio Version** parameter and its default
+to that version, then save the Studio suspect in TD 2023.
 Use Private Investigator to build the three standalone release files under
 `modules/release/`. Include `TDXFam_studio.tox`, `TDXFam_create.tox` and
 `TDXFamRegistry.tox` in the release commit. The tag workflow publishes those
 exact names. Studio rejects a component whose version disagrees with its tag.
-
-## After the authoring migration
-
-If you already ran `studio_authoring.py` before **Rename type…** was added,
-run this incremental update in the TouchDesigner textport. Set `DRY_RUN = True`
-in the script first to preview the changes.
-
-```python
-exec(open(project.folder + '/scripts/migrations/studio_rename.py', encoding='utf-8').read())
-```
-
-It adds the linked `OperatorRename` DAT to the development Studio and refreshes
-the extension and built page if needed. No family data changes during setup.
-In TD 2023, verify [Rename type…](config-reference.md#rename-an-operator-type)
-in Operator Details, then save the Studio suspect with Private Investigator
-and save the project. TD 2025 is for in-memory checks.
-
-The current first installation and authoring scripts already include this DAT.
-
-## After the first Studio migration
-
-If you ran `dev_studio.py` and still need the authoring update, run this in the
-TouchDesigner textport with `opfam-create_dev.toe` open in the integration
-checkout. For a preview, set `DRY_RUN = True` in the script first.
-
-```python
-exec(open(project.folder + '/scripts/migrations/studio_authoring.py', encoding='utf-8').read())
-```
-
-The script finds the source-linked development family and Studio. It adds
-the Studio modules for family settings and migration, refreshes stale linked
-Studio sources and stock runtime DATs, copies the five family DATs to a
-sibling `TDXFam_Info` and verifies the link and config. If you already ran
-this script before **Create Info COMP** was added, run it again to add the
-pulse on the Family page. It reuses the linked data and leaves installed user
-families and releases alone. If a sibling already owns that name, check the
-conflict before retrying.
-
-In TD 2023, check that **Settings** shows the new data path. Save the changed
-registry, family and Studio suspects in Private Investigator, then save the
-project so it includes the new sibling. The script itself saves no suspects
-or project files. Use the 2025 project for in-memory checks.
-
-## First Studio installation
-
-Open `opfam-create_dev.toe` with the integration checkout active. Run this in the
-TouchDesigner textport. Set `DRY_RUN = True` in the script first for a preview.
-
-```python
-exec(open(project.folder + '/scripts/migrations/dev_studio.py', encoding='utf-8').read())
-```
-
-The script finds the family by its linked `install_scripts/OpFamExt.py`, checks
-the Studio files, adds **Enforce Op Colors** and **Package COMP**, and creates
-`TDXFam_studio` beside the family. It changes the stock updater Location on the
-embedded and active TDX registries to `TDXFam/`. It preserves custom locations
-and leaves files in both palette folders alone.
-
-In TD 2023, wait about 30 frames for the Private Investigator message. Check the
-Studio suspect, save the changed registry and family suspects, then save the
-project. The script can be repeated. The synced TDX updater also corrects the
-old stock Location at startup if a linked suspect restores it before the
-2023 save. Custom paths and legacy updater filenames are preserved.
-The 2025 copy skips writing suspects. Its Studio uses port 9988 in the
-`-wt-dev` checkout so the other worktree can keep 9987. Until you save the
-linked registry in 2023, rerun the core migration after reopening the 2025
-copy if you need the menu library embedded in the development registry.
-Once the first migration has finished, run the
-[authoring follow-up](#after-the-first-studio-migration).
 
 ## Studio and the FAM menu
 
@@ -327,10 +252,9 @@ Older projects benefit when they run this updated registry, including TDFam
 families forwarded to it. An old registry embedded in a previously released
 package cannot pick up these Python changes on its own.
 
-For the development project, the [authoring migration](#after-the-first-studio-migration)
-can reload the previous stock DATs if their source links still match. Ship the
-updated registry in the next family and registry builds. Give the registry a
-newer release version so an older copy cannot win a version tie.
+Ship the updated registry in the next family and registry builds.
+Give the registry a newer release version so an older copy cannot win a
+version tie.
 
 #### Questions for Derivative
 
@@ -355,20 +279,6 @@ Both names point at the same method. See the [2025 extension changes](https://de
 To check the 2023 fallback, reinitialize the Studio extension and wait five
 frames. A single `/ui/dialogs/mainmenu/TDXFamStudio_button` should point to
 the Studio's `menubar/button` with its visibility set by **Menu Bar Button**.
-
-The [DAW example](../examples/daw/README.md) is optional. Run it separately
-after the core migration and wait for `ready: /DAW_FAM`.
-
-```python
-exec(open(project.folder + '/scripts/migrations/daw_example.py', encoding='utf-8').read())
-```
-
-Without a renamed release, the example detaches a copy of the development
-family in memory. It disables the demo's development overrides, file links
-and updater. Only the 2023 path writes the metronome operator file.
-The engine and track schedule their setup from `__init__` in both builds.
-Both [post-init callback names](https://forum.derivative.ca/t/extension-methods-onpostinit-oninittd/951312)
-first appeared in 2025.
 
 ## Which registry owns /sys?
 
@@ -400,8 +310,7 @@ old installer will no longer force a replacement before retrying.
 
 - TDX scans only `TDXFam/TDXFamRegistry_<version>.tox`, including updater
   tags with a leading `v` or trailing `f`. A file must be newer than both
-  the live registry and the template. The migration leaves release versions
-  unchanged.
+  the live registry and the template.
 - Studio stores family downloads in `TDXFam/` and refuses the legacy palette
   root or a reserved TDX registry filename. The repository setting stays
   aligned with the TDX updater at `dotsimulate/TDFam`. The stock Family File

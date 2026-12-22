@@ -9,14 +9,23 @@
         "op_fam": "Music",
         "op_version": "1.0.0",
         "fam_version": "2.1.0",
-        "summary": "A tone",
+        "summary": "Generate a test tone.",
+        "op_color": [0.2, 0.6, 0.4],
+        "compatible_types": ["CHOP"],
         "search_words": ["osc"],
         "isFilter": false,
-        "daw": {"instrument": true}
+        "pop_menu": [
+          {"label": "Preview Tone", "callback": "onPreviewTone", "disabled": false}
+        ],
+        "audio": {"instrument": true}
       },
       "ParRetain": {".": ["!Gain"]},
       "StateRetain": {".": {"storage": ["notes"]}},
-      "Shortcuts": {"ctrl.a": {"callback": "onTone"}},
+      "Shortcuts": {
+        "ctrl.shift.m": "Mute",
+        "ctrl.shift.r": "Reset",
+        "ctrl.a": {"callback": "onTone"}
+      },
       "source": {"kind": "embedded", "path": "/package/masters/osc1"}
     },
     "delay": {
@@ -32,6 +41,7 @@
         "search_words": ["echo"],
         "isFilter": true
       },
+      "Shortcuts": {"ctrl.shift.b": "Bypass"},
       "source": {"kind": "file", "path": "fx/echo_v3.0.0.tox"}
     },
     "meter": {
@@ -51,8 +61,15 @@
     "fam_version": "2.1.0",
     "color": [0.1, 0.2, 0.3],
     "index": -1,
-    "compatible_types": ["CHOP"],
-    "family_info": {"summary": "Music generators and effects"},
+    "compatible_types": ["CHOP", "TOP"],
+    "family_info": {
+      "summary": "Music generators and effects",
+      "doc_url": "https://example.com/music",
+      "support_url": "https://example.com/music/support",
+      "PopMenu": [
+        {"label": "Open Music Tools", "callback": "onOpenMusicTools", "disabled": false}
+      ]
+    },
     "tables": {
       "group_mapping": {"Mix": ["tone"]},
       "label_replacements": {"Fx ": "FX "},
