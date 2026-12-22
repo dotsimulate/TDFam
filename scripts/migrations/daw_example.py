@@ -1117,6 +1117,8 @@ def _refresh_dev_runtime(family):
 def _detached_copy(holder, source):
 	"""Make a self-contained demo in memory, without running a release or writing a .tox."""
 	family = holder.copy(source, name=NAME)
+	for docked in list(family.docked):      # the template's callbacks DAT comes along; the demo has its own
+		docked.destroy()
 	registry = family.op('TDXFamRegistry')
 	for child in [family] + family.findChildren():
 		if 'pi_suspect' in child.tags:
