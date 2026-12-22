@@ -34,7 +34,7 @@ that it loads in every supported build.
 
 ## Try it
 
-1. Open the OP Create dialog, choose **DAW**, then **Demo Session**.
+1. Open the OP Create dialog, choose **DAW**, then `<Demo Session>`.
 2. Press **Play** on the engine. `ctrl.shift.o` opens the mixer.
 3. To record, press **Record** on a track or a clip. The engine goes to the start, records one pass of the loop and
    continues to play it. The button says how long that is, and counts while it records. To record several at once, arm
@@ -60,7 +60,7 @@ that it loads in every supported build.
 | Track | Fader, pan and mute. Records its input to a file and plays the take in time. |
 | Audio Out | Plays what is wired to it on a device of your choice. |
 | Metronome | Clicks on the beat. File-based. |
-| Play / Stop, Demo Session | Menu entries that do something instead of placing an operator. |
+| `<Play / Stop>`, `<Demo Session>` | Menu entries that do something instead of placing an operator. The angle brackets in the label mark them. |
 
 Wire them from left to right: notes, logic, instrument, effects, track. Tracks need no wire to the engine.
 

@@ -1243,7 +1243,16 @@ def _finish(family, changed):
 	_log('config: %s' % (family.ImportConfig(FOLDER + '/family_config.json'),))
 	_save_metronome(family)
 	family.par.Ensuremanifests.pulse()
+	_refresh_help()
 	_log('ready: %s' % family.path)
+
+
+def _refresh_help():
+	"""OP Create finds the help of an entry by its label, and keeps a copy that a new label would miss."""
+	registry = getattr(op, 'FAMREGISTRY', None)
+	extension = getattr(registry.ext, 'OpFamRegistryExt', None) if registry is not None else None
+	if hasattr(extension, 'rebuildSummaries'):
+		extension.rebuildSummaries()
 
 
 def migrate():

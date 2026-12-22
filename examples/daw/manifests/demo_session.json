@@ -3,7 +3,7 @@
         "op_version": "1.0.0",
         "op_type": "demo_session",
         "op_name": "demo_session",
-        "op_label": "Demo Session",
+        "op_label": "<Demo Session>",
         "summary": "Places a small session that is already wired: clips, instruments, effects and tracks.",
         "isFilter": false,
         "compatible_types": [
