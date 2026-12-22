@@ -12,13 +12,17 @@ folder is this repository, run in the textport:
 exec(open(project.folder + '/scripts/migrations/daw_example.py', encoding='utf-8').read())
 ```
 
-The first run uses `modules/release/TDXFam_create.tox` if present. In the renamed dev project,
-it can instead copy the development template in memory. That copy has file sync, developer
-overrides and automatic registry checks disabled. The original template stays linked.
+The first run copies the development family of the project in memory, so the example runs the family code
+you are working on. That copy has file sync, developer overrides and automatic registry checks disabled. The
+original stays linked. A project without the development family uses `modules/release/TDXFam_create.tox`.
 
 Wait for the line `ready`. The family `DAW` is then in the OP Create dialog. Run the script again after editing a
 file in `src/`, and with `REBUILD = True` after changing a manifest or a network in the script. Operators that
 are already placed are updated through the family, as in any other family.
+
+`DAW_FAM` keeps the family code it was made with. After a change to the family itself, run the script with
+`FRESH_FAMILY = True`. It makes `DAW_FAM` again in the same place, and stops before that if a master was changed
+or added in the project.
 
 The script is only how this example gets its first masters, so that the repository holds them as text. After that, work
 on them as described in [Change an operator](#change-an-operator). A master you changed in the project is kept when the

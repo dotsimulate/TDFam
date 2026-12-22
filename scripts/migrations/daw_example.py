@@ -9,21 +9,27 @@ wait for the line "ready", then save the project. Set DRY_RUN = True below to on
 would change.
 
 What it does:
- 1. Uses modules/release/TDXFam_create.tox when available. Before the first renamed release,
-    uses a detached copy of the development family instead. In a COMP that does not cook,
-    sets up DAW, builds the master operators and copies the result to PARENT as DAW_FAM.
-    The family registers itself and installs.
+ 1. Takes the family code of this project: a detached copy of the development family, the COMP
+    whose OpFamExt DAT reads install_scripts/OpFamExt.py. A project without one uses
+    modules/release/TDXFam_create.tox. In a COMP that does not cook, sets up DAW, builds the
+    master operators and copies the result to PARENT as DAW_FAM. The family registers itself
+    and installs.
  2. Imports examples/daw/family_config.json and deploys the manifests.
  3. In TD 2023 only: saves the file-based operator metronome to
     examples/daw/operators/Utility/metronome_1.0.0.tox. Other builds skip this step, because a
     .tox saved there does not load in TD 2023.
 
 Safe to run again. What exists is kept, and the code DATs are refreshed from examples/daw/src,
-so after editing one of those files run this again. Before the first renamed release the
-detached demo also picks up installer and menu changes if its own copies are unedited.
+so after editing one of those files run this again. A detached copy also picks up installer
+and menu changes if its own copies are unedited.
 Set REBUILD = True to also build every
 master again, after a change to the networks or parameters below or to a manifest. Operators
 that are already placed in the project are never touched: update them through the family.
+
+DAW_FAM keeps the family code it was made with. After a change to the family itself, set
+FRESH_FAMILY = True: DAW_FAM is made again from the current family code, in the same place.
+The script stops before that if a master was changed or added in the project, because a new
+family would lose it. Put the names into OVERWRITE to drop them.
 
 A master that was changed in the project, for example with Promote in the studio, is kept as it
 is: no new code, no rebuild. So is a master that was added by hand. To drop such changes, put the
@@ -39,6 +45,7 @@ import json
 
 DRY_RUN = False
 REBUILD = False
+FRESH_FAMILY = False
 OVERWRITE = ()      # for example ('synth', 'track')
 PARENT = '/'
 
@@ -51,6 +58,7 @@ METRONOME = FOLDER + '/operators/Utility/metronome_1.0.0'
 VERSION = '1.0.0'
 DIGESTS = 'daw_example_digests_2'    # storage key on the COMP that holds the masters
 OLD_DIGESTS = 'daw_example_digests'  # changed with every save and reopen: full digits, and the audio devices found
+SOURCE = 'daw_example_source'        # storage key beside the digests: 'template' or 'release'
 ENGINE = 'parent.Daw.par.Engine.eval()'
 
 FAMILY_PARS = {
@@ -1010,6 +1018,12 @@ def _changed_masters(family):
 	        and digests.get(name) != _digest(network.op(name))]
 
 
+def _added_masters(family):
+	"""Names of the masters that this script does not build."""
+	return [child.name for child in family.op('operators').children
+	        if child.isCOMP and child.OPType != 'annotateCOMP' and child.name not in OPERATORS and child.name not in OVERWRITE]
+
+
 def _store_digests(family, changed):
 	"""Remember how the masters of this script look, without the changed ones."""
 	network = family.op('operators')
@@ -1051,9 +1065,22 @@ def _dev_template():
 	return None
 
 
+def _family_source():
+	"""Where the family code comes from, and how to call it: the development family, else the release file."""
+	template = _dev_template()
+	if template is not None:
+		return template, 'a detached copy of %s' % template.path
+	if tdu.FileInfo(FAMILY_TOX).exists:
+		return None, FAMILY_TOX
+	return None, None
+
+
 def _refresh_dev_runtime(family):
 	"""Only refresh a detached copy of this template, never a release or an edited DAT."""
-	if tdu.FileInfo(FAMILY_TOX).exists or family.par.externaltox.eval():
+	made_from = family.op('operators').fetch(SOURCE, None, search=False)
+	if made_from is None:      # made before this script took notes: the release file was used when it was there
+		made_from = 'release' if tdu.FileInfo(FAMILY_TOX).exists else 'template'
+	if made_from != 'template' or family.par.externaltox.eval():
 		return
 	source = _dev_template()
 	registry = family.op('TDXFamRegistry')
@@ -1121,10 +1148,20 @@ def _detached_copy(holder, source):
 	return family
 
 
-def _create_family(source):
-	"""Set the family up where nothing cooks, so it registers once and under its own name."""
+def _remove_family(family):
+	"""Take a family out of the registry before it goes, so the next one can register under its name."""
+	registry = getattr(op, 'FAMREGISTRY', None)
+	if registry is not None and registry.RegisteredFams.get('DAW') == family:
+		registry.UnregisterFamily(family)
+	family.destroy()
+
+
+def _create_family(source, old=None):
+	"""Set the family up where nothing cooks, so it registers once and under its own name.
+	It takes the place of old, which stays if the new one cannot be built."""
 	home = opex(PARENT)
 	x = (int(max([c.nodeX + c.nodeWidth for c in home.children], default=0)) // 200 + 2) * 200
+	spot = (old.nodeX, old.nodeY) if old else (x, 0)
 	holder = home.create(baseCOMP, 'daw_holder')
 	holder.allowCooking = False
 	holder.nodeX, holder.nodeY = x, -400
@@ -1132,8 +1169,11 @@ def _create_family(source):
 		family = _detached_copy(holder, source) if source else holder.loadTox(FAMILY_TOX)
 		family.name = NAME
 		_prepare_family(family)
+		family.op('operators').store(SOURCE, 'template' if source else 'release')
+		if old:
+			_remove_family(old)
 		placed = home.copy(family, name=NAME)
-		placed.nodeX, placed.nodeY = x, 0
+		placed.nodeX, placed.nodeY = spot
 		return placed
 	finally:
 		holder.destroy()
@@ -1215,23 +1255,30 @@ def migrate():
 	                           or family.par['Family'] is None or family.par.Family.eval() != 'DAW'):
 		_log('STOP: %s is occupied by a different component' % family.path)
 		return
+	fresh = family is None or FRESH_FAMILY
 	source = None
-	if family is None and not tdu.FileInfo(FAMILY_TOX).exists:
-		source = _dev_template()
-		if source is None:
-			_log('STOP: %s is missing and no unique renamed development family was found' % FAMILY_TOX)
+	if fresh:
+		source, origin = _family_source()
+		if origin is None:
+			_log('STOP: no unique development family was found in this project and %s is missing' % FAMILY_TOX)
 			return
-		_log('using a detached copy of %s' % source.path)
+		_log('using %s' % origin)
 	changed = _changed_masters(family) if family else []
-	if changed:
+	if family and fresh:
+		lost = changed + _added_masters(family)
+		if lost:
+			_log('STOP: a new family would lose what was changed or added in this project: %s. '
+			     'OVERWRITE drops them' % ', '.join(lost))
+			return
+	elif changed:
 		_log('kept, because changed in this project: %s. OVERWRITE builds them again' % ', '.join(changed))
 	if DRY_RUN:
-		_log('DRY RUN: would %s %s%s with %s' % ('refresh' if family else 'create', PARENT, NAME,
+		_log('DRY RUN: would %s %s%s with %s' % ('refresh' if not fresh else 'replace' if family else 'create', PARENT, NAME,
 		                                         ', '.join(name for name in OPERATORS if name not in changed)))
 		return
-	if family is None:
-		_log('creating %s' % NAME)
-		family = _create_family(source)
+	if fresh:
+		_log('%s %s' % ('replacing' if family else 'creating', NAME))
+		family = _create_family(source, family)
 	else:
 		_log('%s exists' % family.path)
 		for name in OPERATORS if REBUILD else OVERWRITE:

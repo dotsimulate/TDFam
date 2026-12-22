@@ -280,6 +280,21 @@ To check the 2023 fallback, reinitialize the Studio extension and wait five
 frames. A single `/ui/dialogs/mainmenu/TDXFamStudio_button` should point to
 the Studio's `menubar/button` with its visibility set by **Menu Bar Button**.
 
+The [DAW example](../examples/daw/README.md) is optional and not part of the
+saved project. Build it with this line and wait for `ready: /DAW_FAM`.
+
+```python
+exec(open(project.folder + '/scripts/migrations/daw_example.py', encoding='utf-8').read())
+```
+
+The example detaches a copy of the development family in memory. It disables
+the copy's development overrides, file links and updater. Only the 2023 path
+writes the metronome operator file. After a change to the family code, run the
+script with `FRESH_FAMILY = True` to make the example again.
+The engine and track schedule their setup from `__init__` in both builds.
+Both [post-init callback names](https://forum.derivative.ca/t/extension-methods-onpostinit-oninittd/951312)
+first appeared in 2025.
+
 ## Which registry owns /sys?
 
 In the normal case only `/sys/TDXFamRegistry` holds `op.FAMREGISTRY`.
