@@ -16,6 +16,10 @@
         ],
         "pop_menu": [
             {
+                "label": "Rescan VST3 Folders",
+                "callback": "onRescanPlugins"
+            },
+            {
                 "label": "About VST3 plugins",
                 "callback": "onAboutVst"
             }
@@ -35,6 +39,9 @@
         "ctrl.shift.o": {
             "callback": "onShowMixer"
         },
-        "ctrl.shift.e": "Open"
+        "ctrl.shift.e": "Open",
+        "ctrl.shift.i": {
+            "callback": "onChoosePlugin"
+        }
     }
 }

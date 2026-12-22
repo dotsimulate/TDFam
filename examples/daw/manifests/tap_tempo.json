@@ -1,0 +1,21 @@
+{
+    "OpInfo": {
+        "op_version": "1.0.0",
+        "op_type": "tap_tempo",
+        "op_name": "tap_tempo",
+        "op_label": "<Tap Tempo>",
+        "summary": "Not an operator: click it on the beat and the engine takes that tempo. Keeps this menu open.",
+        "isFilter": false,
+        "compatible_types": [
+            "CHOP"
+        ],
+        "search_words": [
+            "transport",
+            "bpm",
+            "beat"
+        ]
+    },
+    "ParRetain": {},
+    "StateRetain": {},
+    "Shortcuts": {}
+}

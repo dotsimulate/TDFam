@@ -43,6 +43,59 @@ that it loads in every supported build.
 5. Each operator has a strip in the mixer with its most used parameters. Strips scroll when they have more. Click a
    name marked with `...` to open all parameters of that operator in a window of its own.
 
+Or start without the demo: place any operator of the family, and the first one brings an engine along.
+
+## What the menu and the shortcuts do
+
+An entry of the OP Create dialog with angle brackets in its label places nothing. It does something:
+
+| Entry | Does | The dialog |
+|---|---|---|
+| `<Demo Session>` | Places and wires a session | closes |
+| `<Instrument...>` | Lists the built-in synth and the VST3 instruments of this computer, and places the one you choose | closes |
+| `<Play / Stop>`, `<Record>`, `<Metronome On / Off>` | The transport of the engine | stays open |
+| `<Tap Tempo>` | Click it on the beat. From the second click on, the engine takes that tempo | stays open |
+| `<Mute All>`, `<Unmute All>` | Every track | stays open |
+| `<Panic>` | Stops hanging notes on every VST Host | stays open |
+
+The entries of the group Transport keep the dialog open, so it works as a small transport: open it, type `tap`, and
+click the entry in time. The status bar says what happened.
+
+Placing does two more things, once the operator is in the network:
+
+- **Engine.** If the project has no engine, one is placed above the new operator. Set `auto_engine` to `0` in the
+  settings of the family to turn this off.
+- **Track names.** A new track that is wired to something takes its name: after `synth_bass` it is `track_bass`,
+  after `synth1` it is `track_synth1`. A track you named yourself keeps its name.
+
+Shortcuts work on the selected operators:
+
+| Shortcut | On | Does |
+|---|---|---|
+| `ctrl.shift.o` | any operator | Opens the mixer. The strip of that operator comes first, with its name in colour |
+| `ctrl.shift.p`, `ctrl.shift.r` | Engine | Play, Record |
+| `ctrl.shift.r`, `ctrl.shift.m` | Track, Note Clip | Arm, Mute |
+| `ctrl.alt.s` | Track | Solo: mutes every other track. Again, and all play |
+| `ctrl.shift.e` | Note Clip, VST Host | Opens the piano roll, or the window of the plugin |
+| `ctrl.shift.i` | VST Host | Lists the plugins, to choose another one |
+
+### The list of VST3 plugins
+
+`<Instrument...>` and `ctrl.shift.i` show the plugins found in the VST3 folder of TouchDesigner and in the VST3 folders
+of the system and the user. More folders go into `vst3_folders` in the settings of the family, separated by `;`.
+
+- The plugins you chose last are at the top. With more than 30 plugins, those in a vendor folder are in a list of
+  their own, which opens from an entry like `Kilohearts  >`.
+- A plugin is left out only when it says that it is an effect. Most do not say what they are, so effects are in the
+  list too. They load, but make no sound from notes.
+- The list is kept in a file, so the folders are read only once: `%LOCALAPPDATA%/TDXFam/DAW/vst3_plugins.json` on
+  Windows, `~/Library/Caches/TDXFam/DAW/vst3_plugins.json` on macOS. It belongs to the computer, not to a project.
+- The folders are read again when one of them changed. A plugin added inside a vendor folder does not change the
+  folder above it: use **Rescan VST3 Folders**, at the end of the list or in the menu of the family. Here, 252 plugins
+  took 84 ms.
+
+The code is `src/plugins.py`, the DAT `daw_plugins` in the family.
+
 ## Operators
 
 | Operator | What it does |
@@ -60,7 +113,7 @@ that it loads in every supported build.
 | Track | Fader, pan and mute. Records its input to a file and plays the take in time. |
 | Audio Out | Plays what is wired to it on a device of your choice. |
 | Metronome | Clicks on the beat. File-based. |
-| `<Play / Stop>`, `<Demo Session>` | Menu entries that do something instead of placing an operator. The angle brackets in the label mark them. |
+| `<Demo Session>`, `<Instrument...>`, `<Play / Stop>` and the others in angle brackets | Menu entries that do something instead of placing an operator. See [What the menu and the shortcuts do](#what-the-menu-and-the-shortcuts-do). |
 
 Wire them from left to right: notes, logic, instrument, effects, track. Tracks need no wire to the engine.
 
@@ -225,12 +278,15 @@ The engine knows nothing else about its operators, so a new one gets a mixer str
 |---|---|
 | Embedded and file-based operators | All operators, and the Metronome |
 | `group_mapping`, label replacements, custom sort | `family_config.json` |
+| Settings of your own | `auto_engine` and `vst3_folders` in `family_config.json`, read with `Config['settings']` |
 | Manifest sidecar file, `op_group` | Metronome |
 | `OpInfo`: summary, search words, filter flag, color, pop-up menu | `manifests/` |
 | `ParRetain` | Arm and Record are never restored, so nothing records by surprise |
 | `StateRetain` | The notes of a clip survive stubs and updates |
-| `Shortcuts` | Mixer, play, record, arm, mute, plugin window |
-| `family_info`: documentation link and family menu | `family_info.json` |
+| `Shortcuts` to a parameter | Play, record, arm, mute, piano roll, plugin window |
+| `Shortcuts` to a callback | Mixer with the strip of the selected operator first, solo, the list of plugins |
+| `family_info`: documentation link and family menu | `family_info.json`: demo session, stop the engine, rescan the plugins |
+| `PlaceOp` on the family | The demo session, the instrument you choose and the engine that comes along are placed by code |
 | `FindOps` on the registry | The engine finds the operators that were placed before it |
 
 Hooks in `family_callbacks.py`:
@@ -240,8 +296,8 @@ Hooks in `family_callbacks.py`:
 | `onPreInstall`, `onPostUninstall` | A message |
 | `onPostInstall` | Subscribes operators that were placed earlier |
 | `onPreUninstall` | Stops the engine, but not the timeline it may be locked to |
-| `onPlaceOp` | Refuses a second engine, and runs the two menu entries that place nothing |
-| `onPostPlaceOp` | Says in the status bar which engine the new operator follows |
+| `onPlaceOp` | Refuses a second engine, and runs the menu entries that place nothing. `None` keeps the dialog open, `False` closes it |
+| `onPostPlaceOp` | Places an engine if there is none, and names a new track after what it is wired to |
 | `onPreStub`, `onPreReplace`, `onPreUpdate` | Refuse while the engine records |
 | `onPostStub` | A message |
 | `onCaptureChildrenParams` | Leaves out what is rebuilt anyway |

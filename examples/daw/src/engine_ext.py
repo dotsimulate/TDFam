@@ -73,6 +73,17 @@ def canChange(block: dict) -> bool:
 	return 'attached' in block or any('*' in name for name in block.get('strip', []))
 
 
+def isPlaced(comp) -> bool:
+	"""False for a master in the family, which is in a COMP that does not cook, and for a copy that is still being placed."""
+	if comp.path.startswith('/sys/'):
+		return False
+	while comp is not None:
+		if not comp.allowCooking:
+			return False
+		comp = comp.parent()
+	return True
+
+
 class DawEngineExt:
 
 	def __init__(self, ownerComp: COMP) -> None:
@@ -81,6 +92,8 @@ class DawEngineExt:
 		self.Clients = tdu.Dependency([])
 		self.Hint = tdu.Dependency('')      # shown in the transport bar instead of the position
 		self.Passes = tdu.Dependency(0)     # how often the timeline went round, while locked to it
+		self.Focus = tdu.Dependency(None)   # the client whose strip comes first and is marked, see OpenMixer
+		self.taps = []                      # times of the last calls of TapTempo
 		self.lastFrame = 0
 		self.recording = False              # True from the start of a recording, which is after Record turns on
 		self.fitted = None                  # (Bars, Bpm) that the range of the timeline was made for
@@ -93,14 +106,7 @@ class DawEngineExt:
 
 	def isLive(self) -> bool:
 		"""False for the master in the family and for a copy that is still being placed."""
-		comp = self.ownerComp
-		if comp.path.startswith('/sys/'):
-			return False
-		while comp is not None:
-			if not comp.allowCooking:
-				return False
-			comp = comp.parent()
-		return True
+		return isPlaced(self.ownerComp)
 
 	def claimSingleton(self) -> None:
 		if not self.isLive():
@@ -127,7 +133,7 @@ class DawEngineExt:
 	def Subscribe(self, comp: COMP) -> bool:
 		"""Give an operator a strip in the mixer, if its Engine parameter names this engine."""
 		block = dawBlock(comp)
-		if not block or comp == self.ownerComp or comp.par['Engine'] is None:
+		if not block or comp == self.ownerComp or comp.par['Engine'] is None or not isPlaced(comp):
 			return False
 		if comp.par.Engine.eval() != self.ownerComp:
 			return False
@@ -150,10 +156,7 @@ class DawEngineExt:
 			return len(self.Clients.peekVal)
 		# The registry knows the placed operators of the family by their manifests, masters excluded
 		for comp in registry.FindOps('DAW', include_stubs=False):
-			if comp.par['Engine'] is None or not comp.allowCooking or not comp.parent().allowCooking:
-				continue
-			if not comp.path.startswith('/sys/'):
-				self.Subscribe(comp)
+			self.Subscribe(comp)
 		return len(self.Clients.peekVal)
 
 	def pruneClients(self) -> None:
@@ -169,9 +172,14 @@ class DawEngineExt:
 			self._publish(kept)
 
 	def _publish(self, clients: list) -> None:
+		focus = self.Focus.peekVal
+		if focus is not None and not focus.valid:
+			focus = None
+
 		def order(client):
 			role = client['role']
-			return (ROLE_ORDER.index(role) if role in ROLE_ORDER else len(ROLE_ORDER), client['name'])
+			return (focus is None or client['op'] != focus,
+			        ROLE_ORDER.index(role) if role in ROLE_ORDER else len(ROLE_ORDER), client['name'])
 		self.Clients.val = sorted(clients, key=order)
 
 	# Transport
@@ -197,8 +205,67 @@ class DawEngineExt:
 		"""Go to the start, play, and record one pass of the loop into everything that is armed."""
 		self.ownerComp.par.Record = True
 
-	def OpenMixer(self) -> None:
+	def OpenMixer(self, focus=None) -> None:
+		"""Open the mixer. With a subscribed operator as `focus`, its strip comes first and is marked."""
+		self.Focus.val = focus
+		self._publish(list(self.Clients.peekVal))
 		self.ownerComp.op('window').par.winopen.pulse()
+
+	def TapTempo(self) -> float:
+		"""Call on each beat. From the second call on, sets the tempo to the pace of the last calls and returns it."""
+		now = absTime.seconds
+		if self.taps and now - self.taps[-1] > 2:
+			self.taps = []
+		self.taps = (self.taps + [now])[-5:]
+		if len(self.taps) < 2:
+			return 0.0
+		bpm = round(tdu.clamp(60 * (len(self.taps) - 1) / (self.taps[-1] - self.taps[0]), 20, 300), 1)
+		par = self.ownerComp.par.Bpm
+		if par.mode == ParMode.BIND:
+			self.ownerComp.time.par.tempo = bpm      # what Bpm is bound to
+		else:
+			par.val = bpm
+		return bpm
+
+	# Mutes of the tracks
+
+	def _tracks(self) -> list:
+		return [client['op'] for client in self.Clients.peekVal
+		        if client['role'] == 'track' and client['op'].valid and client['op'].par['Mute'] is not None]
+
+	def _mute(self, track, mute: bool) -> None:
+		par = track.par.Mute
+		if par.mode in (ParMode.CONSTANT, ParMode.BIND):      # an expression is left alone
+			par.val = mute
+
+	def MuteAll(self, mute: bool = True) -> int:
+		"""Mute or unmute every track. Returns how many tracks there are."""
+		tracks = self._tracks()
+		for track in tracks:
+			self._mute(track, mute)
+		return len(tracks)
+
+	def Solo(self, comps: list) -> bool:
+		"""Mute every track that is not in `comps`. Called again with the same tracks, unmutes all.
+
+		Returns True if the tracks are now alone, False if all play again or none of `comps` is a track.
+		"""
+		tracks = self._tracks()
+		chosen = [track for track in tracks if track in comps]
+		if not chosen:
+			return False
+		alone = len(chosen) < len(tracks) and all(bool(track.par.Mute.eval()) != (track in chosen) for track in tracks)
+		for track in tracks:
+			self._mute(track, not alone and track not in chosen)
+		return not alone
+
+	def Panic(self) -> int:
+		"""Stop the notes that hang, on every subscribed operator that can. Returns how many were asked."""
+		hosts = [client['op'] for client in self.Clients.peekVal
+		         if client['op'].valid and callable(getattr(client['op'], 'Panic', None))]
+		for host in hosts:
+			host.Panic()
+		return len(hosts)
 
 	def _onStopPulse(self, par) -> None:
 		self.Stop()
@@ -342,6 +409,11 @@ class DawEngineExt:
 	def stripName(self, strip: int) -> str:
 		clients = self.Clients.val
 		return clients[strip - 1]['name'] + MORE if strip and strip <= len(clients) else ''
+
+	def isFocused(self, strip: int) -> bool:
+		"""True for the strip of the operator that the mixer was opened for."""
+		focus = self.Focus.val
+		return bool(strip) and focus is not None and focus.valid and self.stripTarget(strip) == focus
 
 	def stripView(self, strip: int) -> str:
 		target = self.stripTarget(strip)

@@ -256,10 +256,15 @@ def replicate(master, prefix, count):
 
 STRIP_W, STRIP_H, ROW_H = 168, 256, 24
 
+# The strip of the operator that the mixer was opened for has a coloured name
+FOCUSED = 'parent.Engine.ext.DawOp.isFocused(parent.Strip.digits)'
+ACCENT = {'bgcolorr': 0.10, 'bgcolorg': 0.36, 'bgcolorb': 0.44}
+
 STRIP = [
 	('name', textCOMP, 0, 0, dict(
 		grey(0.23), text='=parent.Engine.ext.DawOp.stripName(parent.Strip.digits)', hmode='fill', h=ROW_H + 4,
-		fontsize=12, bold=True, alignorder=0), (), None),
+		fontsize=12, bold=True, alignorder=0,
+		**{key: '=%.3f if %s else %.3f' % (value, FOCUSED, grey(0.23)[key]) for key, value in ACCENT.items()}), (), None),
 	('display', containerCOMP, 1, 0, {
 		'top': './glsl_view', 'topfill': 'best', 'hmode': 'fill', 'h': 56, 'alignorder': 1, 'bgalpha': 1}, (), None, [
 			('select_view', selectCHOP, 0, 0, {'chops': '=parent.Engine.ext.DawOp.stripView(parent.Strip.digits)'}, (), None),
@@ -691,6 +696,15 @@ OPERATORS = {
 		 ('math_volume',), None),
 		('out1', outCHOP, 2, 0, {}, ('math_volume',), None),
 	] + level('math_volume', 2, 1) + shared(script=False)),
+
+	# More menu entries that act. New masters go to the end: a master has its place by its position in this table
+	'record': (baseCOMP, None, None, [], []),
+	'metronome_toggle': (baseCOMP, None, None, [], []),
+	'tap_tempo': (baseCOMP, None, None, [], []),
+	'mute_all': (baseCOMP, None, None, [], []),
+	'unmute_all': (baseCOMP, None, None, [], []),
+	'panic': (baseCOMP, None, None, [], []),
+	'instrument': (baseCOMP, None, None, [], []),
 }
 
 # Plain COMPs to attach to the hosts in the demo. They are no family operators and know nothing of the DAW:
@@ -1034,9 +1048,27 @@ def _store_digests(family, changed):
 		network.unstore(OLD_DIGESTS)
 
 
+def _ensure_library(family):
+	"""The DAT with the code that lists the VST3 plugins, below the callbacks. A family from before gets it here."""
+	dat = family.op('daw_plugins')
+	if dat is None:
+		callbacks = family.op('daw_callbacks')
+		dat = family.create(textDAT, 'daw_plugins')
+		dat.par.language = 'python'
+		x, y = callbacks.nodeX, callbacks.nodeY - 200
+		while any(c is not dat and c.nodeX < x + dat.nodeWidth and x < c.nodeX + c.nodeWidth
+		          and c.nodeY < y + dat.nodeHeight and y < c.nodeY + c.nodeHeight for c in family.children):
+			y -= 200
+		dat.nodeX, dat.nodeY = x, y
+		_log('created %s' % dat.path)
+	return dat
+
+
 def _refresh_code(family, keep):
 	"""Copy changed files from examples/daw into the DATs of the family, except of the masters to keep."""
-	changed = [filename for dat, filename in (('daw_callbacks', 'family_callbacks.py'), ('family_info', 'family_info.json'))
+	_ensure_library(family)
+	changed = [filename for dat, filename in (('daw_callbacks', 'family_callbacks.py'), ('family_info', 'family_info.json'),
+	                                          ('daw_plugins', 'src/plugins.py'))
 	           if _fill(family.op(dat), filename)]
 
 	def refresh(network, rows):
@@ -1206,12 +1238,13 @@ def _prepare_family(family):
 	for name, value in FAMILY_PARS.items():
 		_set(family, name, value)
 	_build_masters(family)
+	_ensure_library(family).text = _read('src/plugins.py')
 
 
 def _place_info(family):
-	"""Separate the template's overlapping DATs. Keep any custom arrangement."""
+	"""Separate the template's overlapping DATs. Keep any other arrangement."""
 	info, data = family.op('family_info'), family.op('vc_data')
-	if info is None or data is None or (info.nodeX, info.nodeY, data.nodeX, data.nodeY) != (10, 30, 50, 25):
+	if info is None or data is None or abs(info.nodeX - data.nodeX) >= info.nodeWidth or abs(info.nodeY - data.nodeY) >= info.nodeHeight:
 		return
 	callbacks = family.op('daw_callbacks')
 	x, y = callbacks.nodeX + 400, callbacks.nodeY
@@ -1240,6 +1273,11 @@ def _save_metronome(family):
 def _finish(family, changed):
 	"""After the family has registered: import the config and deploy the manifests."""
 	_store_digests(family, changed)
+	for name in ('operators', 'attachables'):
+		# What is made inside a COMP that does not cook still cooks, until the flag is set again.
+		# Seen in TD 2025.33070: the audio output of a new engine master ran every frame
+		family.op(name).allowCooking = True
+		family.op(name).allowCooking = False
 	_log('config: %s' % (family.ImportConfig(FOLDER + '/family_config.json'),))
 	_save_metronome(family)
 	family.par.Ensuremanifests.pulse()

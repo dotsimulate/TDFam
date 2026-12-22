@@ -49,6 +49,7 @@
             "callback": "onShowMixer"
         },
         "ctrl.shift.r": "Arm",
-        "ctrl.shift.m": "Mute"
+        "ctrl.shift.m": "Mute",
+        "ctrl.shift.e": "Edit"
     }
 }

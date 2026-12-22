@@ -1,11 +1,25 @@
-"""Callbacks of the DAW example family. Every hook of TDXFam_create is used here at least once.
+"""Callbacks of the DAW example family. Every hook of TDXFam_create but onFilterMenu is used here.
 
 This DAT is the Callbackdat of the family. See docs/callbacks-and-api.md for the info dicts.
 """
+import math
+import re
 
 ENGINE = 'engine'
-PLAY_STOP = 'play_stop'
+TRACK = 'track'
+SYNTH = 'synth'
+VST_HOST = 'vst_host'
 DEMO = 'demo_session'
+INSTRUMENT = 'instrument'
+BUILT_IN = 'Synth (built in)'
+RESCAN = 'Rescan VST3 Folders'
+BACK = '<  Back'
+FLAT_LIST = 30         # with more plugins than this, those in a vendor folder go to a list of their own
+WAIT_FRAMES = 10       # between two looks at an operator that is still on the mouse
+WAIT_LOOKS = 360       # a minute at 60 fps: after that the placement counts as cancelled
+
+lastSolo = -1          # frame of the last solo and of the last plugin menu:
+lastChoice = -1        # a shortcut calls once per selected operator
 
 
 def _engine():
@@ -14,14 +28,53 @@ def _engine():
 	return engine if engine is not None and engine.valid else None
 
 
+def _family():
+	"""The family COMP, which holds this DAT."""
+	return me.parent()
+
+
+def _setting(key: str, default: str) -> str:
+	"""A custom setting of the family: Settings > Menu in the studio, or family_config.json."""
+	return str(_family().Config['settings'].get(key, default))
+
+
+def _library():
+	"""The module that knows the VST3 plugins of this computer, see src/plugins.py."""
+	return _family().op('daw_plugins').module
+
+
 def _is_recording() -> bool:
 	engine = _engine()
 	return engine is not None and bool(engine.par.Record.eval())
 
 
+def _op_info(comp) -> dict:
+	info = comp.op('FamManifest/OpInfo') if comp.isCOMP else None
+	return info.jsonObject if info is not None else {}
+
+
 def _op_type(comp) -> str:
-	info = comp.op('FamManifest/OpInfo')
-	return info.jsonObject.get('op_type', '') if info is not None else ''
+	return _op_info(comp).get('op_type', '')
+
+
+def _role(comp) -> str:
+	return _op_info(comp).get('daw', {}).get('role', '')
+
+
+def _placed(kind: str) -> list:
+	"""The operators of one type that are in a network. Not the copy that is being placed."""
+	found = op.FAMREGISTRY.FindOps('DAW', type=kind, include_stubs=False)
+	return [comp for comp in found if not comp.path.startswith('/sys/')]
+
+
+def _freeSlot(network, x: float, y: float, step: int = -200) -> tuple:
+	"""The place on the grid nearest to (x, y) that no operator covers, looking down or, with a positive step, up."""
+	x, y = round(x / 200) * 200, round(y / 200) * 200
+	tiles = network.findChildren(maxDepth=1)
+	while any(tile.nodeX < x + 170 and x - 40 < tile.nodeX + tile.nodeWidth
+	          and tile.nodeY < y + 130 and y - 40 < tile.nodeY + tile.nodeHeight for tile in tiles):
+		y += step
+	return x, y
 
 
 # Install
@@ -51,6 +104,49 @@ def onPostUninstall(info):
 	debug('DAW: uninstalled. Placed operators keep working.')
 
 
+# Menu entries that act on the engine. Each returns what the status bar says.
+
+def _togglePlay(engine) -> str:
+	if engine.par.Play.eval():
+		engine.Stop()
+		return 'stopped'
+	engine.Play()
+	return 'playing'
+
+
+def _record(engine) -> str:
+	engine.Record()      # says itself when nothing is armed
+	return 'recording one pass of the loop' if engine.ext.DawOp.isArmed() else ''
+
+
+def _toggleMetronome(engine) -> str:
+	engine.par.Metronome = not engine.par.Metronome.eval()
+	return 'metronome on' if engine.par.Metronome.eval() else 'metronome off'
+
+
+def _tapTempo(engine) -> str:
+	bpm = engine.TapTempo()
+	return '%g BPM' % bpm if bpm else 'tap again, on the beat'
+
+
+def _muteAll(engine) -> str:
+	return 'muted %d tracks' % engine.MuteAll(True)
+
+
+def _unmuteAll(engine) -> str:
+	return 'all %d tracks play' % engine.MuteAll(False)
+
+
+def _panic(engine) -> str:
+	count = engine.Panic()
+	return 'stopped the notes of %d VST Host%s' % (count, '' if count == 1 else 's') if count else 'no VST Host to stop'
+
+
+# {operator type: action}. These entries place nothing and keep the menu open, so it works as a small transport.
+TRANSPORT = {'play_stop': _togglePlay, 'record': _record, 'metronome_toggle': _toggleMetronome, 'tap_tempo': _tapTempo,
+             'mute_all': _muteAll, 'unmute_all': _unmuteAll, 'panic': _panic}
+
+
 # Placing
 
 def onPlaceOp(info):
@@ -60,25 +156,87 @@ def onPlaceOp(info):
 	if name == ENGINE and engine is not None:
 		engine.OpenMixer()      # only one engine: show the one that exists
 		return False
-	if name == PLAY_STOP:
-		if engine is not None:
-			engine.Stop() if engine.par.Play.eval() else engine.Play()
+	if name in TRANSPORT:
+		if engine is None:
+			text = 'place an engine first'
+		elif not callable(getattr(engine, 'TapTempo', None)):
+			text = 'this engine is older than the family. Update it to use this entry'
+		else:
+			text = TRANSPORT[name](engine)
+		if text:
+			ui.status = 'DAW: ' + text
 		return None
 	if name == DEMO:
 		# Later, because this placement has to end before new ones start
 		run('args[0](args[1])', buildDemo, ui.panes.current.owner, delayFrames=2)
 		return False
+	if name == INSTRUMENT:
+		# Later, when this menu has closed. The list places the choice itself
+		run('args[0](args[1])', chooseInstrument, ui.panes.current, delayFrames=2)
+		return False
 	return True
 
 
 def onPostPlaceOp(info):
-	"""Say which engine the new operator follows. Its Engine parameter finds the engine by itself."""
-	par = info['clone'].par['Engine']
-	if par is None:
+	"""Finish the placement once the operator is in a network: give it an engine, and a track its name.
+
+	From the OP Create dialog this hook runs while the operator is still on the mouse, so the rest waits.
+	"""
+	clone = info['clone']
+	if clone.par['Engine'] is None:
 		return
 	engine = _engine()
-	ui.status = ('DAW: subscribed to %s' % engine.path) if engine is not None else \
-		'DAW: no engine yet. Place one and this operator subscribes to it.'
+	if engine is not None:
+		ui.status = 'DAW: subscribed to %s' % engine.path
+	kind = _op_type(clone)
+	known = {comp.id for comp in _placed(kind)}
+	# Not at once: a script that places an operator wires it after this hook, and a new engine needs a moment to start
+	run('args[0](*args[1:])', _afterPlaced, clone, kind, known, WAIT_LOOKS, delayFrames=5)
+
+
+def _afterPlaced(clone, kind: str, known: set, looks: int) -> None:
+	if clone.valid and clone.path.startswith('/sys/'):
+		if looks:
+			run('args[0](*args[1:])', _afterPlaced, clone, kind, known, looks - 1, delayFrames=WAIT_FRAMES)
+		return
+	# TouchDesigner either moved the operator into the network, or left a new one there
+	placed = clone if clone.valid else next((comp for comp in _placed(kind) if comp.id not in known), None)
+	if placed is None:
+		return      # the placement was cancelled
+	_ensureEngine(placed)
+	_nameTrack(placed)
+
+
+def _ensureEngine(placed) -> None:
+	"""The first DAW operator of a project brings its engine along, unless the setting auto_engine is 0."""
+	if _engine() is not None:
+		return
+	if _setting('auto_engine', '1') != '1':
+		ui.status = 'DAW: no engine yet. Place one and %s subscribes to it.' % placed.name
+		return
+	if _placed(ENGINE):
+		return      # there is one, switched off or not started yet
+	network = placed.parent()
+	x, y = _freeSlot(network, placed.nodeX, placed.nodeY + 200, 200)
+	if _family().PlaceOp(network, ENGINE, name=ENGINE, x=x, y=y) is not None:
+		ui.status = 'DAW: placed an engine for %s' % placed.name
+
+
+def _nameTrack(track) -> None:
+	"""A new track takes the name of what plays into it: synth_bass gives track_bass."""
+	if _op_type(track) != TRACK or not re.fullmatch(r'track\d*', track.name):
+		return
+	wires = track.inputConnectors[0].connections
+	if not wires:
+		return
+	source = wires[0].owner
+	first, _, rest = source.name.partition('_')
+	kind = _op_type(source)
+	# clip_bass and synth_bass give bass. A name that says nothing, like fx_chain1, is taken whole
+	plain = bool(kind) and re.fullmatch(re.escape(kind) + r'\d*', source.name)
+	name = 'track_' + (rest if rest and not plain and first in kind.split('_') else source.name)
+	if track.parent().op(name) is None:
+		track.name = name
 
 
 def buildDemo(target) -> list:
@@ -152,6 +310,110 @@ def buildDemo(target) -> list:
 	frame.nodeX, frame.nodeY = left - 80, top - 1280
 	frame.nodeWidth, frame.nodeHeight = 1320, 1600
 	return placed
+
+
+# The <Instrument...> entry and the shortcut on a VST Host: a list of the plugins of this computer
+
+def _labelled(plugins: list, taken: set) -> list:
+	"""(label, path) of each plugin. A name that is there twice also says its folder."""
+	rows = []
+	names = [plugin['name'] for plugin in plugins]
+	for plugin in plugins:
+		label = plugin['name']
+		if names.count(label) > 1 or label in taken:
+			outer = plugin['path'].split('.vst3/Contents/')[0]
+			label = '%s  (%s)' % (label, outer.rsplit('/', 2)[-2])
+		while label in taken:
+			label += ' '
+		taken.add(label)
+		rows.append((label, plugin['path']))
+	return rows
+
+
+def _scanText(data: dict) -> str:
+	return 'DAW: found %d VST3 plugins in %d folders, in %d ms%s' % (
+		len(data['plugins']), len(data['folders']), data['seconds'] * 1000,
+		'. Stopped early, there may be more' if data['partial'] else '')
+
+
+def _pluginMenu(data: dict, builtIn: bool, group=None) -> tuple:
+	"""What the menu shows: (items, the items with a line below, {item: file}, {item: vendor folder it opens}).
+
+	Every plugin that does not say it is an effect is listed, the last chosen ones first. With many plugins,
+	those in a vendor folder are in a list of their own, which is `group`.
+	"""
+	found = [plugin for plugin in data['plugins'] if plugin['kind'] != 'effect']
+	taken = {BUILT_IN, RESCAN, BACK}
+	if group is not None:
+		rows = _labelled([plugin for plugin in found if plugin['group'] == group], taken)
+		return [BACK] + [label for label, path in rows], [BACK], dict(rows), {}
+	recent = [plugin for path in data.get('recent', []) for plugin in found if plugin['path'] == path]
+	rest = [plugin for plugin in found if plugin not in recent]
+	groups = sorted({plugin['group'] for plugin in rest if plugin['group']}, key=str.lower) if len(found) > FLAT_LIST else []
+	opens = [('%s  >' % name, name) for name in groups]
+	taken.update(label for label, name in opens)
+	first = _labelled(recent, taken)
+	last = _labelled([plugin for plugin in rest if not groups or not plugin['group']], taken)
+	sections = [[BUILT_IN] if builtIn else [], [label for label, path in first], [label for label, name in opens],
+	            [label for label, path in last], [RESCAN]]
+	sections = [section for section in sections if section]
+	return ([item for section in sections for item in section], [section[-1] for section in sections[:-1]],
+	        dict(first + last), dict(opens))
+
+
+def _openPluginMenu(done, builtIn: bool, group=None) -> None:
+	"""Show the instruments in a menu at the mouse. `done(path)` gets the chosen file, or '' for the built-in synth."""
+	library, extra = _library(), _setting('vst3_folders', '')
+	items, lines, paths, groups = _pluginMenu(library.load(extra), builtIn, group)
+
+	def again(group=None):
+		run('args[0](*args[1:])', _openPluginMenu, done, builtIn, group, delayFrames=2)
+
+	def picked(info):
+		item = info['item']
+		if item == RESCAN:
+			ui.status = _scanText(library.scan(extra))
+			again()
+		elif item == BACK:
+			again()
+		elif item in groups:
+			again(groups[item])
+		else:
+			done(paths.get(item, ''))
+
+	op.TDResources.op('popMenu').Open(items=items, callback=picked, dividersAfterItems=lines)
+
+
+def chooseInstrument(pane) -> None:
+	"""List the built-in synth and the VST3 instruments, then place the one that is chosen."""
+	if pane is not None and pane.type == PaneType.NETWORKEDITOR:
+		_openPluginMenu(lambda path: _placeInstrument(pane, path), True)
+
+
+def _placeInstrument(pane, path: str) -> None:
+	"""Place a VST Host with the plugin, or the synth for no path.
+
+	After the selected operator and wired to it, if exactly one that makes notes is selected. Else in the middle of the view.
+	"""
+	network = pane.owner
+	sources = [comp for comp in network.selectedChildren if _role(comp) in ('notes', 'logic')]
+	source = sources[0] if len(sources) == 1 else None
+	if source is not None:
+		x, y = math.ceil((source.nodeX + source.nodeWidth + 40) / 200) * 200, source.nodeY
+	else:
+		x, y = pane.x, pane.y
+	x, y = _freeSlot(network, x, y)
+	comp = _family().PlaceOp(network, VST_HOST if path else SYNTH, x=x, y=y)
+	if comp is None:
+		return
+	if path:
+		comp.par.Plugin = path
+		_library().remember(path)
+	if source is not None:
+		comp.inputConnectors[0].connect(source.outputConnectors[0])
+	for other in network.selectedChildren:
+		other.selected = False
+	comp.selected = True
 
 
 # Stubs
@@ -239,11 +501,47 @@ def onDeployManifest(info):
 # Right-click menu and shortcuts
 
 def onShowMixer(info):
+	"""From a shortcut, the strip of the selected operator comes first in the mixer and is marked."""
 	engine = _engine()
 	if engine is None:
 		ui.status = 'DAW: place an engine first'
 	else:
-		engine.OpenMixer()
+		engine.OpenMixer(info.get('op'))
+
+
+def onSolo(info):
+	"""Shortcut on a track: only the selected tracks stay unmuted. Pressed again, all play."""
+	global lastSolo
+	engine = _engine()
+	if engine is None or lastSolo == absTime.frame:
+		return
+	lastSolo = absTime.frame
+	tracks = [comp for comp in info['op'].parent().selectedChildren if _op_type(comp) == TRACK]
+	if engine.Solo(tracks):
+		ui.status = 'DAW: solo %s' % ', '.join(track.name for track in tracks)
+	else:
+		ui.status = 'DAW: all tracks play'
+
+
+def onChoosePlugin(info):
+	"""Shortcut on a VST Host: choose another plugin for the selected hosts."""
+	global lastChoice
+	if lastChoice == absTime.frame:
+		return
+	lastChoice = absTime.frame
+	hosts = [comp for comp in info['op'].parent().selectedChildren if _op_type(comp) == VST_HOST]
+
+	def use(path):
+		for host in hosts:
+			if host.valid:
+				host.par.Plugin = path
+		_library().remember(path)
+
+	_openPluginMenu(use, False)
+
+
+def onRescanPlugins(info):
+	ui.status = _scanText(_library().scan(_setting('vst3_folders', '')))
 
 
 def onStopEngine(info):

@@ -1,0 +1,20 @@
+{
+    "OpInfo": {
+        "op_version": "1.0.0",
+        "op_type": "metronome_toggle",
+        "op_name": "metronome_toggle",
+        "op_label": "<Metronome On / Off>",
+        "summary": "Not an operator: switches the click of the engine. Keeps this menu open.",
+        "isFilter": false,
+        "compatible_types": [
+            "CHOP"
+        ],
+        "search_words": [
+            "transport",
+            "click"
+        ]
+    },
+    "ParRetain": {},
+    "StateRetain": {},
+    "Shortcuts": {}
+}

@@ -1,0 +1,21 @@
+{
+    "OpInfo": {
+        "op_version": "1.0.0",
+        "op_type": "panic",
+        "op_name": "panic",
+        "op_label": "<Panic>",
+        "summary": "Not an operator: stops the notes that hang on every instrument. Keeps this menu open.",
+        "isFilter": false,
+        "compatible_types": [
+            "CHOP"
+        ],
+        "search_words": [
+            "transport",
+            "all notes off",
+            "stuck"
+        ]
+    },
+    "ParRetain": {},
+    "StateRetain": {},
+    "Shortcuts": {}
+}

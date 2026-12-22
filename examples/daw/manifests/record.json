@@ -1,0 +1,21 @@
+{
+    "OpInfo": {
+        "op_version": "1.0.0",
+        "op_type": "record",
+        "op_name": "record",
+        "op_label": "<Record>",
+        "summary": "Not an operator: records one pass of the loop into every armed clip and track. Keeps this menu open.",
+        "isFilter": false,
+        "compatible_types": [
+            "CHOP"
+        ],
+        "search_words": [
+            "transport",
+            "take",
+            "arm"
+        ]
+    },
+    "ParRetain": {},
+    "StateRetain": {},
+    "Shortcuts": {}
+}

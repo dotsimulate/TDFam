@@ -10,6 +10,10 @@
         {
             "label": "Stop the Engine",
             "callback": "onStopEngine"
+        },
+        {
+            "label": "Rescan VST3 Folders",
+            "callback": "onRescanPlugins"
         }
     ]
 }

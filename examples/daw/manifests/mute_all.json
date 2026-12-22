@@ -1,0 +1,21 @@
+{
+    "OpInfo": {
+        "op_version": "1.0.0",
+        "op_type": "mute_all",
+        "op_name": "mute_all",
+        "op_label": "<Mute All>",
+        "summary": "Not an operator: mutes every track. Keeps this menu open.",
+        "isFilter": false,
+        "compatible_types": [
+            "CHOP"
+        ],
+        "search_words": [
+            "transport",
+            "silence",
+            "tracks"
+        ]
+    },
+    "ParRetain": {},
+    "StateRetain": {},
+    "Shortcuts": {}
+}

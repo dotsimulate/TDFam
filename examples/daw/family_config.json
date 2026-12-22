@@ -3,8 +3,16 @@
         "group_mapping": {
             "Session": [
                 "demo_session",
-                "engine",
-                "play_stop"
+                "engine"
+            ],
+            "Transport": [
+                "play_stop",
+                "record",
+                "metronome_toggle",
+                "tap_tempo",
+                "mute_all",
+                "unmute_all",
+                "panic"
             ],
             "Notes": [
                 "notes_in",
@@ -12,6 +20,7 @@
                 "note_logic"
             ],
             "Instruments": [
+                "instrument",
                 "synth",
                 "vst_host",
                 "synth_host"
@@ -36,6 +45,8 @@
         "sort_within_group": "custom",
         "ungrouped_label": "Other",
         "show_ungrouped": "1",
-        "exclude_behavior": "hide"
+        "exclude_behavior": "hide",
+        "auto_engine": "1",
+        "vst3_folders": ""
     }
 }

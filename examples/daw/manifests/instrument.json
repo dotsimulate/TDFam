@@ -1,0 +1,23 @@
+{
+    "OpInfo": {
+        "op_version": "1.0.0",
+        "op_type": "instrument",
+        "op_name": "instrument",
+        "op_label": "<Instrument...>",
+        "summary": "Not an operator: lists the built-in synth and the VST3 instruments of this computer, and places the one you choose.",
+        "isFilter": false,
+        "compatible_types": [
+            "CHOP"
+        ],
+        "search_words": [
+            "vst3",
+            "plugin",
+            "synth",
+            "choose",
+            "browse"
+        ]
+    },
+    "ParRetain": {},
+    "StateRetain": {},
+    "Shortcuts": {}
+}
