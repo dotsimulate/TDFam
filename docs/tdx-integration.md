@@ -323,9 +323,10 @@ In the normal case only `/sys/TDXFamRegistry` holds `op.FAMREGISTRY`.
 and no shortcut. It points each incoming family at the real registry.
 
 The following results came from released family components in an isolated
-TD 2025.33070 project. The installed TDX build reports 1.0.1. For the two
-same-frame load orders the test used a temporary TDX version of 1.1.0 and
-TDFam 1.0.1. Both orders finished with both families on the same TDX registry.
+TD 2025.33070 project. The installed TDX build reported 1.0.1 then; it is
+1.1.0 now. For the two same-frame load orders the test used a temporary TDX
+version of 1.1.0 and TDFam 1.0.1. Both orders finished with both families on
+the same TDX registry.
 The 0.9 tests supplied each answer to the legacy version dialog in code.
 
 | Incoming TDFam after TDX | Outcome with the normal legacy cache through 1.0.1 |
