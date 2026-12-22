@@ -88,10 +88,12 @@ and compatibility edits follow the new ID and stay in the family draft.
   Hold near the top or bottom of the window to scroll. Press Escape to cancel.
 - With a label focused, use **Alt + Left** or **Alt + Right** to reorder it.
   **Alt + Up** and **Alt + Down** move it to the end of the adjacent group.
-  A locked operator can move within its own group.
+- A lock marks an operator that names its own group. It can move within that
+  group. Click the lock to arrange it here instead, or choose the operator
+  under **+ Add operator** in another group. Saving the settings clears the
+  group on the operator.
 - Click **×** beside a label to remove its mapping. The operator stays in the
-  family and follows its folder or the ungrouped settings. A lock marks a
-  group set in **Operator Details**.
+  family and follows its folder or the ungrouped settings.
 - Choose **Edit as text** to paste comma-separated types, including operators
   that are not loaded. **Use picker** switches back.
 
@@ -120,10 +122,12 @@ Moving a label into an empty row keeps the current sort setting. To return to
 automatic sorting, choose **Alphabetical** for labels or **By name** for
 internal names.
 
-An operator’s own `OpInfo.op_group` takes priority. You can reorder it within
-that group. To change the group, follow **Operator Details** and edit or clear
-its **Group** field. Clearing it restores the family mapping, folder category
-or ungrouped behavior.
+An operator’s own `OpInfo.op_group` takes priority and shows as a lock. Click
+the lock to hand the operator over to this page, or edit or clear **Group** in
+**Operator Details**. Clearing it there restores the family mapping, folder
+category or ungrouped behavior. **New operator** adds the operator to its group
+on this page, so new operators start without a lock. So does **Set group** for
+the operators ticked in the table, which also removes their locks.
 
 **Undo move** restores the previous assignment and sort setting for each
 consecutive picker or preview edit. Other form edits, imports and saves start
@@ -239,7 +243,7 @@ The initial `family_info` document has four standard fields.
 | Parameter | Description |
 |-----------|-------------|
 | `Family` | Family name. Rename is rejected if another owner already holds the name; accepted renames update registry/UI references and manifest tags. |
-| `Version` | Family version string (e.g. `1.2.0`). This is inherited by operator manifests as `fam_version`, and fills `op_version` for any operator that does not define its own version. **Keep this updated when releasing a new version of your family.** When packaging the family component for distribution, consider promoting `Version` to the top level so users can see it without opening the component. |
+| `Version` | Family version string (e.g. `1.2.0`). This is inherited by operator manifests as `fam_version`. Operators have their own `op_version`. **Keep this updated when releasing a new version of your family.** When packaging the family component for distribution, consider promoting `Version` to the top level so users can see it without opening the component. |
 | `Index` | Absolute position of this family in the OP Create menu tab bar, including built-in families. A custom family with `Index=3` appears at slot 3, allowing insertion between built-ins. Multiple families at the same index are sorted alphabetically. Set to `-1` to auto-assign: the family fills the next available slot after all built-ins, in alphabetical order among other wildcard families. |
 | `Colorr`, `Colorg`, `Colorb` | Family menu/network color. Existing placed ops are updated only when they still match the old family color; custom colors are preserved. |
 | `Enforceopcolors` | On (default): installing the family or changing its color recolors the operators in `Opcomp` and the placed ones, and stub replacement and updates reset the operator color. Off: operators that already exist always keep their color. Newly placed operators are still colored by `Colorfileops` and `OpInfo.op_color`. |
@@ -248,7 +252,7 @@ The initial `family_info` document has four standard fields.
 | `Opfolder` | External `.tox` source folder. |
 | `Infocomp` | Optional sibling holding all five family DATs. Keep it inside the release package. |
 | `Createinfocomp` | Creates and links a sibling from the internal DATs if the link is empty or missing. |
-| `Namingconvention` | Regex used to parse file-based operator names and versions. |
+| `Namingconvention` | Regex for the name and version in an operator's file name, tried before `name_v1.2.0.tox` and `name_1.2.0.tox`. |
 | `Compatibletypes` | Family-level append/connect compatibility types. |
 | `Ensuremanifests` | Validates embedded manifests and updates existing external manifest JSON entries. |
 | `Packagecomp` | The enclosing COMP to release. Studio keeps a relative reference in the packed family. If the parameter is empty or absent, sibling masters or callbacks identify a legacy wrapper. Otherwise Studio releases the family COMP. [Layout and folder behavior](tdx-integration.md#opening-and-releasing-families) |

@@ -1,19 +1,23 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { CallbackField, CallbackHeading } from './Callbacks';
+import { ColorField } from './ColorField';
+import { CopyListing } from './CopyListing';
+import { parseColor } from './color';
 import { JsonEditor, Modal, Rows, object, unique, useDraft } from './Editors';
 import { GroupEditor } from './GroupEditor';
-import { COLORS, nameProblem, rgb } from './NewFamily';
+import { ACCESS, LISTING, SYSTEMS, listedGroups, shopOf } from './listing';
+import { nameProblem, rgb } from './NewFamily';
 import { OpCreatePreview } from './OpCreatePreview';
-import { buildMenu, menuSort, renamedLayout, splitTypes, usesType, type Platform } from './opCreate';
+import { buildMenu, menuSort, moveItem, renamedLayout, splitTypes, usesType, type MenuItem, type Platform } from './opCreate';
 import { Select } from './Select';
-import type { Compatibility, FamilyConfig, FamilyValues, MenuEntry, Settings, Studio } from './studio';
+import type { Compatibility, FamilyConfig, FamilyValues, Listing, MenuEntry, Settings, Studio } from './studio';
 
 const knownSettings = ['sort_within_group', 'show_ungrouped', 'ungrouped_label', 'exclude_behavior'];
-const tabs = ['Family', 'Menu', 'Groups', 'Labels', 'Compatibility'] as const;
+const tabs = ['Family', 'Menu', 'Groups', 'Labels', 'Compatibility', 'Website'] as const;
 const hex = (values: FamilyValues) => '#' + [values.Colorr, values.Colorg, values.Colorb]
   .map(v => Math.round(v * 255).toString(16).padStart(2, '0')).join('');
 
-function form(data: Settings) {
+export function form(data: Settings) {
   const { config, values } = data;
   return {
     values, color: hex(values), info: config.family_info,
@@ -23,6 +27,8 @@ function form(data: Settings) {
     groups: Object.entries(config.tables.group_mapping).map(([name, ops]): [string, string] => [name, ops.join(', ')]),
     labels: Object.entries(config.tables.label_replacements),
     systems: Object.entries(config.tables.os_incompatible),
+    /** Operators that named their own group and follow this layout from the next save on */
+    released: [] as { id: string; group: string }[],
   };
 }
 type Form = ReturnType<typeof form>;
@@ -71,17 +77,30 @@ function imported(current: FamilyConfig, input: Record<string, unknown>): Family
   return result as FamilyConfig;
 }
 
-export function FamilySettings({ studio, live }: { studio: Studio; live: Settings }) {
+const WIDE = '(min-width: 1080px)';
+
+export function FamilySettings({ studio, live, onDirty }: { studio: Studio; live: Settings; onDirty?: (dirty: boolean) => void }) {
   const edit = useDraft(studio, live, form);
+  useEffect(() => onDirty?.(edit.dirty), [edit.dirty]);
+  const [wide, setWide] = useState(() => matchMedia(WIDE).matches);
+  useEffect(() => {
+    const query = matchMedia(WIDE), follow = () => setWide(query.matches);
+    query.addEventListener('change', follow);
+    return () => query.removeEventListener('change', follow);
+  }, []);
   const { value: data, base } = edit;
   const [tab, setTab] = useState<typeof tabs[number]>('Family');
   const [preview, setPreview] = useState<boolean>();
   const [moves, setMoves] = useState<{ before: Form | null; after: Form }[]>([]);
   const [focusRule, setFocusRule] = useState<number>();
   const fields = useRef<HTMLFieldSetElement>(null);
-  const showPreview = preview ?? (tab === 'Groups' || tab === 'Labels' || tab === 'Compatibility');
+  const side = wide && tab !== 'Groups';
+  const showPreview = side || (preview ?? (tab === 'Groups' || tab === 'Labels' || tab === 'Compatibility'));
   const [platform, setPlatform] = useState<Platform>(studio.snap?.platform ?? 'windows');
-  const operators = studio.snap?.operators;
+  const released = data.released.filter(r => studio.snap?.operators.some(o => o.id === r.id && o.group === r.group));
+  const operators = useMemo(() => !data.released.length ? studio.snap?.operators
+    : studio.snap?.operators.map(o => data.released.some(r => r.id === o.id && r.group === o.group) ? { ...o, group: '' } : o),
+    [studio.snap?.operators, data.released]);
   const needsMenu = showPreview || tab === 'Groups';
   const menu = useMemo(() => needsMenu ? buildMenu(operators ?? [], data, platform) : null,
     [needsMenu, operators, data, platform]);
@@ -124,6 +143,11 @@ export function FamilySettings({ studio, live }: { studio: Studio; live: Setting
     setMoves([...(canUndo ? moves.slice(-19) : []), { before: edit.dirty ? data : null, after }]);
     edit.change(after);
   };
+  /** Open the lock: the operator's own group goes when this draft is saved, and the layout keeps it in `group`. */
+  const release = (item: MenuItem, group = item.op.group) => arrange({
+    ...moveItem(data, menu!, { ...item, op: { ...item.op, group: '' } }, group),
+    released: [...data.released, { id: item.op.id, group: item.op.group }],
+  });
   const undo = () => {
     const { before } = moves[moves.length - 1];
     setMoves(moves.slice(0, -1));
@@ -132,28 +156,31 @@ export function FamilySettings({ studio, live }: { studio: Studio; live: Setting
   };
   const set = (patch: Partial<FamilyValues>) => change({ values: { ...values, ...patch } });
   const setInfo = (patch: Partial<FamilyConfig['family_info']>) => change({ info: { ...info, ...patch } });
+  const setListing = (key: keyof Listing, value: string) => setInfo({ listing: { ...info.listing, [key]: value } });
   const setting = (key: string, value: string) => change({ settings: { ...settings, [key]: value } });
   const pick = (key: string, title: string, choices: [string, string][]) =>
     <Select aria-label={title} value={String(settings[key] ?? choices[0][0])} onChange={v => setting(key, v)}
       choices={choices.map(([value, label]) => ({ value, label }))} />;
   const setColor = (color: string) => {
-    const [Colorr, Colorg, Colorb] = rgb(color);
-    change({ color, values: /^#[0-9a-f]{6}$/i.test(color) ? { ...values, Colorr, Colorg, Colorb } : values });
+    const valid = parseColor(color);
+    const [Colorr, Colorg, Colorb] = rgb(valid);
+    change({ color, values: valid ? { ...values, Colorr, Colorg, Colorb } : values });
   };
   const problem = values.Family === base.values.Family ? '' : nameProblem(values.Family.trim(),
     studio.snap!.families.filter(name => name !== base.values.Family));
   const mode = data.mode;
   const save = () => {
     if (problem) throw Error(problem);
-    if (!/^#[0-9a-f]{6}$/i.test(data.color)) throw Error('Enter a color like #3e63dd.');
+    if (!parseColor(data.color)) throw Error('Enter a color like #3e63dd.');
     if (['both', 'folder'].includes(mode) && !values.Opfolder.trim()) throw Error('Enter an operator folder inside the project.');
-    edit.submit({ type: 'savesettings', path: studio.snap!.path, values, config: documentOf(data) });
+    edit.submit({ type: 'savesettings', path: studio.snap!.path, values, config: documentOf(data),
+      ...(released.length && { released }) });
   };
   const colorLocked = locked('Colorr', 'Colorg', 'Colorb');
   const flags = [['Installonstart', 'Install on start'], ['Colorfileops', 'Color file operators'],
     ['Enforceopcolors', 'Enforce operator colors']] as const;
 
-  return <section className="settings-editor">
+  return <section className={'settings-editor' + (side ? ' with-side' : '')}>
     <div className="title">
       <h2>Family settings</h2>
       <button className="link mono" onClick={() => studio.send({ type: 'locate', path: live.info })}>{live.info}</button>
@@ -163,16 +190,16 @@ export function FamilySettings({ studio, live }: { studio: Studio; live: Setting
     </div>
     <div className="tabs" aria-label="Family settings">
       {tabs.map(name => <button key={name} aria-selected={tab === name} onClick={() => setTab(name)}>{name}</button>)}
-      <button type="button" className="push" aria-expanded={showPreview}
-        onClick={() => setPreview(!showPreview)}>{showPreview ? 'Hide preview' : 'OP Create preview'}</button>
+      {!side && <button type="button" className="push" aria-expanded={showPreview}
+        onClick={() => setPreview(!showPreview)}>{showPreview ? 'Hide preview' : 'OP Create preview'}</button>}
     </div>
     <fieldset disabled={edit.busy} ref={fields}>
-      {showPreview && menu && <OpCreatePreview studio={studio} familyDirty={edit.dirty}
+      {showPreview && menu && <div className="preview-slot"><OpCreatePreview studio={studio} familyDirty={edit.dirty}
         draft={data} menu={menu} platform={platform} onPlatform={setPlatform}
         organize={tab === 'Groups'} onOrganize={() => setTab('Groups')}
         onChange={arrange} onUndo={canUndo ? undo : undefined}
         compatibility={tab === 'Compatibility'} onRule={editRule}
-        sourcesChanged={values.Opcomp !== base.values.Opcomp || values.Opfolder !== base.values.Opfolder} />}
+        sourcesChanged={values.Opcomp !== base.values.Opcomp || values.Opfolder !== base.values.Opfolder} /></div>}
       {tab === 'Family' && <>
         {live.moveTo && <div className="bar">
           <button type="button" className="btn" disabled={edit.dirty || studio.link !== 'open'}
@@ -191,13 +218,7 @@ export function FamilySettings({ studio, live }: { studio: Studio; live: Setting
           <input id="edit-family-version" className="field mono short" disabled={locked('Version')} value={values.Version}
             onChange={e => set({ Version: e.target.value })} />
           <span className="name">Color</span>
-          <div className="swatches">
-            {COLORS.map(c => <button type="button" className="swatch" key={c} disabled={colorLocked}
-              style={{ background: c }} onClick={() => setColor(c)} aria-pressed={data.color.toLowerCase() === c} aria-label={c} />)}
-            <input className="field short mono" aria-label="Family color" disabled={colorLocked} value={data.color}
-              onChange={e => setColor(e.target.value)} />
-            <span className="swatch small" style={{ background: hex(values) }} />
-          </div>
+          <ColorField value={data.color} onChange={setColor} disabled={colorLocked || edit.busy} />
           <span className="name">Operators</span>
           <div className="source-options">
             {([['embedded', 'Embedded'], ['folder', 'Files in a folder'], ['both', 'Both']] as const).map(([key, label]) =>
@@ -271,7 +292,32 @@ export function FamilySettings({ studio, live }: { studio: Studio; live: Setting
       </>}
       {tab === 'Groups' && menu && <GroupEditor draft={data} family={values.Family} menu={menu}
         onChange={groups => change({ groups })} onArrange={arrange}
+        onRelease={release}
         onUndo={!showPreview && canUndo ? undo : undefined} />}
+      {tab === 'Website' && <>
+        <p className="note">
+          What the TDXFam website shows about this family. The tab, color, summary, documentation link and{' '}
+          {listedGroups(studio.snap!, data).reduce((sum, group) => sum + group.ops.length, 0)} operators with their summaries
+          come from the family. Fill in the rest once and save it, then copy the listing and open the website. Its form is filled in from that.
+        </p>
+        <CopyListing studio={studio} family={data} />
+        <div className="form">
+          {LISTING.map(([key, label, placeholder]) => {
+            const value = info.listing?.[key] ?? '';
+            const choices = key === 'access' ? ACCESS : key === 'os' ? SYSTEMS : null;
+            const id = 'listing-' + key;
+            return <div className="form-row" key={key}>
+              {choices ? <span className="name">{label}</span> : <label className="name" htmlFor={id}>{label}</label>}
+              {choices ? <Select aria-label={label} value={value} onChange={v => setListing(key, v)}
+                  choices={choices.map(([value, label]) => ({ value, label }))} />
+                : key === 'about' ? <textarea id={id} className="field" rows={4} value={value} placeholder={placeholder}
+                  onChange={e => setListing(key, e.target.value)} />
+                : <input id={id} type="text" className="field" value={value} onChange={e => setListing(key, e.target.value)}
+                  placeholder={key === 'support' && shopOf({ support_url: info.support_url }) || placeholder} />}
+            </div>;
+          })}
+        </div>
+      </>}
       {tab === 'Labels' && <>
         <p className="note">Studio applies replacements from top to bottom. Leave the replacement empty to remove text.</p>
         <Pairs items={data.labels} label="replacement" names={['Find', 'Replace with']} ordered onChange={labels => change({ labels })} />

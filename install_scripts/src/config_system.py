@@ -173,11 +173,19 @@ def table_rows(name: str, values: dict) -> list:
     return [HEADERS[name]] + [[key, str(value)] for key, value in values.items()]
 
 
-def read_document(family: COMP) -> dict:
-    """Read the actual DATs even before end-of-frame callbacks have run."""
-    return {'tables': {name: read_table(data_dat(family, name), name) for name in TABLES},
-            'settings': read_table(data_dat(family, 'settings'), 'settings'),
-            'family_info': read_info(data_dat(family, 'family_info'))}
+def read_document(family: COMP, strict: bool = True) -> dict:
+    """Read the actual DATs even before end-of-frame callbacks have run.
+
+    With strict off, a family_info that is not valid JSON is left out instead of raising.
+    """
+    document = {'tables': {name: read_table(data_dat(family, name), name) for name in TABLES},
+                'settings': read_table(data_dat(family, 'settings'), 'settings')}
+    try:
+        document['family_info'] = read_info(data_dat(family, 'family_info'))
+    except ValueError:
+        if strict:
+            raise
+    return document
 
 
 def changes(document: dict) -> dict:
@@ -384,13 +392,19 @@ class ConfigManager:
         return obj
 
     def export_config(self, path: str | None = None) -> dict | tuple:
-        """One document contains all five DATs, including custom family_info fields."""
+        """One document contains all five DATs, including custom family_info fields.
+
+        A family_info that is not valid JSON is left out, as in exports before it was
+        included, so callers and OP Create registration still get the tables and settings.
+        """
         if path is None:
-            return read_document(self.ownerComp)
+            return read_document(self.ownerComp, strict=False)
         try:
-            document = read_document(self.ownerComp)
+            document = read_document(self.ownerComp, strict=False)
             with open(path, 'w', encoding='utf-8') as f:
                 json.dump(document, f, indent=2, ensure_ascii=False)
+            if 'family_info' not in document:
+                return True, 'Exported config to %s without family_info, which is not valid JSON.' % path
             return True, 'Exported config to %s' % path
         except Exception as exc:
             return False, 'Export error. %s' % exc

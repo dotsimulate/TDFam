@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { CopyListing } from './CopyListing';
+import { form } from './FamilySettings';
 import { Status } from './Status';
 import { FileLamp } from './FileLamp';
 import { Steps, neighbour, type Step } from './Steps';
@@ -29,12 +31,16 @@ export function Release({ studio }: { studio: Studio }) {
 
   return (
     <section>
-      {release ? <p className="note">
-        <strong>{studio.snap?.legacy ? 'TDFam' : 'TDXFam'}</strong>
-        {' · '}<button className="link mono" onClick={() => ask({ type: 'locate', path: release.package })}>{release.package}</button>
-        {' ships as '}<span className="mono">{release.file}</span>
-        {release.external && <> with <span className="mono">{release.external}/</span> in the receiving project folder</>}.
-      </p> : <Status studio={studio} />}
+      {release ? <>
+        <div className="title">
+          <h2>Release</h2>
+          <button className="link mono" onClick={() => ask({ type: 'locate', path: release.package })}>{release.package}</button>
+        </div>
+        <p className="note release-what">
+          A {studio.snap?.legacy ? 'TDFam' : 'TDXFam'} package. It ships as <span className="mono">{release.file}</span>
+          {release.external && <> with <span className="mono">{release.external}/</span> in the receiving project folder</>}.
+        </p>
+      </> : <Status studio={studio} />}
       {release && <Flow key={`${studio.snap?.family}:${pending?.version}:${pending?.written}`} studio={studio} plan={plan} pending={pending}
         folder={release.folder} busy={busy} ask={ask} />}
       {!!release?.records.length && <Records records={release.records} pending={pending} busy={!!busy} ask={ask} />}
@@ -45,6 +51,12 @@ export function Release({ studio }: { studio: Studio }) {
               <button className="link" onClick={() => ask({ type: 'createhooks' })}>Create release hooks</button></>}
         </p>
       )}
+      {release && studio.snap?.settings && <>
+        <h3>On the website</h3>
+        <p className="note">To list this family, or to update its page after a release, copy its listing and paste it into the form.
+          Credit and links are under Settings → Website.</p>
+        <CopyListing studio={studio} family={form(studio.snap.settings)} />
+      </>}
     </section>
   );
 }

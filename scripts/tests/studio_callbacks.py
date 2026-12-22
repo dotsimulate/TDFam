@@ -209,6 +209,31 @@ def test_copy_only():
         assert dat.text == '# Preserved\n'
 
 
+def test_set_group():
+    """Set group clears the groups on the operators and writes the Groups page, in one undo step, or does neither."""
+    settings, store, _ = setup()
+    studio = studio_for(settings, store)
+    own = operators.DatChange(NS(text='after', valid=True), 'before', 'after')
+    moved, added = object(), []
+    store.Apply = lambda edits: [own] if edits else []
+    settings.add_to_group = lambda store, config, types, group: added.append((types, group)) or [moved]
+    studio.ownerComp.op = {'FamilySettings': NS(module=settings), 'FamilyConfig': NS(module=None), 'OperatorStore': NS(module=operators)}.get
+    message = dict(edits=[dict(id='embedded:a', field='group', value='', expected='Old')],
+                   arrange=dict(group='New', ids=['embedded:a', 'folder:b']))
+    studio._onEditMessage('page', message)
+    assert added == [(['a', 'b'], 'New')] and studio._recordEdits.call_args.args[0] == [own, moved]
+    answer = studio._send.call_args.args[1]
+    assert answer['undo'] and answer['text'] == 'Saved 2 operators.'
+
+    def fails(*args):
+        raise ValueError('linked')
+    settings.add_to_group = fails
+    studio._recordEdits.reset_mock()
+    refused(lambda: studio._onEditMessage('page', message), 'linked')
+    studio._recordEdits.assert_not_called()
+    assert own.dat.text == 'before'
+
+
 if __name__ == '__main__':
     test_open()
     test_preview_and_undo()
@@ -218,4 +243,5 @@ if __name__ == '__main__':
     test_review_targets()
     test_editor_unavailable()
     test_copy_only()
-    print('Passed menu and shortcut comments, preview parity, editor targeting, stale review, undo and clipboard tests')
+    test_set_group()
+    print('Passed menu and shortcut comments, preview parity, editor targeting, stale review, undo, clipboard and Set group tests')

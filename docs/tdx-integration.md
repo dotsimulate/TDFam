@@ -75,7 +75,8 @@ runs custom `pre_release` hooks.
 
 ### New Family
 
-Set the name, color and version, then choose **Embedded** or **Files in a
+Set the name, color and version. A color can be picked, or pasted as a hex code
+or as the three values of a Color parameter. Then choose **Embedded** or **Files in a
 folder**. Both create a new Base COMP containing the family, a callbacks DAT
 and `TDXFam_Info`.
 Embedded adds a masters COMP inside that package and produces one `.tox`.
@@ -84,6 +85,8 @@ family has both sources you can choose where to add each operator.
 
 Studio can use a cached template, a local TDXFam_create file or a release
 from the configured repository. The template must bundle `TDXFamRegistry`.
+Studio refuses a template whose registry is empty and names the file to use,
+which is `TDXFam_create.tox` from a release.
 **Review package** shows the destination. **Create and install** selects the
 package in its original network so working copies stay outside the release.
 
@@ -105,7 +108,23 @@ Parameters driven by expressions, binds or exports are read-only here.
 **Menu**, **Groups**, **Labels** and **Compatibility** edit the five DATs.
 Open **Groups** to [arrange the OP Create dialog](config-reference.md#preview-and-arrange-op-create).
 The preview follows your edits before you save. Drag a column to reorder
-groups, or select an operator to assign it to an existing or new group.
+groups, or select an operator to assign it to an existing or new group. On the
+other tabs it sits beside the form when the window is wide enough.
+
+A dot on **Settings** marks unsaved changes. The draft stays while you look at
+the operators or the Release page. Studio asks before you switch to another
+family with unsaved settings.
+
+**Website** holds what the TDXFam website needs and the family doesn't know, such
+as credit, links and categories. It is saved as `listing` in
+[`family_info`](manifest-reference.md#family-info). **Copy listing**, here or on
+the Release page, copies these together with the tab, color, summary and the
+operators as OP Create shows them. Excluded operators are left out. The shape is
+the website's `family.json`, plus a `tdxfam_listing` format version.
+
+**Open the website** then opens the form that is filled in from it. Studio takes
+the address from the **Website** field of the GitHub repository, and uses
+`https://tdxfam.dev` if that is empty.
 
 **Import / export JSON** lets you copy their combined configuration or preview
 an import before saving. Callbacks can use the same
@@ -131,6 +150,8 @@ empty or missing. See the [config reference](config-reference.md) for recovery.
 
 ### Editing and adopting operators
 
+- The operators are listed under their groups, in the order of the menu. Click
+  a group to fold it. **Open** shows an operator's details.
 - **Shortcuts & state** edits keyboard actions and the storage, extension
   and DAT rules used during updates and stubbing. The editor shows the
   destination, including for folder operators. See the

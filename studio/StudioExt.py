@@ -51,6 +51,17 @@ def on_undo(is_undo, info):
 		info['studio'].ext.StudioExt.restoreChanges(info['changes'], is_undo)
 
 
+def _tab_color(family):
+	"""The family's OP Create tab color as [r, g, b] from 0 to 1, or None if it can't be read."""
+	pars = [family.par[name] for name in ('Colorr', 'Colorg', 'Colorb')]
+	if any(par is None for par in pars):
+		return None
+	try:
+		return [min(1.0, max(0.0, float(par.eval()))) for par in pars]
+	except (TypeError, ValueError):
+		return None
+
+
 class StudioExt:
 
 	def __init__(self, ownerComp):
@@ -61,6 +72,7 @@ class StudioExt:
 		self._droppedPars = {}        # row id -> [(path inside the master, name)], listed on its page
 		self._sourceState = None      # what is known about the release of TDXFam_create, see FamilySource
 		self._studioUpdate = None     # independent of New Family, initialized by the About page
+		self._website = None          # the address of the website, looked up the first time it is opened
 		self._fileDigests, self._firstSeen = {}, {}
 		run('args[0].ext.StudioExt.ensureMenuButton() if args[0].valid else None', ownerComp, delayFrames=5)
 
@@ -330,7 +342,8 @@ class StudioExt:
 		otherwise the family folder. Set as_file explicitly to choose between the two.
 
 		manifest  what the operator says about itself, every key optional:
-		          {'label', 'group', 'summary', 'words': 'a, b',
+		          {'label', 'group' (kept on the Groups page of the family, not on the operator),
+		           'summary', 'words': 'a, b',
 		           'kept': {parameter: 'both', 'update', 'stub' or 'none'},
 		           'help': {parameter: text}}
 		adopt_from  original family of a foreign master or placed operator. Copies it without changing the source.
@@ -340,7 +353,17 @@ class StudioExt:
 		if as_file is None:
 			as_file = store.ext.operators_comp is None
 		origin = self._store(adopt_from) if adopt_from is not None else None
+		manifest = dict(manifest or {})
+		group = ' '.join(str(manifest.get('group') or '').split())
+		if group:
+			manifest['group'] = ''
 		notes = self._promoter(store).AddOperator(op(comp), op_type, as_file, manifest, origin)
+		if group:
+			try:
+				self.ownerComp.op('FamilySettings').module.add_to_group(
+					store, self.ownerComp.op('FamilyConfig').module, [op_type], group)
+			except (self._module.EditRefused, ValueError) as e:
+				notes = notes + ['It is not in the group %s yet. %s' % (group, e)]
 		self._mastersChanged()
 		return notes
 
@@ -538,12 +561,16 @@ class StudioExt:
 		"""From the Web Client DAT."""
 		if self._studioUpdate and self._studioUpdate.received(status, headers, data, connection):
 			return
+		if self._website and self._website.Received(status, headers, data, connection):
+			return
 		if self._sourceState and self._source().Received(status, headers, data, connection):
 			self._broadcastSource()
 
 	def endRequest(self, connection, reason=''):
 		"""From the Web Client DAT: a connection closed, with or without an answer."""
 		if self._studioUpdate and self._studioUpdate.ended(connection, reason):
+			return
+		if self._website and self._website.Ended(connection, reason):
 			return
 		if self._sourceState and self._source().Ended(connection, reason):
 			self._broadcastSource()
@@ -1216,9 +1243,16 @@ class StudioExt:
 		store = self._store()
 		if message.get('path') != store.family.path:
 			raise self._module.EditRefused('The selected family changed. Reopen its settings.')
-		self.ownerComp.op('FamilySettings').module.apply(
-			store, self._source(), self.ownerComp.op('FamilyConfig').module,
-			message['values'], message['config'], message.get('stamp'))
+		# Operators whose own group makes way for the Groups page. Both are saved, or neither.
+		released = store.Apply([{'id': r['id'], 'field': 'group', 'value': '', 'expected': r['group']}
+		                        for r in message.get('released', [])])
+		try:
+			self.ownerComp.op('FamilySettings').module.apply(
+				store, self._source(), self.ownerComp.op('FamilyConfig').module,
+				message['values'], message['config'], message.get('stamp'))
+		except Exception:
+			self._module.restore(released, True)
+			raise
 		self._mastersChanged()
 		self._send(client, {'type': 'result', 'ok': True, 'request': message.get('request'),
 		                    'text': 'Saved settings for %s.' % store.name})
@@ -1287,6 +1321,12 @@ class StudioExt:
 	def _onCopyMessage(self, client, message):
 		ui.clipboard = message['text']
 
+	def _onListMessage(self, client, message):
+		"""The form of the website that reads what Copy listing put on the clipboard."""
+		if self._website is None:
+			self._website = self.ownerComp.op('FamilySource').module.Website(self.ownerComp)
+		self._website.Open('/get-listed/studio/')
+
 	def _onUndoMessage(self, client, message):
 		changes, self._lastChanges = self._lastChanges, None
 		if not changes:
@@ -1311,10 +1351,18 @@ class StudioExt:
 			self._familyChanged(parameter_ids)
 
 	def _onEditMessage(self, client, message):
-		edits = message['edits']
-		changes = self._store().Apply(edits)
+		store, edits, arrange = self._store(), message['edits'], message.get('arrange')
+		changes = store.Apply(edits)
+		if arrange:      # {group, ids}, for the Groups page. Both are saved, or neither.
+			try:
+				changes = changes + self.ownerComp.op('FamilySettings').module.add_to_group(
+					store, self.ownerComp.op('FamilyConfig').module,
+					[row_id.split(':', 1)[1] for row_id in arrange['ids']], arrange['group'])
+			except Exception:
+				self._module.restore(changes, True)
+				raise
 		self._recordEdits(changes, {e['id'] for e in edits if e['field'] in ('help', 'kept')})
-		ids = {e['id'] for e in edits}
+		ids = {e['id'] for e in edits}.union(arrange['ids'] if arrange else ())
 		name = ids.pop().split(':', 1)[1] if len(ids) == 1 else '%d operators' % len(ids)
 		self._send(client, {
 			'type': 'result', 'ok': True, 'undo': bool(changes),
@@ -1373,7 +1421,7 @@ class StudioExt:
 				comp = entry['family']
 				snap['families'].append(entry['name'])
 				snap['choices'].append({'path': path, 'name': entry['name'], 'installed': entry['installed'],
-				                        'legacy': self._layout.is_legacy(comp)})
+				                        'legacy': self._layout.is_legacy(comp), 'color': _tab_color(comp)})
 			family = self._familyFor(target, known)
 			if self._layout.is_family(family):
 				if self._selectedFamily != family.id:
@@ -1409,7 +1457,7 @@ class StudioExt:
 				row['previous'] = promoter.HasPrevious(row['type'])
 			else:
 				row['previous'] = store.operator_file.OperatorFile(store, row['file']).HasPrevious()
-		snap.update({'family': store.name, 'path': store.family.path, 'operators': rows,
+		snap.update({'family': store.name, 'path': store.family.path, 'operators': rows, 'color': _tab_color(store.family),
 		             'warning': self._placementWarning(store), 'groups': store.Groups(rows), 'version': str(store.family.par.Version.eval())})
 		return snap
 

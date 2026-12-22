@@ -23,7 +23,9 @@ import os
 import re
 
 
-API = 'https://api.github.com/repos/%s/releases/latest'
+REPO = 'https://api.github.com/repos/%s'
+API = REPO + '/releases/latest'
+SITE = 'https://tdxfam.dev'      # the website, if the repository does not name another
 FOLDER = 'TDXFam'      # in the user palette folder, beside the registries: where releases are kept, unless the studio names another folder
 HEADERS = {'Accept': 'application/vnd.github+json', 'User-Agent': 'TDXFam-studio'}
 REDIRECTS = 5
@@ -36,7 +38,7 @@ LEGACY_TEMPLATE = re.compile(r'TDFam_create(?:[_-].*)?\.tox', re.IGNORECASE)
 
 
 def empty_state():
-	"""What is known about the release. `asked`: connection id -> ('latest',) or ('file', version, hops)."""
+	"""What is known about the release. `asked`: connection id -> (what, version, redirects so far)."""
 	return {'known': 'no', 'problem': '', 'release': None, 'asked': {}, 'chosen': ''}
 
 
@@ -65,7 +67,7 @@ class ReleaseClient:
 			raise self.refused('%s is not a repository on GitHub. Set Repository on %s to owner/name.'
 			                   % (self.repository or 'Nothing', self.studio.path))
 		self.state['problem'] = ''
-		self._ask(API % self.repository, ('latest',))
+		self._ask(API % self.repository, ('latest', '', 0))
 
 	def Download(self):
 		"""Keep a verified download in memory until its caller decides how to use it."""
@@ -85,14 +87,13 @@ class ReleaseClient:
 		code = int(status.get('code', 0))
 		headers = {str(k).lower(): v for k, v in (headers or {}).items()}
 		try:
-			if asked[0] == 'file' and 300 < code < 400 and headers.get('location') and asked[2] < REDIRECTS:
-				self._ask(headers['location'], ('file', asked[1], asked[2] + 1))
+			# A file is kept elsewhere, and a repository that was renamed answers from its old address
+			if 300 < code < 400 and headers.get('location') and asked[2] < REDIRECTS:
+				self._ask(headers['location'], (asked[0], asked[1], asked[2] + 1))
 			elif code != 200:
 				raise self.refused(self._http_problem(code, status, asked))
-			elif asked[0] == 'latest':
-				self._read_release(data)
 			else:
-				self._keep_file(asked[1], data)
+				self._read(asked, data)
 		except (self.refused, OSError) as e:
 			self._failed(asked, str(e))
 		return True
@@ -130,6 +131,12 @@ class ReleaseClient:
 			return 'GitHub refused the request (403). It limits how often it can be asked, try again in a while.'
 		return 'GitHub answered %s %s.' % (code, status.get('message', ''))
 
+	def _read(self, asked, data):
+		if asked[0] == 'latest':
+			self._read_release(data)
+		else:
+			self._keep_file(asked[1], data)
+
 	def _read_release(self, data):
 		try:
 			answer = json.loads(bytes(data).decode('utf-8'))
@@ -165,6 +172,38 @@ class ReleaseClient:
 		return data
 
 # endregion
+
+
+class Website(ReleaseClient):
+	"""Opens pages of the website. Its address is the Website field of the repository on GitHub, so the
+	site can move without a new Studio. Without an answer from there SITE is used."""
+
+	def __init__(self, studio):
+		super().__init__(studio, empty_state(), ValueError, None)
+		self.address = ''
+		self.path = '/'
+
+	def Open(self, path):
+		waiting, self.path = bool(self.state['asked']), path
+		if self.address:
+			self._open()
+		elif not waiting:
+			try:
+				self._ask(REPO % self.repository, ('site', '', 0))
+			except ValueError as exc:
+				self._failed(('site',), str(exc))
+
+	def _read(self, asked, data):
+		answer = json.loads(bytes(data).decode('utf-8'))
+		found = str(answer.get('homepage') or '') if isinstance(answer, dict) else ''
+		self.address = found.rstrip('/') if re.fullmatch(r'https://[\w.-]+(/[\w./~-]*)?', found) else SITE
+		self._open()
+
+	def _failed(self, asked, problem):
+		self._open()
+
+	def _open(self):
+		ui.viewFile((self.address or SITE) + self.path)
 
 
 class FamilySource(ReleaseClient):
@@ -278,8 +317,11 @@ class FamilySource(ReleaseClient):
 			raise self.refused('Use letters, numbers and _ for the family name, starting with a letter.')
 		if name.upper() in BUILT_IN:
 			raise self.refused('%s is a tab TouchDesigner has itself. Choose another name.' % name)
-		if any(item['name'] == name and item['family'] != current for item in self.layout.catalog().values()):
-			raise self.refused('This project already has a family %s. Choose another name.' % name)
+		# Case-insensitive: the default operator folder and the release folder share a name on Windows
+		taken = next((item['name'] for item in self.layout.catalog().values()
+		              if item['name'].lower() == name.lower() and item['family'] != current), None)
+		if taken:
+			raise self.refused('This project already has a family %s. Choose another name.' % taken)
 		version = str(version).strip() or '0.1.0'
 		if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', version):
 			raise self.refused('Use a version like 0.1.0.')
@@ -298,6 +340,18 @@ class FamilySource(ReleaseClient):
 			raise self.refused('%s is already a file. Choose a folder.' % folder)
 		return folder
 
+	def FolderOwner(self, folder, family=None):
+		"""Name of another family in the project whose Opfolder is folder, or None."""
+		def where(value):
+			return os.path.normcase(os.path.realpath(os.path.join(project.folder, value)))
+		path = where(folder)
+		for entry in self.layout.catalog().values():
+			other = entry['family']
+			used = other.par['Opfolder'].eval() if other.par['Opfolder'] is not None else ''
+			if other != family and used and where(used) == path:
+				return entry['name']
+		return None
+
 	def Check(self, name, source, network, operators='embedded', folder='', version='0.1.0', color=None):
 		"""Resolve the destination and inputs without creating a folder or a live family."""
 		name, version = self.Identity(name, version, color)
@@ -306,6 +360,9 @@ class FamilySource(ReleaseClient):
 		if operators not in OPERATORS:
 			raise self.refused('Unknown choice %s.' % operators)
 		folder = self.Folder(name, folder) if operators == 'folder' else ''
+		owner = self.FolderOwner(folder) if folder else None
+		if owner:
+			raise self.refused('%s belongs to %s. Choose a separate folder.' % (folder, owner))
 		package, number = name, 1
 		while network.op(package):
 			number += 1
@@ -325,9 +382,12 @@ class FamilySource(ReleaseClient):
 			template = holder.loadTox(tox)
 			required = ('Family', 'Version', 'Install', 'Callbackdat', 'Opcomp', 'Opfolder')
 			if (not template or not template.isCOMP or not template.op('OpFamExt')
-					or not template.op('TDXFamRegistry') or not template.op('default_callbacks')
+					or not template.op('default_callbacks')
 					or any(template.par[key] is None for key in required)):
 				raise self.refused('Choose a TDXFam_create file with a bundled TDXFamRegistry.')
+			problem = self.layout.registry_problem(template)
+			if problem:
+				raise self.refused('This TDXFam_create cannot make a family. %s Use the TDXFam_create.tox of a release.' % problem)
 			template.par.enableexternaltox = 0
 			template.par.externaltox = ''
 			self.layout.detach_template(template)

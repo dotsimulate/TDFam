@@ -1,12 +1,7 @@
-// What the page needs to behave in TouchDesigner's built-in browser: a dark theme like
-// the rest of the program, and copy and paste, because that browser has no clipboard.
+// What the page needs to behave in TouchDesigner's built-in browser: copy and paste,
+// because that browser has no clipboard. The page is always dark, like TouchDesigner.
 
 export const embedded = new URLSearchParams(location.search).get('in') === 'touchdesigner';
-
-const prefersDark = matchMedia('(prefers-color-scheme: dark)');
-const applyTheme = () => document.documentElement.classList.toggle('dark', embedded || prefersDark.matches);
-applyTheme();
-prefersDark.addEventListener('change', applyTheme);
 
 type TextField = HTMLInputElement | HTMLTextAreaElement;
 const focusedField = () => {

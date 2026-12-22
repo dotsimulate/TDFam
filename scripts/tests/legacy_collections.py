@@ -285,6 +285,14 @@ def test_config_edits():
     data.op('settings').fail_once = True
     assert not manager.import_config({'family_info': {'summary': 'Partial'}, 'settings': {}})[0]
     assert len(sent) == 3 and manager.export_config()['family_info']['summary'] == 'User text'
+    # Invalid family_info JSON must not keep the family out of OP Create: the registry's
+    # tolerant getFamilyInfo fills in, and the edited settings still arrive
+    data.op('family_info').text = '{"summary": "trailing comma",}'
+    assert 'family_info' not in manager.export_config()
+    data.op('settings').appendRow(['developer', 'Someone'])
+    manager.on_table_change('settings')
+    assert len(sent) == 4 and sent[-1]['config']['family_info'] == {'summary': 'Editing generators and effects'}
+    assert sent[-1]['config']['settings']['developer'] == 'Someone'
 
 
 def test_current_dialog():

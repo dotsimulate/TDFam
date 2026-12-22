@@ -110,6 +110,27 @@ All callbacks receive an `info` dict containing at minimum `ownerComp` and `call
 
 ### Placement
 
+#### `onFilterMenu(info) -> list | None`
+
+Called when OP Create opens from a wire. Use it to show which operators fit that wire. The others are greyed out, and Enter in the search field skips them.
+
+| Key | Type | Description |
+|-----|------|-------------|
+| `source` | `str` | `output` when the wire comes out of an operator, `input` when it goes in. |
+| `connectTo` | `str` | Family at the other end, such as `TOP` or a custom family. |
+| `op` | `OP` or `None` | Operator the wire belongs to. For a COMP this can be the In or Out operator inside it. |
+| `opTypes` | `list` | Every operator type in the menu. |
+
+Return a list of the types that fit, or `None` to leave the menu as it is. An empty list greys out everything.
+
+```python
+def onFilterMenu(info):
+    if info['connectTo'] == 'CHOP':
+        return ['audio_filter', 'audio_delay']
+```
+
+The hook runs while the menu is open, also when the search changes, so keep it quick. TouchDesigner does not say which connector the wire belongs to. The hook isn't called when OP Create opens without a wire, or on builds where [the project registers the family](tdx-integration.md#op-create-project-registration).
+
 #### `onPlaceOp(info) -> bool | None`
 
 Called before an operator is placed from the TAB menu or `PlaceOp()`.

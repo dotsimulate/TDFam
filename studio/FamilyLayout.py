@@ -80,6 +80,16 @@ def registry_name(comp):
 	return next((name for name in REGISTRIES if comp.op(name)), '')
 
 
+
+def registry_problem(comp):
+	"""Why the registry inside a TDX family or template cannot run, or ''. A .tox saved from the
+	source project holds an empty COMP that only fills itself from the files beside it."""
+	registry = comp.op('TDXFamRegistry') if comp is not None else None
+	if registry is None:
+		return 'It has no TDXFamRegistry inside.'
+	return '' if registry.op('OpFamRegistryExt') else 'The TDXFamRegistry inside it is empty.'
+
+
 def is_family(comp):
 	# .ext searches ancestors. An operator inside a family must never be treated as its owner.
 	return bool(registry_name(comp) and getattr(getattr(comp.ext, 'OpFamExt', None), 'ownerComp', None) == comp)

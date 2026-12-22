@@ -1,10 +1,12 @@
-import { useRef, type KeyboardEvent } from 'react';
+import { useRef, type CSSProperties, type KeyboardEvent } from 'react';
 import { useChoiceList } from './useChoiceList';
 
 export interface Choice {
   value: string;
   label: string;
   disabled?: boolean;
+  /** a CSS color shown as a small tab before the label */
+  swatch?: string;
 }
 
 interface SelectProps {
@@ -74,7 +76,9 @@ export function Select(p: SelectProps) {
             <li key={c.value} role="option" aria-selected={c.value === p.value} aria-disabled={c.disabled || undefined}
               className={[i === open.index && 'active', c.value === p.value && 'chosen', c.disabled && 'disabled']
                 .filter(Boolean).join(' ')}
-              onMouseDown={e => { e.preventDefault(); pick(c); }}>{c.label}</li>
+              onMouseDown={e => { e.preventDefault(); pick(c); }}>
+              {c.swatch && <span className="choice-tab" style={{ '--key': c.swatch } as CSSProperties} aria-hidden />}
+              {c.label}</li>
           ))}
         </ul>
       )}

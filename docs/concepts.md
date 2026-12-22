@@ -66,13 +66,9 @@ Operators can come from two places:
 - Embedded: COMPs inside the family `Opcomp` / `custom_operators` container.
 - File-based: `.tox` files in an external `Opfolder`.
 
-Versioned file names use the configured naming convention, defaulting to:
+Versioned files are named `name_v1.2.0.tox` or `name_1.2.0.tox`. A family can add a form of its own with the `Namingconvention` parameter.
 
-```text
-(.+)_v(\d+\.\d+\.\d+)\.tox$
-```
-
-When both embedded and file-based sources provide the same operator, the higher version wins. Ties go to embedded. If the folder holds several versions of one operator, the highest is used. An embedded operator's version is its `Version` parameter, or `OpInfo.op_version` if it has none. File-based operators can also use sidecar JSON or folder `manifest.json` files; when `OpInfo.op_type` exists, it becomes the cache and lookup key instead of the filename-derived key.
+When both embedded and file-based sources provide the same operator, the higher version wins. Ties go to embedded. If the folder holds several versions of one operator, the highest is used. An embedded operator's version is its `Version` parameter, or `OpInfo.op_version` if it has none. An operator without either counts as `0.0.0`, so any file with a version replaces it. File-based operators can also use sidecar JSON or folder `manifest.json` files; when `OpInfo.op_type` exists, it becomes the cache and lookup key instead of the filename-derived key.
 
 ## Manifests
 

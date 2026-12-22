@@ -20,6 +20,21 @@ def onPulse(par):
     return
 
 import re
+
+def wire_filter(scriptOp, registry, family, rows, connectTo):
+    """The operators onFilterMenu lets through for the wire being dragged, or None for all of them."""
+    # The dialog keeps the wire in its variables. Reading the table cooks this menu again for another wire.
+    variables = scriptOp.parent(2).op('local/set_variables')
+    source, path = (str(variables[name, 1] or '') for name in ('source', 'nodepath'))
+    if source not in ('input', 'output'):
+        return None
+    dragged = op(path) if path else None
+    types = [rows[i, 'opType'].val[:-len(family)] for i in range(1, rows.numRows) if rows[i, 'name'].val]
+    answer = registry.CallHook(family, '_FilterMenu', source, connectTo, dragged, types)
+    if not isinstance(answer, (list, tuple, set)):
+        return None
+    return {str(name).lower().replace(' ', '_') for name in answer}
+
 def cook(scriptOp):
     # Get current family
     if not scriptOp.inputs[0]:
@@ -61,7 +76,7 @@ def cook(scriptOp):
     license = licences.type
     tableRows = scriptOp.par.Rows
     search_words_dict = registry.FileManager.GetSearchWords(currFamily)
-
+    fitting = wire_filter(scriptOp, registry, currFamily, familyOps, connectTo)
 
     if not connectTo:
         connectTo = 'Bla'
@@ -182,7 +197,8 @@ def cook(scriptOp):
                 else:
                     group_name = ''
 
-                if 'x' in compatible or type in compatible or (connectTo == 'DAT' and currFamily == familyOps):
+                if (fitting is not None or 'x' in compatible or type in compatible
+                        or (connectTo == 'DAT' and currFamily == familyOps)):
                     node = {}
                     node['nodeName'] = type
                     node['nodeLabel'] = label
@@ -247,6 +263,11 @@ def cook(scriptOp):
                     # Check exclude with disable behavior
                     if is_excluded and exclude_behavior == 'disable':
                         opType = ['defGeneratorDisable','defFilterDisable'][isFilter]
+
+                    # Grey out what doesn't fit the wire. Without a score Enter skips it too.
+                    if fitting is not None and normalized_type not in fitting and op_type_full[:-len(currFamily)] not in fitting:
+                        opType = ['defGeneratorDisable','defFilterDisable'][isFilter]
+                        node['score'] = 0
 
                     node['isFilter'] = 'layouts/{0}/{1}'.format(family,opType)
                     node['subType'] = 2

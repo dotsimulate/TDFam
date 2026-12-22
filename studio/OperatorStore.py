@@ -377,6 +377,8 @@ class OperatorStore:
 		elif not row['locked']:
 			if not row['summary']:
 				row['problems'].append(('warning', 'No summary'))
+			if not row['words']:
+				row['problems'].append(('warning', 'No search words'))
 			if row['help'] and row['help']['written'] < row['help']['total']:
 				row['problems'].append(
 					('warning', '%d without help' % (row['help']['total'] - row['help']['written'])))
