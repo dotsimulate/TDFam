@@ -298,9 +298,13 @@ export interface MenuEntry {
   disabled?: boolean;
 }
 
+/** The family's entry on the TDXFam website, as far as TouchDesigner can't know it (listing.ts) */
+export type Listing = Partial<Record<'creator' | 'creator_url' | 'website' | 'access' | 'support' | 'source' | 'video'
+  | 'tags' | 'os' | 'name' | 'about', string>>;
+
 export interface Compatibility { windows: number; mac: number; exclude: number }
 export interface FamilyConfig {
-  family_info: { summary?: string; doc_url?: string; support_url?: string; PopMenu?: MenuEntry[] };
+  family_info: { summary?: string; doc_url?: string; support_url?: string; PopMenu?: MenuEntry[]; listing?: Listing };
   settings: Record<string, string>;
   tables: {
     group_mapping: Record<string, string[]>;
@@ -590,8 +594,9 @@ export function useStudio() {
     };
   }, [send]);
 
-  const edit = useCallback((edits: Edit[]) => {
-    if (edits.length && !send({ type: 'edit', edits })) {
+  /** `arrange` puts operators in a group of the Groups page, in the same undo step. */
+  const edit = useCallback((edits: Edit[], arrange?: { group: string; ids: string[] }) => {
+    if ((edits.length || arrange) && !send({ type: 'edit', edits, ...(arrange && { arrange }) })) {
       setNotice({ ok: false, text: 'Not saved: no connection to TouchDesigner.' });
       setAnswers(n => n + 1);
     }

@@ -22,6 +22,7 @@ import shutil
 
 FORMAT = 1
 VERSION = re.compile(r'\d+\.\d+\.\d+')
+UNVERSIONED = '0.0.0'      # what the registry gives an operator without a version. A release gives it the family's.
 
 
 def source_hashes(tox: str, manifest: dict) -> dict:
@@ -390,6 +391,8 @@ class FamilyRelease:
 		expected = layout.registry_name(live)
 		if not expected or layout.registry_name(family) != expected:
 			self._error('', 'The packed family must still bundle %s.' % expected)
+		elif expected == 'TDXFamRegistry' and layout.registry_problem(family):
+			self._error('', '%s People who install the family would get one that does not work.' % layout.registry_problem(family))
 		par = family.par['Packagecomp']
 		if (live.par['Packagecomp'] is not None and package != family
 				and (par is None or par.mode != ParMode.CONSTANT or par.val != family.relativePath(package))):
@@ -646,7 +649,8 @@ class Stage:
 			return None
 
 	def _own_version(self, comp):
-		return str(self.store.registry.OpManager.GetOpInfo(comp, None).get('op_version') or '') if comp.isCOMP else ''
+		version = str(self.store.registry.OpManager.GetOpInfo(comp, None).get('op_version') or '') if comp.isCOMP else ''
+		return '' if version == UNVERSIONED else version
 
 	def _fingerprint(self, comp):
 		return self.store.compare.OperatorCompare(comp, comp, self.store.helpers).ReleaseFingerprint()

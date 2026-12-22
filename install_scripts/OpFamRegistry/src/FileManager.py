@@ -212,6 +212,8 @@ class FileManager:
 
 		Uses configurable naming_convention regex from Properties.
 		Pattern should have two capture groups: (name, version)
+		A name it does not match is also read as name_v1.2.0.tox or name_1.2.0.tox, since an
+		operator name cannot hold the dots of a version.
 
 		Args:
 			installer: The OpFamCreateExt instance
@@ -221,10 +223,10 @@ class FileManager:
 			tuple: (name, version) or (None, None) if invalid
 		"""
 		# Get configurable pattern from Properties
-		pattern = installer.Properties.get('naming_convention', r'(.+)_v(\d+\.\d+\.\d+)\.tox$')
+		pattern = installer.Properties.get('naming_convention')
 
-		if pattern:
-			match = re.match(pattern, filename)
+		for candidate in (pattern, r'(.+?)_v?(\d+\.\d+\.\d+)\.tox$'):
+			match = re.match(candidate, filename) if candidate else None
 			if match:
 				return (match.group(1), match.group(2))
 

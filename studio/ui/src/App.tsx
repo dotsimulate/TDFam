@@ -10,6 +10,7 @@ import { Release } from './Release';
 import { Select } from './Select';
 import { Status } from './Status';
 import { applyAccent, hexOf } from './color';
+import { Modal } from './Editors';
 import { fixMessage, useStudio, type Link } from './studio';
 
 /** The entry of the family list that starts a new one */
@@ -31,6 +32,11 @@ export function App() {
   const [filter, setFilter] = useState('all');
   const [tab, setTab] = useState<Tab>('details');
   const [creating, setCreating] = useState(false);
+  // Settings stay mounted once opened, so a draft survives a look at another page
+  const [visited, setVisited] = useState(false);
+  const [unsaved, setUnsaved] = useState(false);
+  const [leaving, setLeaving] = useState<string | null>(null);
+  useEffect(() => { if (settings) setVisited(true); }, [settings]);
   // The path of the older family being migrated
   const [migrating, setMigrating] = useState<string | null>(null);
   useEffect(() => {
@@ -143,6 +149,7 @@ export function App() {
                 snap.families.filter(name => name === f.name).length > 1 && f.path].filter(Boolean).join(' · '),
             })), { value: NEW, label: 'New family…' }]}
             onChange={path => {
+              if (unsaved && path !== snap.path) { setLeaving(path); return; }
               clearNotice();
               setCreating(path === NEW);
               setMigrating(null);
@@ -154,7 +161,7 @@ export function App() {
         {snap.family && !newFamily && (
           <nav>
             <button aria-current={(!releasing && !settings) || undefined} onClick={() => { studio.setCandidate(null); open(null); }}>Operators</button>
-            <button aria-current={settings || undefined} onClick={() => page('settings')}>Settings</button>
+            <button aria-current={settings || undefined} onClick={() => page('settings')}>Settings{unsaved && <span className="unsaved" role="img" aria-label="Unsaved changes" title="Unsaved changes" />}</button>
             <button aria-current={releasing || undefined} onClick={() => page('releasing')}>Release</button>
           </nav>
         )}
@@ -179,13 +186,27 @@ export function App() {
             <Status studio={studio} />
           </div>
         : releasing ? <Release key={snap.path} studio={studio} />
-        : settings ? (snap.settings ? <FamilySettings key={snap.path} studio={studio} live={snap.settings} />
-          : <p className="warning">{snap.settingsProblem || 'Update Studio to enable the family editor.'}</p>)
+        : settings ? (snap.settings ? null : <p className="warning">{snap.settingsProblem || 'Update Studio to enable the family editor.'}</p>)
         : current ? <OperatorPage studio={studio} operator={current} onBack={() => open(null)} onStep={step}
             tab={tab} setTab={setTab} />
-          : candidate ? <NewOperator key={candidate.path + (candidate.origin?.stamp ?? candidate.sourceId)} studio={studio} candidate={candidate} />
-          : <OperatorTable key={snap.path} studio={studio} shown={shown} onOpen={open}
+          : candidate ? <NewOperator key={candidate.path + (candidate.origin?.stamp ?? candidate.sourceId)} studio={studio} unsaved={unsaved} candidate={candidate} />
+          : <OperatorTable key={snap.path} studio={studio} unsaved={unsaved} shown={shown} onOpen={open}
               query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} />}
+      {(visited || settings) && snap.settings && !snap.problem && <div hidden={!settings || newFamily}>
+        <FamilySettings key={snap.path} studio={studio} live={snap.settings} onDirty={setUnsaved} />
+      </div>}
+      {leaving && <Modal title={`Leave ${snap.family} with unsaved settings?`} onClose={() => setLeaving(null)}>
+        <p>Your changes to the settings of {snap.family} have not been saved to TouchDesigner.</p>
+        <div className="actions">
+          <button type="button" className="btn" onClick={() => {
+            const path = leaving;
+            setLeaving(null); setUnsaved(false); setVisited(false); clearNotice();
+            setCreating(path === NEW); setMigrating(null); studio.setCandidate(null);
+            if (path !== NEW) send({ type: 'family', path });
+          }}>Discard changes</button>
+          <button type="button" className="btn main push" onClick={() => { setLeaving(null); setCreating(false); page('settings'); }}>Go to Settings</button>
+        </div>
+      </Modal>}
       {migration && <Migrate key={snap.path} studio={studio} path={snap.path} onClose={() => { clearNotice(); setMigrating(null); }} />}
       {studio.foreign && <ForeignDrop studio={studio} drop={studio.foreign} />}
     </main>

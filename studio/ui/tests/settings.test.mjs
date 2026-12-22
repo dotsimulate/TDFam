@@ -63,9 +63,7 @@ test('browse, add and move from another group without typing, then remove and un
   assert.equal(p.options().length, 3);
   assert.match(textOf(p.options()[0]), /^High.*Ungrouped/);
   assert.match(textOf(p.options()[1]), /^Low.*Move from Filters/);
-  assert.equal(p.options()[2].props['aria-disabled'], true);
-  p.choose('Extra');
-  assert.ok(view.button('Save family settings').props.disabled);
+  assert.match(textOf(p.options()[2]), /^Extra.*Fixed/);
   p.choose('High');
   assert.ok(field({ 'aria-label': 'Remove high from Basic' }));
   assert.equal(p.options().length, 2);
@@ -103,7 +101,7 @@ test('typing filters only, Enter commits a suggestion and Escape or blur never s
   p.press('ArrowDown');
   assert.equal(p.field().props['aria-activedescendant'], p.options()[0].props.id);
   p.press('ArrowUp');
-  assert.equal(p.field().props['aria-activedescendant'], p.options()[1].props.id, 'skip the fixed operator');
+  assert.equal(p.field().props['aria-activedescendant'], p.options()[2].props.id, 'the operator with its own group can be chosen too');
   for (const q of ['Low Pass', 'bass', 'filter echo']) {
     p.type(q);
     assert.equal(p.options().length, 1);
@@ -144,20 +142,41 @@ test('manual text, aliases, unavailable operators and hidden choices round-trip 
   view.close();
 });
 
-test('a mapping pinned by Operator Details is locked in the picker and preserved in text mode', () => {
-  const { view, studio, live, field } = preview();
+test('a lock opens on a click, and the operator lets go of its own group only when the draft is saved', () => {
+  const { view, studio, live, field, sent } = preview();
   studio.snap.operators[0].group = 'Basic';
   view.update({ studio, live });
-  assert.ok(field({ 'aria-label': 'Group set in Operator Details' }));
-  assert.equal(view.root.findAllByProps({ 'aria-label': 'Remove simple from Basic' }).length, 0);
+  const removable = () => view.root.findAllByProps({ 'aria-label': 'Remove simple from Basic' }).length;
+  const open = () => act(() => field({ 'aria-label': 'Arrange simple here' }).props.onClick());
+  assert.equal(removable(), 0);
+  open();
+  assert.equal(removable(), 1);
+  assert.equal(sent.length, 0, 'nothing is written yet');
+  view.click('Undo move');
+  assert.equal(removable(), 0);
+  open();
+  view.click('Discard changes');
+  assert.equal(removable(), 0);
+  assert.equal(sent.length, 0);
+
+  open();
+  picker(view, 'Filters').open();
+  picker(view, 'Filters').choose('Simple');
+  view.click('Save family settings');
+  assert.deepEqual(sent[0].released, [{ id: 'embedded:simple', group: 'Basic' }]);
+  assert.deepEqual(sent[0].config.tables.group_mapping, { Basic: [], Filters: ['low', 'simple'] });
+  assert.equal(sent[0].config.released, undefined);
+  view.close();
+});
+
+test('an operator whose own group is not on this page can be picked into one', () => {
+  const { view, sent } = preview();
   const p = picker(view, 'Filters');
   p.open();
-  p.type('simple');
-  assert.equal(p.options()[0].props['aria-disabled'], true);
-  p.press('Enter');
-  assert.ok(view.button('Save family settings').props.disabled);
-  view.click('Edit as text');
-  assert.equal(field({ 'aria-label': 'Operator types 1' }).props.value, 'simple');
+  p.choose('Extra');
+  view.click('Save family settings');
+  assert.deepEqual(sent[0].released, [{ id: 'embedded:extra', group: 'Fixed' }]);
+  assert.deepEqual(sent[0].config.tables.group_mapping, { Basic: ['simple'], Filters: ['low', 'extra'] });
   view.close();
 });
 

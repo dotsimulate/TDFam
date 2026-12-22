@@ -52,7 +52,7 @@ def _resolve_row(panelValue):
 			return None, -1
 		name = _cell(destil, 1, 'name')
 		family = _cell(destil, 1, 'family')
-		if not name:
+		if not name or _cell(destil, 1, 'score') == '0':      # nothing matches the search and the wire
 			return None, -1
 		for row in range(1, table.numRows):
 			if _cell(table, row, 'name') == name and (not family or _cell(table, row, 'family') == family):

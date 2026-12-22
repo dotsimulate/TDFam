@@ -14,6 +14,37 @@ const clamp = (v: number) => Math.min(1, Math.max(0, v));
 export const hexOf = (c: number[]) => '#' + c.map(v => Math.round(clamp(v) * 255).toString(16).padStart(2, '0')).join('');
 const channels = (hex: string) => (hex.slice(1).match(/../g) ?? []).map(h => parseInt(h, 16) / 255);
 
+/** A color as people paste it, or empty: #rrggbb, #rgb, or the three numbers of a Color parameter
+ * (0 to 1, or 0 to 255). The same rules as the website's listing form. */
+export function parseColor(text: string) {
+  const t = text.trim();
+  const full = /^#?([0-9a-f]{6})$/i.exec(t);
+  if (full) return '#' + full[1].toLowerCase();
+  const short = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/i.exec(t);
+  if (short) return '#' + short.slice(1).map(c => c + c).join('').toLowerCase();
+  const numbers = t.replace(/^[([]\s*|\s*[)\]]$/g, '').split(/[\s,;]+/).filter(Boolean).map(Number);
+  if (numbers.length !== 3 || numbers.some(n => !Number.isFinite(n) || n < 0)) return '';
+  const top = numbers.some(n => n > 1) ? 255 : 1;
+  return numbers.some(n => n > top) ? '' : hexOf(numbers.map(n => n / top));
+}
+
+export type HSV = [hue: number, saturation: number, value: number];
+
+/** Hue in degrees, saturation and value from 0 to 1 */
+export function toHsv(hex: string): HSV {
+  const [r, g, b] = channels(hex);
+  const v = Math.max(r, g, b), d = v - Math.min(r, g, b);
+  const h = !d ? 0 : v === r ? ((g - b) / d + 6) % 6 : v === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [h * 60, v && d / v, v];
+}
+
+export function fromHsv([h, s, v]: HSV) {
+  return hexOf([5, 3, 1].map(n => {
+    const k = (n + h / 60) % 6;
+    return v - v * s * Math.max(0, Math.min(k, 4 - k, 1));
+  }));
+}
+
 function toLch(hex: string): [number, number, number] {
   const [r, g, b] = channels(hex).map(toLinear);
   const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);

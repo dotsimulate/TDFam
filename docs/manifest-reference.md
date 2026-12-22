@@ -58,7 +58,7 @@ fallback in JSON so it cannot reappear on placement.
 | `op_type` | Canonical type identifier. Used for lookup, placement, stubs, and updates. |
 | `op_name` | Node name used when a clone is prepared for placement. |
 | `op_label` | Display label shown in the TAB menu. |
-| `op_version` | Semantic version of this operator. |
+| `op_version` | Semantic version of this operator. `0.0.0` means nobody has set one yet. A release made in Studio then gives it the family's version, unless you type another. |
 | `fam_version` | Version of the family that shipped this operator. Rewritten automatically during validation. |
 | `op_fam` | Family name. Rewritten automatically during validation. |
 | `op_group` | Optional menu group. Takes priority over `group_mapping`; file-based ops fall back to their folder category when no manifest or config group exists. |
@@ -77,7 +77,7 @@ When manifests are validated (during placement or `Ensuremanifests`), TDFam:
 - Preserves existing custom fields — manifest data is the source of truth.
 - Always rewrites `fam_version` and `op_fam` from the family owner.
 - Fills missing identity fields (`op_name`, `op_type`, `op_label`) from the operator's display name.
-- Fills `op_version` from the file version or `par.Version` if missing.
+- Fills `op_version` from `par.Version` or the file version if missing, else with `0.0.0`.
 - Sanitizes `op_name` and `op_type` to valid TouchDesigner node names.
 
 ## ParRetain
@@ -222,6 +222,7 @@ the [family config](config-reference.md#json-importexport).
 | `doc_url` | Family documentation URL. Used as the right-click `Documentation` fallback when an operator has no `OpInfo.doc_url`. |
 | `support_url` | Optional support URL. Adds a built-in `Support` right-click item for every operator in this family. |
 | `PopMenu` | Family-level right-click menu entries. These appear on every operator in the family, before any per-operator `pop_menu` entries. |
+| `listing` | Optional details for the TDXFam website, all text: `creator`, `creator_url`, `website`, `access`, `support`, `source`, `video`, `tags`, `os`, `name` and `about`. Edited under **Settings → Website**. TouchDesigner's menus don't use it. |
 
 ## Pop Menu Items
 
@@ -333,15 +334,12 @@ When the operator is placed, values in the `FamManifest` inside the `.tox` take 
 
 ## Filename Convention
 
-File-based operators are parsed using a configurable regex (set via the `Namingconvention` parameter). The default is:
-
-```text
-(.+)_v(\d+\.\d+\.\d+)\.tox$
-```
+Every family reads `name_v1.2.0.tox` and `name_1.2.0.tox`. For another form, set the `Namingconvention` parameter to a regex with two groups, the name and the version. It is tried first, and Studio names new files after it.
 
 | Filename | Parsed Name | Parsed Version |
 |----------|-------------|----------------|
 | `noise_gen_v1.2.0.tox` | `noise_gen` | `1.2.0` |
+| `noise_gen_1.2.0.tox` | `noise_gen` | `1.2.0` |
 | `my_op.tox` | `my_op` | `None` |
 
 Unversioned files are valid but lose version comparison during source resolution.

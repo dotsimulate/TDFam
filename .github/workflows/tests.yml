@@ -1,0 +1,50 @@
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [dev, main]
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    # TouchDesigner is not needed. Windows, because that is where the tests are written and run.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0        # some tests read the tagged installers
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Source tests
+        shell: bash
+        run: |
+          failed=0
+          for test in scripts/tests/*.py; do
+            echo "::group::$test"
+            python "$test" || { failed=1; echo "::error file=$test::failed"; }
+            echo "::endgroup::"
+          done
+          exit $failed
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: studio/ui/package-lock.json
+
+      - name: Studio page
+        working-directory: studio/ui
+        run: |
+          npm ci
+          npm test
+          npm run build
+
+      - name: The built page is the committed one
+        shell: bash
+        run: git diff --exit-code --stat -- studio/ui/dist || { echo "::error::Run npm run build in studio/ui and commit dist/index.html"; exit 1; }

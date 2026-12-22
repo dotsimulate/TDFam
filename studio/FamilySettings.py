@@ -375,6 +375,44 @@ def _config_patch(config, original: dict, document: dict) -> dict:
 	return patch
 
 
+
+class GroupsChange:
+	"""The groups of the Groups page before and after, for restore() of OperatorStore."""
+
+	def __init__(self, store, config, after: dict):
+		self.store, self.config = store, config
+		self.before, self.after = self.read(), list(after.items())
+
+	def read(self) -> list | None:
+		if not self.store.family.valid:
+			return None
+		return list(self.config.read_document(self.store.family)['tables']['group_mapping'].items())
+
+	def write(self, groups: list) -> None:
+		ok, message = self.config.ConfigManager(self.store.ext).import_config({'tables': {'group_mapping': dict(groups)}})
+		if not ok:
+			raise self.store.refused(message)
+
+
+def add_to_group(store, config, op_types: list, group: str) -> list:
+	"""Put operators last in a group of the Groups page, and take them out of any other. Operators that
+	are in it stay where they are. Returns the changes as a list restore() can undo."""
+	def key(name):
+		return str(name).lower().replace(' ', '_')
+	groups = config.read_document(store.family)['tables']['group_mapping']
+	there = {key(name) for name in groups.get(group, ())}
+	moved = [name for name in op_types if key(name) not in there]
+	taken = {key(name) for name in op_types}
+	after = {name: [other for other in types if name == group or key(other) not in taken] for name, types in groups.items()}
+	after[group] = after.get(group, []) + moved
+	change = GroupsChange(store, config, after)
+	if change.before == change.after:
+		return []
+	change.write(change.after)
+	store.RefreshFamily()
+	return [change]
+
+
 def _masters(store, path: str) -> COMP | None:
 	if not path or path == '@new':
 		return None
