@@ -302,7 +302,7 @@ frames. A single `/ui/dialogs/mainmenu/TDXFamStudio_button` should point to
 the Studio's `menubar/button` with its visibility set by **Menu Bar Button**.
 
 The [DAW example](../examples/daw/README.md) is optional and not part of the
-saved project. Build it with this line and wait for `ready: /DAW_FAM`.
+saved project. Build it with this line and wait for `ready: /DAW/DAW_FAM`.
 
 ```python
 exec(open(project.folder + '/scripts/migrations/daw_example.py', encoding='utf-8').read())

@@ -1,6 +1,8 @@
 """Callbacks of the DAW example family. Every hook of TDXFam_create but onFilterMenu is used here.
 
-This DAT is the Callbackdat of the family. See docs/callbacks-and-api.md for the info dicts.
+This DAT is the Callbackdat of the family. It is beside the family in its package, the Base COMP that also
+holds the masters, the settings, the list of plugins and the COMPs of the demo. See docs/callbacks-and-api.md
+for the info dicts.
 """
 import math
 import re
@@ -28,9 +30,14 @@ def _engine():
 	return engine if engine is not None and engine.valid else None
 
 
-def _family():
-	"""The family COMP, which holds this DAT."""
+def _package():
+	"""The Base COMP that holds this DAT, the family and what they need."""
 	return me.parent()
+
+
+def _family():
+	"""The family COMP, by its name in the registry."""
+	return op.FAMREGISTRY.RegisteredFams['DAW']
 
 
 def _setting(key: str, default: str) -> str:
@@ -40,7 +47,7 @@ def _setting(key: str, default: str) -> str:
 
 def _library():
 	"""The module that knows the VST3 plugins of this computer, see src/plugins.py."""
-	return _family().op('daw_plugins').module
+	return _package().op('daw_plugins').module
 
 
 def _is_recording() -> bool:
@@ -241,7 +248,7 @@ def _nameTrack(track) -> None:
 
 def buildDemo(target) -> list:
 	"""Place and wire a session in the network `target`, next to what is there."""
-	family = op.FAMREGISTRY.InstalledFams['DAW']
+	family = _family()
 	tiles = target.findChildren(maxDepth=1)
 	left = (int(max([c.nodeX + c.nodeWidth for c in tiles], default=0)) // 200 + 3) * 200
 	top = 0
@@ -258,7 +265,7 @@ def buildDemo(target) -> list:
 
 	def attach(name, host, column, row):
 		"""Wire a plain COMP between the second output and the second input of a host."""
-		comp = target.copy(family.op('attachables/' + name), name=name)
+		comp = target.copy(_package().op('attachables/' + name), name=name)
 		comp.nodeX, comp.nodeY = left + column * 200, top - row * 200
 		comp.inputConnectors[0].connect(host.outputConnectors[1])
 		host.inputConnectors[1].connect(comp.outputConnectors[0])

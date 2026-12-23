@@ -11,9 +11,18 @@ would change.
 What it does:
  1. Takes the family code of this project: a detached copy of the development family, the COMP
     whose OpFamExt DAT reads install_scripts/OpFamExt.py. A project without one uses
-    modules/release/TDXFam_create.tox. In a COMP that does not cook, sets up DAW, builds the
-    master operators and copies the result to PARENT as DAW_FAM. The family registers itself
+    modules/release/TDXFam_create.tox. In a COMP that does not cook, sets up the package DAW,
+    builds the master operators and copies the result to PARENT. The family registers itself
     and installs.
+
+    The package is one Base COMP with all of the family inside, the shape that New Family of
+    the studio makes:
+        DAW_FAM         the family
+        operators       the masters, which do not cook
+        TDXFam_Info     family_info, settings and the three tables
+        daw_callbacks   the callbacks, from examples/daw/family_callbacks.py
+        daw_plugins     the list of VST3 plugins, from examples/daw/src/plugins.py
+        attachables     plain COMPs for the demo session
  2. Imports examples/daw/family_config.json and deploys the manifests.
  3. In TD 2023 only: saves the file-based operator metronome to
     examples/daw/operators/Utility/metronome_1.0.0.tox. Other builds skip this step, because a
@@ -27,9 +36,12 @@ master again, after a change to the networks or parameters below or to a manifes
 that are already placed in the project are never touched: update them through the family.
 
 DAW_FAM keeps the family code it was made with. After a change to the family itself, set
-FRESH_FAMILY = True: DAW_FAM is made again from the current family code, in the same place.
+FRESH_FAMILY = True: the package is made again from the current family code, in the same place.
 The script stops before that if a master was changed or added in the project, because a new
 family would lose it. Put the names into OVERWRITE to drop them.
+
+A project from before the package has DAW_FAM alone in PARENT, with everything inside it. The
+script makes the package in its place, as with FRESH_FAMILY and with the same stop.
 
 A master that was changed in the project, for example with Promote in the studio, is kept as it
 is: no new code, no rebuild. So is a master that was added by hand. To drop such changes, put the
@@ -50,7 +62,8 @@ OVERWRITE = ()      # for example ('synth', 'track')
 PARENT = '/'
 
 TOPIC = 'daw_example'
-NAME = 'DAW_FAM'
+PACKAGE = 'DAW'                      # the Base COMP in PARENT that holds everything below
+NAME = 'DAW_FAM'                     # the family
 FOLDER = project.folder + '/examples/daw'
 FAMILY_TOX = project.folder + '/modules/release/TDXFam_create.tox'
 RELEASE_BUILD = '2023.'                            # the only build that may save the .tox
@@ -63,7 +76,7 @@ ENGINE = 'parent.Daw.par.Engine.eval()'
 
 FAMILY_PARS = {
 	'Family': 'DAW', 'Version': VERSION, 'Colorr': 0.13, 'Colorg': 0.30, 'Colorb': 0.36,
-	'Compatibletypes': 'CHOP', 'Opcomp': './operators', 'Callbackdat': './daw_callbacks',
+	'Compatibletypes': 'CHOP', 'Opcomp': 'operators', 'Callbackdat': 'daw_callbacks',      # beside the family
 	'Opfolder': 'examples/daw/operators', 'Namingconvention': r'(.+)_(\d+\.\d+\.\d+)\.tox$',
 	'Index': -1, 'Install': True,
 }
@@ -772,6 +785,23 @@ def _read(filename):
 		return f.read()
 
 
+def _home(family):
+	"""The COMP that holds the masters, the callbacks and the rest: the package.
+	A family from before the package holds them itself."""
+	return family if family.op('operators') is not None else family.parent()
+
+
+def _part(family, path):
+	return _home(family).op(path)
+
+
+def _info_dat(family):
+	"""The family_info that the family reads: the one in its Info COMP, else its own."""
+	par = family.par['Infocomp']
+	owner = par.eval() if par is not None and par.style == 'COMP' else None
+	return (owner.op('family_info') if owner is not None else None) or family.op('family_info')
+
+
 def _set(target, name, value):
 	"""Set a parameter. An expression starts with '='."""
 	par = getattr(target.par, name, None)
@@ -881,14 +911,14 @@ def _add_manifest(comp, family, manifest):
 	return target
 
 
-def _frame_all(network, title, body):
+def _frame_all(network, title, body, name='about'):
 	"""One annotation around everything in a network."""
-	tiles = network.children
+	tiles = [c for c in network.children if c.OPType != 'annotateCOMP']
 	if not tiles:
 		return
 	left, bottom = min(c.nodeX for c in tiles), min(c.nodeY for c in tiles)
 	right, top = max(c.nodeX + c.nodeWidth for c in tiles), max(c.nodeY + c.nodeHeight for c in tiles)
-	frame = network.copy(op.TDAnnotate.op('annotate'), name='about')
+	frame = network.copy(op.TDAnnotate.op('annotate'), name=name)
 	frame.utility = True
 	frame.par.Titletext = title
 	frame.par.Bodytext = body
@@ -924,18 +954,33 @@ def _build_operator(network, family, name, definition, manifest):
 	return comp
 
 
-def _frame_again(network, title, body):
-	for old in network.findChildren(name='about', maxDepth=1, includeUtility=True):
+def _frame_again(network, title, body, name='about'):
+	for old in network.findChildren(name=name, maxDepth=1, includeUtility=True):
 		old.destroy()
-	_frame_all(network, title, body)
+	_frame_all(network, title, body, name)
+
+
+def _frame_package(family):
+	"""The annotation around the package, named as the studio names it. Made again when something is outside it."""
+	package = _home(family)
+	if package is family:
+		return
+	tiles = [c for c in package.children if c.OPType != 'annotateCOMP']
+	for box in package.findChildren(name='family_package', maxDepth=1, includeUtility=True):
+		if all(box.nodeX <= c.nodeX and c.nodeX + c.nodeWidth <= box.nodeX + box.nodeWidth
+		       and box.nodeY <= c.nodeY and c.nodeY + c.nodeHeight <= box.nodeY + box.nodeHeight for c in tiles):
+			return
+	_frame_again(package, 'Family package',
+	             'The DAW family and what it needs. Built by scripts/migrations/daw_example.py.', 'family_package')
 
 
 def _build_attachables(family):
 	"""The plain COMPs that the demo attaches to the hosts."""
-	network = family.op('attachables')
+	home = _home(family)
+	network = home.op('attachables')
 	if network is None:
-		masters = family.op('operators')
-		network = family.create(baseCOMP, 'attachables')
+		masters = home.op('operators')
+		network = home.create(baseCOMP, 'attachables')
 		network.nodeX, network.nodeY = masters.nodeX, masters.nodeY - 200
 		network.allowCooking = False
 	missing = [name for name in ATTACHABLES if network.op(name) is None]
@@ -955,7 +1000,7 @@ def _build_attachables(family):
 
 
 def _build_masters(family):
-	network = family.op('operators')
+	network = _part(family, 'operators')
 	missing = [name for name in OPERATORS if network.op(name) is None]
 	for index, (name, definition) in enumerate(OPERATORS.items()):
 		if network.op(name) is not None:
@@ -1023,7 +1068,7 @@ def _digest(master):
 
 def _changed_masters(family):
 	"""Names of the masters that were changed or added in the project since this script built them."""
-	network = family.op('operators')
+	network = _part(family, 'operators')
 	digests = network.fetch(DIGESTS, None, search=False)
 	if digests is None:
 		_log('no digests yet, from an earlier version of this script: every master counts as unchanged')
@@ -1034,13 +1079,13 @@ def _changed_masters(family):
 
 def _added_masters(family):
 	"""Names of the masters that this script does not build."""
-	return [child.name for child in family.op('operators').children
+	return [child.name for child in _part(family, 'operators').children
 	        if child.isCOMP and child.OPType != 'annotateCOMP' and child.name not in OPERATORS and child.name not in OVERWRITE]
 
 
 def _store_digests(family, changed):
 	"""Remember how the masters of this script look, without the changed ones."""
-	network = family.op('operators')
+	network = _part(family, 'operators')
 	digests = dict(network.fetch(DIGESTS, {}, search=False))
 	digests.update({name: _digest(network.op(name)) for name in OPERATORS if name not in changed})
 	network.store(DIGESTS, digests)
@@ -1049,15 +1094,16 @@ def _store_digests(family, changed):
 
 
 def _ensure_library(family):
-	"""The DAT with the code that lists the VST3 plugins, below the callbacks. A family from before gets it here."""
-	dat = family.op('daw_plugins')
+	"""The DAT with the code that lists the VST3 plugins, in the row of the callbacks. A package from before gets it here."""
+	home = _home(family)
+	dat = home.op('daw_plugins')
 	if dat is None:
-		callbacks = family.op('daw_callbacks')
-		dat = family.create(textDAT, 'daw_plugins')
+		callbacks = home.op('daw_callbacks')
+		dat = home.create(textDAT, 'daw_plugins')
 		dat.par.language = 'python'
-		x, y = callbacks.nodeX, callbacks.nodeY - 200
+		x, y = callbacks.nodeX + 400, callbacks.nodeY
 		while any(c is not dat and c.nodeX < x + dat.nodeWidth and x < c.nodeX + c.nodeWidth
-		          and c.nodeY < y + dat.nodeHeight and y < c.nodeY + c.nodeHeight for c in family.children):
+		          and c.nodeY < y + dat.nodeHeight and y < c.nodeY + c.nodeHeight for c in home.children):
 			y -= 200
 		dat.nodeX, dat.nodeY = x, y
 		_log('created %s' % dat.path)
@@ -1065,11 +1111,13 @@ def _ensure_library(family):
 
 
 def _refresh_code(family, keep):
-	"""Copy changed files from examples/daw into the DATs of the family, except of the masters to keep."""
+	"""Copy changed files from examples/daw into the DATs of the package, except of the masters to keep."""
+	home = _home(family)
 	_ensure_library(family)
-	changed = [filename for dat, filename in (('daw_callbacks', 'family_callbacks.py'), ('family_info', 'family_info.json'),
-	                                          ('daw_plugins', 'src/plugins.py'))
-	           if _fill(family.op(dat), filename)]
+	changed = [filename for dat, filename in ((home.op('daw_callbacks'), 'family_callbacks.py'),
+	                                          (_info_dat(family), 'family_info.json'),
+	                                          (home.op('daw_plugins'), 'src/plugins.py'))
+	           if _fill(dat, filename)]
 
 	def refresh(network, rows):
 		for row in rows:
@@ -1084,7 +1132,7 @@ def _refresh_code(family, keep):
 
 	for name, definition in OPERATORS.items():
 		if name not in keep:
-			refresh(family.op('operators/' + name), definition[4])
+			refresh(home.op('operators/' + name), definition[4])
 	_log('refreshed %s' % (', '.join(changed) if changed else 'nothing, all code is current'))
 
 
@@ -1109,7 +1157,7 @@ def _family_source():
 
 def _refresh_dev_runtime(family):
 	"""Only refresh a detached copy of this template, never a release or an edited DAT."""
-	made_from = family.op('operators').fetch(SOURCE, None, search=False)
+	made_from = _part(family, 'operators').fetch(SOURCE, None, search=False)
 	if made_from is None:      # made before this script took notes: the release file was used when it was there
 		made_from = 'release' if tdu.FileInfo(FAMILY_TOX).exists else 'template'
 	if made_from != 'template' or family.par.externaltox.eval():
@@ -1183,72 +1231,94 @@ def _detached_copy(holder, source):
 
 
 def _remove_family(family):
-	"""Take a family out of the registry before it goes, so the next one can register under its name."""
+	"""Take a family out of the registry before it goes, so the next one can register under its name.
+	Its package goes with it."""
 	registry = getattr(op, 'FAMREGISTRY', None)
 	if registry is not None and registry.RegisteredFams.get('DAW') == family:
 		registry.UnregisterFamily(family)
-	family.destroy()
+	_home(family).destroy()
 
 
 def _create_family(source, old=None):
-	"""Set the family up where nothing cooks, so it registers once and under its own name.
+	"""Set the package up where nothing cooks, so the family registers once and under its own name.
 	It takes the place of old, which stays if the new one cannot be built."""
 	home = opex(PARENT)
 	x = (int(max([c.nodeX + c.nodeWidth for c in home.children], default=0)) // 200 + 2) * 200
-	spot = (old.nodeX, old.nodeY) if old else (x, 0)
+	spot = (_home(old).nodeX, _home(old).nodeY) if old else (x, 0)
 	holder = home.create(baseCOMP, 'daw_holder')
 	holder.allowCooking = False
 	holder.nodeX, holder.nodeY = x, -400
 	try:
-		family = _detached_copy(holder, source) if source else holder.loadTox(FAMILY_TOX)
+		package = holder.create(baseCOMP, PACKAGE)
+		family = _detached_copy(package, source) if source else package.loadTox(FAMILY_TOX)
 		family.name = NAME
+		family.nodeX, family.nodeY = 0, 0
 		_prepare_family(family)
-		family.op('operators').store(SOURCE, 'template' if source else 'release')
+		_part(family, 'operators').store(SOURCE, 'template' if source else 'release')
 		if old:
 			_remove_family(old)
-		placed = home.copy(family, name=NAME)
+		placed = home.copy(package, name=PACKAGE)
 		placed.nodeX, placed.nodeY = spot
-		return placed
+		family = placed.op(NAME)
+		for name, target in (('Opcomp', 'operators'), ('Callbackdat', 'daw_callbacks')):
+			if family.par[name].eval() != placed.op(target):
+				_log('WARNING %s of %s does not find %s/%s' % (name, family.path, placed.path, target))
+		return family
 	finally:
 		holder.destroy()
 
 
+def _link_package(family):
+	"""Tell the family which COMP is its package, so the studio finds all of it."""
+	par = family.par['Packagecomp']
+	if par is None:
+		_log('this TDXFam_create has no Package COMP parameter: the studio finds the package by the masters beside the family')
+	else:
+		par.val = '..'
+
+
+def _attach_info(family):
+	"""Move family_info, the settings and the tables into TDXFam_Info beside the family, as its Create Info COMP does."""
+	config = family.op('src/config_system')
+	if family.par['Infocomp'] is None or config is None or not hasattr(config.module, 'create_info_comp'):
+		_log('this TDXFam_create has no Info COMP: the settings stay inside %s' % NAME)
+		return
+	config.module.create_info_comp(family, (400, 0))
+
+
 def _prepare_family(family):
-	# The demo ships as a standalone family. A copied relative link could otherwise
-	# resolve back to the development template's TDXFam_Info when placed beside it.
-	if family.par['Infocomp'] is not None:
-		family.par.Infocomp = ''
-		for name in ('family_info', 'settings', 'group_mapping', 'label_replacements', 'os_incompatible'):
-			dat = family.op(name)
-			if dat is not None:
-				dat.expose = True
-	below = (min(c.nodeY for c in family.children) // 200 - 2) * 200
-	callbacks = family.create(textDAT, 'daw_callbacks')
+	"""Fill the package around a new family, in the places that New Family of the studio uses."""
+	package = family.parent()
+	callbacks = package.create(textDAT, 'daw_callbacks')
 	callbacks.par.language = 'python'
 	callbacks.text = _read('family_callbacks.py')
-	callbacks.nodeX, callbacks.nodeY = 0, below
-	masters = family.create(baseCOMP, 'operators')
-	masters.nodeX, masters.nodeY = 200, below
+	callbacks.nodeX, callbacks.nodeY = 0, -200
+	masters = package.create(baseCOMP, 'operators')
+	masters.nodeX, masters.nodeY = 200, 0
 	masters.allowCooking = False
 	info = family.op('family_info')
 	if info is None:
 		info = family.create(textDAT, 'family_info')
-		info.nodeX, info.nodeY = 400, below
+		info.nodeX, info.nodeY = 0, (min(c.nodeY for c in family.children) // 200 - 2) * 200
 	info.text = _read('family_info.json')
 	for name, value in FAMILY_PARS.items():
 		_set(family, name, value)
+	_link_package(family)
+	_attach_info(family)
 	_build_masters(family)
 	_ensure_library(family).text = _read('src/plugins.py')
+	_frame_package(family)
 
 
 def _place_info(family):
-	"""Separate the template's overlapping DATs. Keep any other arrangement."""
+	"""Without an Info COMP the family shows its own DATs. Separate the two that the template has on top of
+	each other, and keep any other arrangement."""
 	info, data = family.op('family_info'), family.op('vc_data')
-	if info is None or data is None or abs(info.nodeX - data.nodeX) >= info.nodeWidth or abs(info.nodeY - data.nodeY) >= info.nodeHeight:
+	if (info is None or data is None or not info.expose
+			or abs(info.nodeX - data.nodeX) >= info.nodeWidth or abs(info.nodeY - data.nodeY) >= info.nodeHeight):
 		return
-	callbacks = family.op('daw_callbacks')
-	x, y = callbacks.nodeX + 400, callbacks.nodeY
-	while any(c.nodeX < x + info.nodeWidth and x < c.nodeX + c.nodeWidth
+	x, y = info.nodeX, info.nodeY
+	while any(c is not info and c.nodeX < x + info.nodeWidth and x < c.nodeX + c.nodeWidth
 	          and c.nodeY < y + info.nodeHeight and y < c.nodeY + c.nodeHeight for c in family.children):
 		x += 200
 	info.nodeX, info.nodeY = x, y
@@ -1276,8 +1346,8 @@ def _finish(family, changed):
 	for name in ('operators', 'attachables'):
 		# What is made inside a COMP that does not cook still cooks, until the flag is set again.
 		# Seen in TD 2025.33070: the audio output of a new engine master ran every frame
-		family.op(name).allowCooking = True
-		family.op(name).allowCooking = False
+		_part(family, name).allowCooking = True
+		_part(family, name).allowCooking = False
 	_log('config: %s' % (family.ImportConfig(FOLDER + '/family_config.json'),))
 	_save_metronome(family)
 	family.par.Ensuremanifests.pulse()
@@ -1293,18 +1363,31 @@ def _refresh_help():
 		extension.rebuildSummaries()
 
 
+def _is_daw(family):
+	"""Whether a COMP is the family that this script made, in a package or from before it."""
+	return (family is not None and family.par['Family'] is not None and family.par.Family.eval() == 'DAW'
+	        and _part(family, 'operators') is not None and _part(family, 'daw_callbacks') is not None)
+
+
 def migrate():
-	family = op(PARENT).op(NAME)
+	home = opex(PARENT)
+	package = home.op(PACKAGE)
+	if package is not None and not _is_daw(package.op(NAME)):
+		_log('STOP: %s is occupied by a different component' % package.path)
+		return
+	family = package.op(NAME) if package is not None else home.op(NAME)
+	if not _is_daw(family):
+		family = None      # another component with that name. The package does not need its place
+	standalone = family is not None and package is None
 	registry = getattr(op, 'FAMREGISTRY', None)
 	owner = registry.RegisteredFams.get('DAW') if registry is not None else None
 	if owner is not None and owner != family:
 		_log('STOP: the family DAW is already registered by %s' % owner.path)
 		return
-	if family is not None and (not family.op('operators') or not family.op('daw_callbacks')
-	                           or family.par['Family'] is None or family.par.Family.eval() != 'DAW'):
-		_log('STOP: %s is occupied by a different component' % family.path)
-		return
-	fresh = family is None or FRESH_FAMILY
+	target = home.path.rstrip('/') + '/' + PACKAGE
+	if standalone:
+		_log('%s is from before the package: %s takes its place' % (family.path, target))
+	fresh = family is None or FRESH_FAMILY or standalone
 	source = None
 	if fresh:
 		source, origin = _family_source()
@@ -1322,24 +1405,25 @@ def migrate():
 	elif changed:
 		_log('kept, because changed in this project: %s. OVERWRITE builds them again' % ', '.join(changed))
 	if DRY_RUN:
-		_log('DRY RUN: would %s %s%s with %s' % ('refresh' if not fresh else 'replace' if family else 'create', PARENT, NAME,
-		                                         ', '.join(name for name in OPERATORS if name not in changed)))
+		_log('DRY RUN: would %s %s with %s' % ('refresh' if not fresh else 'replace' if family else 'create', target,
+		                                       ', '.join(name for name in OPERATORS if name not in changed)))
 		return
 	if fresh:
-		_log('%s %s' % ('replacing' if family else 'creating', NAME))
+		_log('%s %s' % ('replacing' if family else 'creating', target))
 		family = _create_family(source, family)
 	else:
 		_log('%s exists' % family.path)
 		for name in OPERATORS if REBUILD else OVERWRITE:
-			master = family.op('operators/' + name)
+			master = _part(family, 'operators/' + name)
 			if master is not None and name not in changed:
 				master.destroy()
 		for name in ATTACHABLES if REBUILD else ():
-			comp = family.op('attachables/' + name)
+			comp = _part(family, 'attachables/' + name)
 			if comp is not None:
 				comp.destroy()
 		_build_masters(family)
 		_refresh_code(family, changed)
+		_frame_package(family)
 	_place_info(family)
 	_refresh_dev_runtime(family)
 	run(_finish, family, changed, delayFrames=30)

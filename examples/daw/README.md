@@ -16,13 +16,31 @@ The first run copies the development family of the project in memory, so the exa
 you are working on. That copy has file sync, developer overrides and automatic registry checks disabled. The
 original stays linked. A project without the development family uses `modules/release/TDXFam_create.tox`.
 
-Wait for the line `ready`. The family `DAW` is then in the OP Create dialog. Run the script again after editing a
+Wait for the line `ready`. The package `DAW` is then in the root of the project, and the family `DAW` in the OP
+Create dialog. Run the script again after editing a
 file in `src/`, and with `REBUILD = True` after changing a manifest or a network in the script. Operators that
 are already placed are updated through the family, as in any other family.
 
 `DAW_FAM` keeps the family code it was made with. After a change to the family itself, run the script with
-`FRESH_FAMILY = True`. It makes `DAW_FAM` again in the same place, and stops before that if a master was changed
+`FRESH_FAMILY = True`. It makes the package again in the same place, and stops before that if a master was changed
 or added in the project.
+
+### The package
+
+Everything of the family is in one Base COMP, `DAW`. It has the shape that **New Family** of the studio makes, so the
+studio finds all of it from the family.
+
+| In `DAW` | What it is |
+|---|---|
+| `DAW_FAM` | The family. Its `Package COMP` parameter points at `DAW`. |
+| `operators` | The masters. They do not cook. |
+| `TDXFam_Info` | `family_info`, `settings` and the tables of groups, labels and systems. |
+| `daw_callbacks` | The callbacks, from `family_callbacks.py`. |
+| `daw_plugins` | The list of VST3 plugins, from `src/plugins.py`. |
+| `attachables` | Two plain COMPs that the demo session wires to the hosts. |
+
+A project that was built before the package has `DAW_FAM` alone in the root. The next run of the script makes the
+package in its place. Placed operators stay as they are.
 
 The script is only how this example gets its first masters, so that the repository holds them as text. After that, work
 on them as described in [Change an operator](#change-an-operator). A master you changed in the project is kept when the
@@ -94,7 +112,7 @@ of the system and the user. More folders go into `vst3_folders` in the settings 
   folder above it: use **Rescan VST3 Folders**, at the end of the list or in the menu of the family. Here, 252 plugins
   took 84 ms.
 
-The code is `src/plugins.py`, the DAT `daw_plugins` in the family.
+The code is `src/plugins.py`, the DAT `daw_plugins` in the package.
 
 ## Operators
 
@@ -159,9 +177,9 @@ notes, and scripts can use `AddNote(start, length, note, velocity)`, `Notes()` a
 
 ## Change an operator
 
-The masters live inside the family, in `DAW_FAM/operators`, and do not cook. You do not work on them there. Work on a
+The masters live beside the family, in `DAW/operators`, and do not cook. You do not work on them there. Work on a
 placed operator, in a network that plays, and make it the new master when you like it. The studio, `TDXFam_studio`, does
-this. Point its `Family` parameter at `DAW_FAM` and press `Open`, or call it from Python:
+this. Point its `Family` parameter at `DAW` or at `DAW/DAW_FAM` and press `Open`, or call it from Python:
 
 ```python
 studio = op('/TDXFam_studio')
