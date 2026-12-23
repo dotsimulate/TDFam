@@ -18,6 +18,10 @@ To the page:   snap (everything), parameters, copies, comparison, candidate, sho
                source (the release of TDXFam_create), familyplan, familymade, migrationplan,
                clipboard, denied, pong. Each carries `page`, the version of the page the studio serves now.
 
+Two programs can listen on one port, and TouchDesigner reports no error for the second. The page
+of the second would then talk to the first, which refuses it. So the studio asks its own port a
+question after its server started, see checkPort, and says so when another program answers.
+
 An operator or a parameter dropped on the panel, or on the button in the main menu bar, opens on
 every connected page. A drop itself changes nothing in the family.
 """
@@ -25,14 +29,19 @@ every connected page. A drop itself changes nothing in the family.
 import json
 import os
 import secrets
+import socket
 import webbrowser
 import zlib
+from html import escape
+from urllib.parse import quote
 
 UNDO_NAME = 'TDXFam studio edit'
 RELEASE_FOLDER = 'releases'      # offered when the Release Folder is empty
 
 
 REMOVED = '.removed'
+PORT_CHECK = '/port-check'       # what the studio asks its own port, see checkPort
+PORT_ERROR = 'TDXFam studio: port'      # how the error on the COMP starts, to clear only that one
 
 
 def on_remove_undo(is_undo, info):
@@ -74,7 +83,11 @@ class StudioExt:
 		self._studioUpdate = None     # independent of New Family, initialized by the About page
 		self._website = None          # the address of the website, looked up the first time it is opened
 		self._fileDigests, self._firstSeen = {}, {}
+		self._portCheck = None        # the question to the own port that waits for its answer, see checkPort
+		self._portProblem = ''        # why the page cannot be reached on this port
 		run('args[0].ext.StudioExt.ensureMenuButton() if args[0].valid else None', ownerComp, delayFrames=5)
+		# A problem found before this code was loaded again is still on the panel
+		run('args[0].ext.StudioExt.checkPort() if args[0].valid else None', ownerComp, delayFrames=30)
 
 	def onDestroyTD(self):
 		if self._menuButton:
@@ -147,6 +160,8 @@ class StudioExt:
 	def Open(self):
 		"""Start the server if needed and open the studio in its own window."""
 		self.ownerComp.par.Active = True
+		if self._portProblem:
+			self.checkPort()      # the other program may be gone by now
 		self.ownerComp.op('window').par.winopen.pulse()
 
 	def OpenInBrowser(self):
@@ -559,6 +574,8 @@ class StudioExt:
 
 	def receiveResponse(self, status, headers, data, connection):
 		"""From the Web Client DAT."""
+		if self._portChecked(connection):
+			return
 		if self._studioUpdate and self._studioUpdate.received(status, headers, data, connection):
 			return
 		if self._website and self._website.Received(status, headers, data, connection):
@@ -568,6 +585,8 @@ class StudioExt:
 
 	def endRequest(self, connection, reason=''):
 		"""From the Web Client DAT: a connection closed, with or without an answer."""
+		if self._portChecked(connection, reason or 'no answer'):
+			return
 		if self._studioUpdate and self._studioUpdate.ended(connection, reason):
 			return
 		if self._website and self._website.Ended(connection, reason):
@@ -712,6 +731,11 @@ class StudioExt:
 		if self._server.errors():
 			debug('TDXFam studio: the server did not start, try another Port.', self._server.errors())
 			return
+		if self._portProblem:
+			ui.status = self._portProblem
+			debug(self._portProblem)
+			self.checkPort()      # the other program may be gone by now: the next pulse then opens the page
+			return
 		webbrowser.open(self._address())
 
 	def _address(self, query=''):
@@ -721,6 +745,7 @@ class StudioExt:
 		"""Called when the server started. The webBrowser COMP reads `address` from storage."""
 		self.ownerComp.store('token', secrets.token_urlsafe(18))
 		self.ownerComp.store('address', self._address('?in=touchdesigner'))
+		run('args[0].ext.StudioExt.checkPort() if args[0].valid else None', self.ownerComp, delayFrames=5)
 
 	def endSession(self):
 		self.ownerComp.store('address', 'about:blank')
@@ -736,13 +761,91 @@ class StudioExt:
 		return local and secrets.compare_digest(str(token).encode(), self._token().encode())
 
 	def servePage(self, request, response):
-		found = request['uri'].split('?')[0] == '/'
+		path = request['uri'].split('?')[0]
+		found = path == '/'
 		response['statusCode'] = 200 if found else 404
 		response['statusReason'] = 'OK' if found else 'Not Found'
 		response['content-type'] = 'text/html; charset=utf-8'
 		response['cache-control'] = 'no-store'
 		response['data'] = self.ownerComp.op('page').text if found else ''
+		check = self._portCheck
+		if check and secrets.compare_digest(path.encode(), ('%s/%s' % (PORT_CHECK, check['word'])).encode()):
+			check['heard'] = True      # the question arrived here, so this port is the studio's own
 		return response
+
+	def checkPort(self):
+		"""
+		Ask the own port a question that only this studio can hear. When an answer comes back and the
+		question never arrived here, another program has the port. The answer comes later, through the
+		Web Client DAT: see _portChecked.
+		"""
+		server, client = self._server, self.ownerComp.op('webclient')
+		if server is None or client is None or not server.par.active.eval():
+			return
+		port, word = int(self.ownerComp.par.Port.eval()), secrets.token_urlsafe(12)
+		check = {'word': word, 'port': port, 'heard': False, 'connection': None}
+		self._portCheck = check      # before the request: its answer must find the question
+		try:
+			check['connection'] = client.request('http://127.0.0.1:%d%s/%s' % (port, PORT_CHECK, word), 'GET')
+		except Exception as e:
+			self._portCheck = None
+			debug('TDXFam studio: could not check port %d.' % port, e)
+
+	def _portChecked(self, connection, failure=''):
+		"""From the Web Client DAT: an answer, or a connection that closed. True if it was the port check."""
+		check = self._portCheck
+		if not check or check['connection'] != connection:
+			return False
+		self._portCheck = None
+		port = check['port']
+		if port != int(self.ownerComp.par.Port.eval()):
+			return True      # the port was changed meanwhile, and the server that started on the new one asks again
+		if check['heard']:
+			self._setPortProblem('')
+		elif failure:
+			self._setPortProblem('Nothing answers on port %d (%s): the server of the studio did not start. %s.'
+			                     % (port, failure, self._portAdvice(port)))
+		else:
+			self._setPortProblem('Port %d is used by another program, most likely another TouchDesigner project '
+			                     'that has TDXFam studio open. %s, or close the other program and pulse Open.'
+			                     % (port, self._portAdvice(port)))
+		return True
+
+	def _portAdvice(self, port):
+		free = self._freePort(port)
+		return 'Set Port on %s to a free port%s' % (self.ownerComp.path, ', for example %d' % free if free else '')
+
+	def _freePort(self, after):
+		"""The next port that nothing listens on, or None."""
+		for port in range(after + 1, after + 50):
+			probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+			try:
+				probe.bind(('127.0.0.1', port))
+				return port
+			except OSError:
+				continue
+			finally:
+				probe.close()
+		return None
+
+	def _setPortProblem(self, problem):
+		"""Show the problem on the panel and as an error on the COMP, or take both away again."""
+		studio, changed = self.ownerComp, problem != self._portProblem
+		self._portProblem = problem
+		if changed or not problem:
+			studio.clearScriptErrors(recurse=False, error=PORT_ERROR + '*')
+		if problem:
+			# The page itself cannot be served while the port is not the studio's own
+			page = ('<!doctype html><meta charset="utf-8"><title>TDXFam studio</title>'
+			        '<body style="margin:0;padding:28px;background:#111214;color:#d4d4d8;font:15px/1.6 system-ui,sans-serif">'
+			        '<p style="color:#fff;font-weight:600;margin:0 0 8px">TDXFam studio cannot use its port</p>'
+			        '<p style="margin:0;max-width:60em">%s</p></body>' % escape(problem))
+			studio.store('address', 'data:text/html;charset=utf-8,' + quote(page))
+			if changed:
+				studio.addScriptError(PORT_ERROR + ' problem. ' + problem)
+				debug('TDXFam studio: ' + problem)
+		elif str(studio.fetch('address', '', search=False)).startswith('data:'):
+			studio.store('address', self._address('?in=touchdesigner'))
 
 	def acceptClient(self, client, uri):
 		if self._isTrusted(client, uri.rsplit('token=', 1)[-1]):

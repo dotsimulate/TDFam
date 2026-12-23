@@ -8,6 +8,17 @@ includes `TDXFam_create`, `TDXFamRegistry`, `TDXFam_studio` and the linked
 Save changed suspects with Private Investigator in TD 2023, then save the
 project. Use a separate project copy for checks in newer builds.
 
+## Two projects with Studio open
+
+Studio serves its page on the **Port** of `TDXFam_studio`, 9988 unless you
+change it. Two open projects must not share it: TouchDesigner starts the
+second server without an error, and its page then reaches the first project.
+Studio checks for this each time its server starts. When another program
+answers on its port, the panel says so and names a free port, and the
+`TDXFam_studio` COMP shows an error. Set **Port** to the free port, or close
+the other project and pulse **Open**. A project saved as a copy of another
+keeps the same port, so give it its own.
+
 ## Studio About and updates
 
 Select the **About** parameter page on the `TDXFam_studio` COMP. It has the
