@@ -282,25 +282,6 @@ def test_extension_lifecycle():
     owner.valid = False
     studio.__delTD__()
 
-    # TD 2023 invokes neither onInitTD nor onPostInit. Both builds should
-    # schedule the same single setup call and skip a deleted target.
-    for name, cls_name, setup in (('engine', 'DawEngineExt', 'claimSingleton'),
-                                  ('track', 'TrackExt', 'hideEmptyTake')):
-        schedule = Mock()
-        env = dict(COMP=object, tdu=NS(Dependency=lambda value: value), run=schedule)
-        cls = runpy.run_path('examples/daw/src/' + name + '_ext.py', init_globals=env)[cls_name]
-        owner = NS(name=name, valid=True, op=lambda path: None, ext=NS(DawOp=Mock()))
-        instance = cls(owner)
-        if hasattr(instance, 'onInitTD'):
-            instance.onInitTD()
-        schedule.assert_called_once()
-        script, target = schedule.call_args.args
-        assert target is owner and schedule.call_args.kwargs == {'delayFrames': 3}
-        exec(script, dict(args=[target]))
-        target.valid = False
-        exec(script, dict(args=[target]))
-        getattr(owner.ext.DawOp, setup).assert_called_once_with()
-
 
 def test_menu():
     src = Path('install_scripts/OpFamRegistry/src')

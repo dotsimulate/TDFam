@@ -9,7 +9,7 @@ The registry carries its own main menu library for projects without Studio.
 It updates Studio's stock Family File to TDXFam_create.tox. Custom settings
 and the files in both palette folders are left alone.
 In 2023 wait for the Private Investigator message before saving the changed
-suspects and project. The DAW example is optional and has a separate migration.
+suspects and project. The DAW example is in the TDXDAW repository.
 """
 
 DRY_RUN = False

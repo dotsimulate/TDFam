@@ -324,20 +324,12 @@ callbacks DAT. The family also gets a right-click entry, and Drift a
 exec(open(project.folder + '/scripts/migrations/demo_family.py', encoding='utf-8').read())
 ```
 
-The [DAW example](../examples/daw/README.md) is optional and not part of the
-saved project. Build it with this line and wait for `ready: /DAW/DAW_FAM`.
-
-```python
-exec(open(project.folder + '/scripts/migrations/daw_example.py', encoding='utf-8').read())
-```
-
-The example detaches a copy of the development family in memory. It disables
-the copy's development overrides, file links and updater. Only the 2023 path
-writes the metronome operator file. After a change to the family code, run the
-script with `FRESH_FAMILY = True` to make the example again.
-The engine and track schedule their setup from `__init__` in both builds.
-Both [post-init callback names](https://forum.derivative.ca/t/extension-methods-onpostinit-oninittd/951312)
-first appeared in 2025.
+The DAW example family has a repository of its own, **TDXDAW**, with a
+TouchDesigner 2025 project file that holds the family. It is no longer built
+in this project. The files of `examples/daw` and the script that built the
+family from them, `scripts/migrations/daw_example.py`, are in the history of
+this repository up to the commit that removed them, and in the history of
+TDXDAW.
 
 ## Which registry owns /sys?
 

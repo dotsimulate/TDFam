@@ -31,6 +31,7 @@ TDFam is distributed as `.tox` files. Get the latest from the [`modules/release/
 
 ## Families created with TDFam
 
+- TDXDAW, by Dan Molnar / function.str: a small DAW made of TouchDesigner operators, with an engine, notes, synths, VST hosts, tracks and a mixer. It began as the example family `examples/daw` of this repository and now has a repository of its own, `TDXDAW`.
 - TODO: List families created with TDFam here, links, creators, etc
 
 ## TDFam Component
