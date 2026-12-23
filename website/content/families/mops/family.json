@@ -1,0 +1,101 @@
+{
+  "name": "MOPs",
+  "tab": "MOP",
+  "creator": {
+    "name": "Ilgın İçözü",
+    "url": "https://ilginicozu.com"
+  },
+  "tagline": "Modular synthesis that patches together like a Eurorack.",
+  "color": null,
+  "requires": {
+    "td": null,
+    "os": null
+  },
+  "access": {
+    "type": "paid",
+    "label": "Patreon",
+    "note": "Through the author's Patreon."
+  },
+  "links": {
+    "website": "https://ilginicozu.com/mops.html",
+    "docs": "https://ilginicozu.com/mops.html#docs",
+    "patreon": "https://www.patreon.com/cw/ilginicozu"
+  },
+  "tags": [
+    "audio",
+    "sequencing"
+  ],
+  "source_note": null,
+  "op_list_note": "The operators used in the lessons on its website. The documentation has the full list.",
+  "groups": [
+    {
+      "name": "Timing",
+      "ops": [
+        {
+          "label": "Clock",
+          "summary": "Keeps time with a steady pulse."
+        },
+        {
+          "label": "Step Sequencer",
+          "summary": "Moves one step per pulse and sends out a trigger and a value."
+        }
+      ]
+    },
+    {
+      "name": "Voices",
+      "ops": [
+        {
+          "label": "Oscillator",
+          "summary": "Makes the tone. Its pitch input follows the modular 1 volt per octave convention."
+        },
+        {
+          "label": "Kick",
+          "summary": "A drum voice: a short tone with a fast pitch drop."
+        },
+        {
+          "label": "Snare / Hat",
+          "summary": "Two drum voices in one operator."
+        }
+      ]
+    },
+    {
+      "name": "Shaping",
+      "ops": [
+        {
+          "label": "Simple Env",
+          "summary": "Turns a trigger into an attack and decay curve."
+        },
+        {
+          "label": "Amplitude",
+          "summary": "Sets the level of a sound from a control signal."
+        },
+        {
+          "label": "Lowpass Filter",
+          "summary": "Removes the frequencies above its cutoff."
+        },
+        {
+          "label": "Stereo Delay",
+          "summary": "Echoes locked to the tempo."
+        },
+        {
+          "label": "Sidechain",
+          "summary": "Ducks one sound each time another triggers."
+        }
+      ]
+    },
+    {
+      "name": "Output",
+      "ops": [
+        {
+          "label": "4ch Mixer",
+          "summary": "Mixes four audio inputs into one."
+        },
+        {
+          "label": "Audio Out",
+          "summary": "Ends the chain and plays it. Use one per patch."
+        }
+      ]
+    }
+  ],
+  "media": []
+}

@@ -1,0 +1,75 @@
+{
+  "name": "TDXFam",
+  "tagline": "Operator families for TouchDesigner",
+  "description": "Find operator families made by the TouchDesigner community, and build your own with TDXFam: a tab in the OP Create dialog, manifests, stubs and updates.",
+  "url": "https://tdxfam.dev",
+  "repo": "https://github.com/dotsimulate/TDFam",
+  "repo_label": "dotsimulate/TDXFam",
+  "docs": [
+    {
+      "title": "Use families",
+      "pages": [
+        {
+          "slug": "install-a-family",
+          "file": "guides/install-a-family.md"
+        },
+        {
+          "slug": "stubs-and-updates",
+          "file": "guides/stubs-and-updates.md"
+        }
+      ]
+    },
+    {
+      "title": "Build a family",
+      "pages": [
+        {
+          "slug": "first-family",
+          "file": "guides/first-family.md"
+        },
+        {
+          "slug": "operator-manifests",
+          "file": "guides/operator-manifests.md"
+        },
+        {
+          "slug": "ship-your-family",
+          "file": "guides/ship-your-family.md"
+        }
+      ]
+    },
+    {
+      "title": "Reference",
+      "pages": [
+        {
+          "slug": "concepts",
+          "repo_file": "docs/concepts.md",
+          "title": "Concepts",
+          "summary": "Architecture, operator sources, tags, stubs, config sync and the operator lifecycle."
+        },
+        {
+          "slug": "manifest-reference",
+          "repo_file": "docs/manifest-reference.md",
+          "title": "Manifest reference",
+          "summary": "Every field of OpInfo, ParRetain, StateRetain and Shortcuts, plus family info and external manifests."
+        },
+        {
+          "slug": "callbacks-and-api",
+          "repo_file": "docs/callbacks-and-api.md",
+          "title": "Callbacks and API",
+          "summary": "Public methods, lifecycle callbacks and the keys of their info dicts."
+        },
+        {
+          "slug": "config-reference",
+          "repo_file": "docs/config-reference.md",
+          "title": "Config reference",
+          "summary": "Config tables, family parameters, and JSON import and export."
+        },
+        {
+          "slug": "licensing",
+          "repo_file": "docs/licensing.md",
+          "title": "Licensing and attribution",
+          "summary": "What Apache-2.0 covers, what stays yours, and how to credit TDXFam."
+        }
+      ]
+    }
+  ]
+}

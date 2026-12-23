@@ -1,0 +1,18 @@
+{
+  "name": "tdxfam-website",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The TDXFam site: an index of operator families, plus guides and reference for building your own",
+  "type": "module",
+  "scripts": {
+    "build": "node tools/build-site.mjs",
+    "build:drafts": "node tools/build-site.mjs --drafts",
+    "serve": "node tools/serve.mjs",
+    "dev": "npm run build:drafts && npm run serve",
+    "test": "node --test tools/build.test.mjs"
+  },
+  "devDependencies": {
+    "highlight.js": "^11.12.0",
+    "markdown-it": "^14.1.0"
+  }
+}

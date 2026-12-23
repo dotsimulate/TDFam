@@ -1,0 +1,109 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
+  "trailingSlash": true,
+  "redirects": [
+    {
+      "source": "/new",
+      "destination": "/docs/first-family/",
+      "permanent": false
+    },
+    {
+      "source": "/new/",
+      "destination": "/docs/first-family/",
+      "permanent": false
+    },
+    {
+      "source": "/manifest",
+      "destination": "/docs/manifest-reference/",
+      "permanent": false
+    },
+    {
+      "source": "/manifest/",
+      "destination": "/docs/manifest-reference/",
+      "permanent": false
+    },
+    {
+      "source": "/install",
+      "destination": "/docs/install-a-family/",
+      "permanent": false
+    },
+    {
+      "source": "/install/",
+      "destination": "/docs/install-a-family/",
+      "permanent": false
+    },
+    {
+      "source": "/github",
+      "destination": "https://github.com/dotsimulate/TDFam",
+      "permanent": false
+    },
+    {
+      "source": "/github/",
+      "destination": "https://github.com/dotsimulate/TDFam",
+      "permanent": false
+    },
+    {
+      "source": "/issues",
+      "destination": "https://github.com/dotsimulate/TDFam/issues",
+      "permanent": false
+    },
+    {
+      "source": "/issues/",
+      "destination": "https://github.com/dotsimulate/TDFam/issues",
+      "permanent": false
+    },
+    {
+      "source": "/releases",
+      "destination": "https://github.com/dotsimulate/TDFam/releases",
+      "permanent": false
+    },
+    {
+      "source": "/releases/",
+      "destination": "https://github.com/dotsimulate/TDFam/releases",
+      "permanent": false
+    },
+    {
+      "source": "/latest",
+      "destination": "https://github.com/dotsimulate/TDFam/releases/latest",
+      "permanent": false
+    },
+    {
+      "source": "/latest/",
+      "destination": "https://github.com/dotsimulate/TDFam/releases/latest",
+      "permanent": false
+    },
+    {
+      "source": "/download/studio",
+      "destination": "https://github.com/dotsimulate/TDFam/releases/latest/download/TDXFam_studio.tox",
+      "permanent": false
+    },
+    {
+      "source": "/download/studio/",
+      "destination": "https://github.com/dotsimulate/TDFam/releases/latest/download/TDXFam_studio.tox",
+      "permanent": false
+    },
+    {
+      "source": "/download/create",
+      "destination": "https://github.com/dotsimulate/TDFam/releases/latest/download/TDXFam_create.tox",
+      "permanent": false
+    },
+    {
+      "source": "/download/create/",
+      "destination": "https://github.com/dotsimulate/TDFam/releases/latest/download/TDXFam_create.tox",
+      "permanent": false
+    },
+    {
+      "source": "/download/registry",
+      "destination": "https://github.com/dotsimulate/TDFam/releases/latest/download/TDXFamRegistry.tox",
+      "permanent": false
+    },
+    {
+      "source": "/download/registry/",
+      "destination": "https://github.com/dotsimulate/TDFam/releases/latest/download/TDXFamRegistry.tox",
+      "permanent": false
+    }
+  ]
+}
