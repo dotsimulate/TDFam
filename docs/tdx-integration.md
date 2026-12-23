@@ -371,7 +371,7 @@ and no shortcut. It points each incoming family at the real registry.
 
 The following results came from released family components in an isolated
 TD 2025.33070 project. The installed TDX build reported 1.0.1 then; it is
-1.1.0 now. For the two same-frame load orders the test used a temporary TDX
+2.0.0 now. For the two same-frame load orders the test used a temporary TDX
 version of 1.1.0 and TDFam 1.0.1. Both orders finished with both families on
 the same TDX registry.
 The 0.9 tests supplied each answer to the legacy version dialog in code.
@@ -389,6 +389,13 @@ Use **Keep Existing** in the old **Major Version Change** prompt. The
 developer-mode updater. Reinitializing the TDX family extension restored
 a single registry in the tested takeover and split cases. Check that the
 old installer will no longer force a replacement before retrying.
+
+TDX 2.0.0 meets the same prompt from its own installer when `/sys` holds a
+TDX registry with another major version. That is a 1.x development build,
+since no TDX 1.x has a release tag. Choose the answer that leaves 2.0.0 in
+place: **Update** when 2.0.0 is the incoming one, **Keep Existing** when a
+1.x family loads after it. Run `scripts/migrations/tdx_version.py` in a
+project with a 1.x build to end the prompt.
 
 ## Palette files
 

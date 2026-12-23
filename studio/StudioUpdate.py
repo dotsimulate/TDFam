@@ -6,7 +6,7 @@ import tempfile
 from urllib.parse import urlsplit
 
 
-VERSION = '1.1.0'
+VERSION = '2.0.0'
 ASSET = 'TDXFam_studio.tox'
 PROJECT_URL = 'https://github.com/dotsimulate/TDFam'
 CREATORS = (

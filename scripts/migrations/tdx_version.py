@@ -36,7 +36,7 @@ import re
 DRY_RUN = False
 SEARCH_ROOT = '/'        # narrow this if an anchor is found more than once
 
-VERSION = '1.1.0'        # TDXFamRegistry and TDXFam_create
+VERSION = '2.0.0'        # TDXFamRegistry and TDXFam_create
 
 TOPIC = 'tdx_version'
 FAMILY_FILE = 'install_scripts/OpFamExt.py'
