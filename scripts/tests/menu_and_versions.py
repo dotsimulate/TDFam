@@ -70,6 +70,41 @@ def test_enter():
     assert enter('4.5') == 2 and enter('0') == -1
 
 
+def test_swap():
+    """onPlaceOp can name another operator of the family in lookupName, and OP Create places that one."""
+    drawn = Table(('name', 'label', 'family', 'opType'), ('', '', '', ''), ('instrument', 'Instrument', 'FX', 'instrumentFX'))
+
+    def click(result, known=('instrument', 'instrumentFX', 'vst_host')):
+        made, placed, events = [], [], []
+        clone = object()
+
+        def hook(family, name, *args):
+            events.append(name)
+            return result if name == '_PlaceOp' else None
+
+        def manage(family, op_type, display_name):
+            made.append((family, op_type, display_name))
+            return clone if op_type in known else None
+
+        registry = NS(InstalledFams={'FX': NS()}, CallHook=hook, ext=NS(OpFamRegistryExt=NS(manageOpClone=manage)))
+        nodetable = NS(op={'node_detail': drawn}.get, panel=NS(rselect=0))
+        opcreate = NS(op={'nodetable': nodetable}.get, par=NS(winclose=NS(pulse=lambda: events.append('close'))))
+        pane = NS(placeOPs=lambda ops, **wires: placed.append(ops == [clone]))
+        env = dict(parent=NS(OPCREATE=opcreate), op=NS(FAMREGISTRY=registry), ui=NS(panes=NS(current=pane)))
+        runpy.run_path(str(REGISTRY / 'fam_panel_execute.py'), init_globals=env)['onValueChange'](1, -1)
+        return made, placed, events
+
+    same = [('FX', 'instrumentFX', 'instrument')], [True], ['_PlaceOp', 'close', '_PostPlaceOp']
+    assert click({'returnValue': True, 'lookupName': 'instrument'}) == same
+    assert click({'returnValue': True}) == same and click('nohook') == same and click(True) == same
+    assert click({'returnValue': True, 'lookupName': 'vst_host'}) == ([('FX', 'vst_host', 'vst_host')],) + same[1:]
+    # A name that the family does not have places nothing and closes the menu
+    assert click({'returnValue': True, 'lookupName': 'typo'}) == ([('FX', 'typo', 'typo')], [], ['_PlaceOp', 'close'])
+    # The other answers of the hook win over a changed name
+    assert click({'returnValue': None, 'lookupName': 'vst_host'}) == ([], [], ['_PlaceOp'])
+    assert click({'returnValue': False, 'lookupName': 'vst_host'}) == ([], [], ['_PlaceOp', 'close'])
+
+
 def test_unversioned():
     class Pars(dict):
         __getattr__ = dict.__getitem__

@@ -101,7 +101,7 @@ def onValueChange(panelValue, prev):
 
     # PlaceOp hook - returns dict with:
     #   returnValue: True = place, False = cancel+close, None = ActionOp
-    #   lookupName: possibly modified by callback
+    #   lookupName: the callback can change it to place another operator of the family
     #   'nohook' string if no hook method exists
 
     lookup_name = display_name.lower().replace(' ', '_')
@@ -122,7 +122,15 @@ def onValueChange(panelValue, prev):
     # Manage op clone before placement
     # Validates registry, acts on op name, color
     opType = table[target_index, 'opType'].val
+    swapped = result.get('lookupName') if isinstance(result, dict) else None
+    if isinstance(swapped, str) and swapped and swapped != lookup_name:
+        # onPlaceOp chose another operator of the family
+        opType = display_name = swapped
     clone = op.FAMREGISTRY.ext.OpFamRegistryExt.manageOpClone(family, opType, display_name)
+    if clone is None:
+        # The family has no such operator. manageOpClone has said so
+        parent.OPCREATE.par.winclose.pulse()
+        return
 
     # Place OP
     placed = ui.panes.current.placeOPs([clone],inputIndex=0,outputIndex=0)

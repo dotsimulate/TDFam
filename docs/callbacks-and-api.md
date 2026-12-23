@@ -137,7 +137,7 @@ Called before an operator is placed from the TAB menu or `PlaceOp()`.
 
 | Key | Type | Description |
 |-----|------|-------------|
-| `lookupName` | `str` | Operator lookup name. Modifiable. |
+| `lookupName` | `str` | Operator lookup name. Set it to the type of another operator of the family to place that one instead. A name the family does not have places nothing. |
 | `panelValue` | `int` or `None` | Panel click position, or `None` for programmatic placement. |
 
 Return values:

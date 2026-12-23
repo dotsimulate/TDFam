@@ -878,7 +878,10 @@ class OpFamRegistryExt:
 		result = self._PlaceOp(family_name, None, lookup_name)
 		if isinstance(result, dict):
 			should_place = result.get('returnValue', True)
-			lookup_name = result.get('lookupName', lookup_name)
+			swapped = result.get('lookupName', lookup_name)
+			if swapped != lookup_name:
+				# onPlaceOp chose another operator. Its name is also what a master without a manifest is stamped with
+				lookup_name = display_name = swapped
 		else:
 			should_place = True
 
