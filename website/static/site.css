@@ -69,6 +69,7 @@ code{font:.86em/1.5 var(--code);color:var(--paper)}
 .button{display:inline-flex;align-items:center;justify-content:center;min-height:42px;padding:8px 16px 9px;border-radius:var(--r);background:var(--raise-3);color:var(--paper);font-weight:600;font-size:16px;line-height:1.3;text-decoration:none;transition:background var(--quick),transform var(--quick)}
 .button:hover{background:#36373c}
 .button:active{transform:scale(.97)}
+.button.small{min-height:34px;padding:4px 12px 5px;font-size:15px}
 .button.primary{background:var(--a);color:var(--a-ink)}
 .button.primary:hover{background:color-mix(in oklab,var(--a) 78%,#fff)}
 .button[disabled]{opacity:.45;cursor:default}
@@ -117,7 +118,7 @@ input:is([type=text],[type=url],[type=email],[type=search]):hover,textarea:hover
 input::placeholder,textarea::placeholder{color:#8a8a8e;opacity:1}
 
 /* ---- page heads */
-.hero,.page-head{padding-top:clamp(40px,5.5vw,80px)}
+.hero,.page-head{padding-top:clamp(22px,2.3vw,34px)}
 .hero h1,.page-head h1,.fam-words h1{font-size:clamp(38px,4.5vw,62px);line-height:1.02;letter-spacing:-.028em;font-weight:600;text-wrap:balance}
 .lead{margin-top:14px;font-size:clamp(18px,1.4vw,20.5px);line-height:1.45;color:var(--ink);max-width:56ch}
 .page-head .actions{margin-top:22px}
@@ -153,7 +154,7 @@ input::placeholder,textarea::placeholder{color:#8a8a8e;opacity:1}
 .four dd{margin-top:8px;font-size:16px;line-height:1.55;color:var(--soft)}
 .four dd .more{display:flex;width:fit-content;margin-top:10px;font-size:16px}
 
-.make-in{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:32px clamp(32px,5vw,72px);align-items:start;padding-block:clamp(30px,4vw,52px);border-block:1px solid var(--line)}
+.make-in{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:32px clamp(32px,5vw,72px);align-items:center;padding-block:clamp(30px,4vw,52px);border-block:1px solid var(--line)}
 .make-words>p{margin-top:14px;color:var(--ink)}
 .make-words .actions{margin-top:22px}
 .steps{counter-reset:step}
@@ -163,6 +164,7 @@ input::placeholder,textarea::placeholder{color:#8a8a8e;opacity:1}
 .steps b{font-weight:600;font-size:17px}
 .steps span{font-size:15.5px;color:var(--soft)}
 .steps code{font-size:.9em}
+.studio-pic{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:8px;box-shadow:0 18px 50px #0007}
 .ask{display:flex;justify-content:space-between;align-items:center;gap:20px 40px;flex-wrap:wrap}
 
 /* ---- OP Create, drawn the way TouchDesigner draws it: tabs as tall as the
@@ -337,9 +339,15 @@ figcaption{margin-top:8px;font-size:15px;color:var(--soft)}
 /* ---- build */
 .page-head+section,.split,.manifest{margin-top:clamp(56px,6vw,88px)}
 .steps-wide{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0 clamp(20px,2.6vw,40px);margin-top:24px}
-.steps-wide li,.steps-wide li:first-child{grid-template-columns:minmax(0,1fr);padding:16px 0 0;border-bottom:0;border-top:1px solid var(--line)}
+.steps-wide li,.steps-wide li:first-child{grid-template-columns:minmax(0,1fr);align-content:start;padding:16px 0 0;border-bottom:0;border-top:1px solid var(--line)}
 .steps-wide li::before{grid-row:auto;margin-bottom:6px}
 .steps-wide span{margin-top:4px}
+.studio-in{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(0,1fr);gap:28px clamp(28px,4vw,60px);align-items:center;margin-top:clamp(30px,3.6vw,48px)}
+.studio-does li{padding:14px 0 15px;border-top:1px solid var(--line)}
+.studio-does li:first-child{border-top:0}
+.studio-does b{display:block;font-size:17px;font-weight:600}
+.studio-does span{display:block;margin-top:3px;font-size:15.5px;color:var(--soft)}
+.by-hand{margin-top:clamp(56px,6vw,88px)}
 .split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px clamp(40px,5vw,80px);align-items:start}
 .split>p{color:var(--ink)}
 .split pre{margin-top:18px;background:var(--raise)}
@@ -464,8 +472,14 @@ td,th{padding:10px 18px 11px 0;text-align:left;vertical-align:top;border-bottom:
 }
 
 /* ---- get listed: three steps on one page, the preview beside them */
+.list-head,.listing{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,360px);gap:32px clamp(32px,4.5vw,64px)}
+.list-head{align-items:end}
 .list-head .lead{max-width:62ch}
-.listing{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,360px);gap:32px clamp(32px,4.5vw,64px);align-items:start;margin-top:clamp(28px,3vw,40px)}
+.listing{align-items:start;margin-top:clamp(20px,2vw,28px)}
+/* Beside the heading, so nothing it says moves the form. */
+.from-studio{display:grid;gap:10px;justify-items:end}
+.from-studio p{justify-self:stretch;font-size:15px;line-height:1.4;color:var(--ink)}
+.from-studio p:empty{display:none}
 .step-tabs{display:flex;gap:1px;padding:5px;background:#1e1f23;border:1px solid #45464c;border-radius:4px 4px 0 0}
 .step-tabs button{flex:1;display:flex;align-items:center;justify-content:center;gap:8px;min-height:38px;padding:0 12px;background:color-mix(in oklab,var(--a) 22%,#1c1d20);color:var(--tab-ink);font-size:16px;font-weight:500;white-space:nowrap;text-shadow:0 1px 2px #0008;transition:background 120ms linear}
 .step-tabs button:hover{background:color-mix(in oklab,var(--a) 36%,#1c1d20)}
@@ -549,11 +563,13 @@ textarea.mono{line-height:1.5}
 }
 @media(max-width:900px){
   .bar-in{grid-template-columns:auto minmax(0,1fr) auto;justify-content:stretch}
-  .hero-words,.make-in,.split,.family-top,.lost{grid-template-columns:minmax(0,1fr)}
+  .hero-words,.make-in,.studio-in,.split,.family-top,.lost{grid-template-columns:minmax(0,1fr)}
   .fam-head{grid-template-columns:minmax(0,1fr)}
   .fam-node{max-width:420px}
   .lost>.node{max-width:320px}
-  .listing{grid-template-columns:minmax(0,1fr)}
+  .list-head,.listing{grid-template-columns:minmax(0,1fr)}
+  .list-head{gap:14px}
+  .from-studio{justify-items:start}
   .list-side{position:static;order:-1}
   .list-preview{display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 24px;align-items:start}
   .list-preview>.list-label:nth-of-type(2){grid-column:2;grid-row:1}

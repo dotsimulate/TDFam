@@ -5,7 +5,7 @@
 import { glow, parseColor } from './color.js';
 import { draw } from './elastic.js';
 import { setAccent } from './accent.js';
-import { listingIssue, issueLink } from './listing-data.js';
+import { fromStudio, listingIssue, issueLink, parseOps } from './listing-data.js';
 
 const BLANK = '#4d4d4d';
 const MESSAGES = {
@@ -70,12 +70,13 @@ export default function listing(form) {
   // ---- the draft: kept as you type, until you start over
   let saved = null;
   try { saved = JSON.parse(localStorage.getItem(KEY)); } catch { /* none */ }
+  let pasted = saved?.pasted || ''; // which listing from the Studio the draft started with
   const savedLine = $('[data-saved]', form);
   let timer = 0;
   const keep = () => {
     clearTimeout(timer);
     timer = setTimeout(() => {
-      try { localStorage.setItem(KEY, JSON.stringify({ data: values(), step: at })); savedLine.textContent = 'Saved in this browser.'; } catch { savedLine.textContent = "This browser isn't keeping a draft."; }
+      try { localStorage.setItem(KEY, JSON.stringify({ data: values(), step: at, pasted })); savedLine.textContent = 'Saved in this browser.'; } catch { savedLine.textContent = "This browser isn't keeping a draft."; }
     }, 250);
   };
   $('[data-start-over]', form).addEventListener('click', () => {
@@ -84,6 +85,8 @@ export default function listing(form) {
     fill(fresh());
     showErrors({});
     status.textContent = '';
+    pasted = '';
+    tell('');
     savedLine.textContent = 'Started over.';
     go(0);
     paint();
@@ -169,6 +172,70 @@ export default function listing(form) {
     }
   });
 
+  // ---- a listing copied in the Studio: by itself at /get-listed/studio/, by button, or Ctrl+V anywhere
+  const studioStatus = $('[data-studio-status]'), studioButton = $('[data-from-studio]');
+  /** `asks` makes the button stand out, for when the next step is theirs. */
+  const tell = (text, asks = false) => { studioStatus.textContent = text; studioButton.classList.toggle('primary', asks); };
+  const stamp = (text) => { let h = 5381; for (const c of text.trim()) h = (h * 33 + c.codePointAt(0)) >>> 0; return h.toString(36); };
+  const labelOf = (name) => $(`label[for="f-${name}"]`, form)?.textContent.trim().toLowerCase();
+  function take(clipboard) {
+    const data = fromStudio(clipboard);
+    if (!data) return false;
+    if (data.tags) {
+      const kinds = $$('[name=tags]').map((el) => el.value), same = (a, b) => a.toLowerCase() === b.toLowerCase();
+      const tags = data.tags;
+      data.tags = kinds.filter((k) => tags.some((t) => same(t, k)));
+      data.tags_other = tags.filter((t) => !kinds.some((k) => same(t, k))).join(', ');
+    }
+    fill(data);
+    showErrors({});
+    paint();
+    pasted = stamp(clipboard);
+    keep();
+    go(0);
+    const count = parseOps(data.ops).reduce((n, g) => n + g.ops.length, 0);
+    const left = Object.keys(check(form)).filter((name) => name !== 'built_with').map(labelOf);
+    tell(`Filled in ${data.tab || 'your family'}${count ? ` with ${count} operator${count === 1 ? '' : 's'}` : ''}. `
+      + (left.length ? `Still needed: ${left.join(', ')}.` : 'Look it over, then send it from the last step.'));
+    const page = !listed && known.find((k) => k.tab === data.tab);
+    if (page) {
+      // Same tab, so perhaps the same family. Their draft goes along to the update form.
+      const update = Object.assign(document.createElement('button'), { type: 'button', className: 'linkish', textContent: `Update ${page.title} instead` });
+      update.addEventListener('click', () => {
+        try { localStorage.setItem(`tdxfam-listing:${page.slug}`, JSON.stringify({ data: { ...values(), update: page.slug }, step: 0 })); } catch { /* they can paste again there */ }
+        location.href = `/get-listed/?family=${page.slug}`;
+      });
+      studioStatus.append(` ${page.title} is already listed. `, update);
+    }
+    return true;
+  }
+  const clipboard = async () => { try { return await navigator.clipboard.readText(); } catch { return null; } };
+  const paste = /Mac|iP(hone|ad)/.test(navigator.platform) ? 'Cmd+V' : 'Ctrl+V';
+  studioButton.addEventListener('click', async (e) => {
+    if (e.ctrlKey || e.metaKey || e.shiftKey) return; // a new tab: the link does the same there
+    e.preventDefault();
+    const text = await clipboard();
+    if (text === null) tell(`Your browser keeps the clipboard to itself. Press ${paste} instead.`);
+    else if (!take(text)) tell("That isn't a listing. In the Studio, open Settings, then Website, and press Copy listing.");
+  });
+  document.addEventListener('paste', (e) => { if (take(e.clipboardData?.getData('text') || '')) e.preventDefault(); });
+
+  /** At /get-listed/studio/ the clipboard fills the form without asking for anything, where the
+   *  browser allows that. Until it has, coming back to the page tries again. */
+  async function fromClipboard() {
+    const state = await navigator.permissions?.query({ name: 'clipboard-read' }).then((p) => p.state, () => '');
+    if (state === 'prompt') tell(`Allow the clipboard to fill in the form, or press ${paste}.`);
+    const text = await clipboard();
+    // Already in this draft, perhaps with changes since. Only the button or Ctrl+V does it over.
+    if (text && pasted === stamp(text)) tell('');
+    else if (text && take(text)) { /* it said so */ }
+    else {
+      if (text === null) tell(`Press ${paste} to fill in the form.`, true);
+      else tell('No listing on your clipboard yet. In the Studio, press Copy listing, then come back here.');
+      window.addEventListener('focus', fromClipboard, { once: true });
+    }
+  }
+
   // ---- color: the swatch and the text agree
   pick.addEventListener('input', () => { f.color.value = pick.value; f.color.dispatchEvent(new Event('input', { bubbles: true })); });
   f.color.addEventListener('input', () => { const hex = parseColor(f.color.value); if (hex) pick.value = hex; });
@@ -204,4 +271,5 @@ export default function listing(form) {
   if (listed) f.update.value = listed.slug;
   go(saved?.step || 0);
   paint();
+  if (form.dataset.listing === 'studio' && !listed) fromClipboard();
 }

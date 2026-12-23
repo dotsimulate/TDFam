@@ -20,6 +20,7 @@ The build fails on a broken internal link or anchor, missing media, media withou
 | OP Create preview | Only the families, without TouchDesigner's built-in tabs. Each family gets a tab in its color; its operators come from the nonempty groups in `family.json`. A family with no listed operators shows a note instead. The dialog is drawn on the home page by `static/js/op-create.js`. |
 | Categories | A family's `tags`. A tag shared by two or more families becomes a filter on `/families/` and a checkbox on the listing form; the rest are still searchable. |
 | Docs menu, repo link | `content/site.json` |
+| Addresses that never change, and where they lead | `content/links.json` |
 | Guides | `content/guides/*.md` |
 | Reference docs | the repo's own `../docs/*.md`, read at build time |
 | Page structure and copy | `tools/pages.mjs` |
@@ -57,6 +58,12 @@ The first local image, or the poster of the first local video, fills the family'
 
 Videos need a still `poster`, which is what the node shows. A `youtube` item takes an `id` and `alt`, appears only in the gallery and loads on click. Run `npm run build` after changing files. Check the node on `/` and the full page at `/families/<slug>/`.
 
+## Links that never change
+
+`content/links.json` lists the addresses that the Studio, the registry, posts and other READMEs can rely on: `/get-listed/studio/`, `/download/studio`, `/issues` and so on. Components stay in people's projects for years, so they should link to one of these and never to GitHub directly. When something moves, change `to` here. The site's own address is `url` in `site.json`. The Studio reads it from the **Website** field of the GitHub repo, and uses `https://tdxfam.dev` while that is empty, so change both when the site moves.
+
+The build turns the list into `dist/_redirects` (Netlify, Cloudflare Pages and the local preview) and into `redirects` in `vercel.json`, which you commit. It fails when an address hides a page or leads to a page that doesn't exist. `{repo}` is the repo in `site.json`, so renaming the repo is one change. The `/download/` links work from the first TDXFam release on, because the files have new names.
+
 ## The TDXFam rename
 
 The site says TDXFam everywhere. The repo docs still say TDFam, so the build renames them as it reads them (`renameProduct` in `tools/markdown.mjs`). Once the repo is renamed that step does nothing. Links go to `github.com/dotsimulate/TDFam`, which works now and redirects after the rename.
@@ -65,7 +72,9 @@ Publish the site only after the first TDXFam release. Until then the guides name
 
 ## The listing form
 
-`/get-listed/` is one page in three steps: the family, where to get it, and send. It asks for what `family.json` needs: name, tab, tab color, a line, links, access, requirements, media links and, optionally, operator names (`Group:` on its own line starts a group). The color field takes a hex code or the three 0 to 1 values of a Color parameter. A preview of the family's tab and node follows what is typed, and the page takes on that color. What is typed is kept in the browser's local storage until Start over. `?family=<slug>` fills the form from that family's page and sends it as an update.
+`/get-listed/` is one page in three steps: the family, where to get it, and send. It asks for what `family.json` needs: name, tab, tab color, a line, links, access, requirements, media links and, optionally, operator names (`Group:` on its own line starts a group, `Name: summary` adds a summary). The color field takes a hex code or the three 0 to 1 values of a Color parameter. A preview of the family's tab and node follows what is typed, and the page takes on that color. What is typed is kept in the browser's local storage until Start over. `?family=<slug>` fills the form from that family's page and sends it as an update.
+
+**Paste from Studio** fills the whole form with what Copy listing puts on the clipboard in the TDXFam Studio (Settings, then Website, or the Release page). Ctrl+V anywhere on the page does the same. `/get-listed/studio/` is the same form at an address for the Studio to open: it reads the clipboard by itself. Chrome and Edge ask for permission once; a browser that doesn't allow it shows Press Ctrl+V. A listing already in the draft isn't pasted over later edits. The text is `family.json` with a `tdxfam_listing` version in it, written by `studio/ui/src/listing.ts` and read by `fromStudio` in `static/js/listing-data.js`, so change the two together. Pasting never empties a field. A tab that is already listed gets an offer to update that page instead.
 
 There is no server part. Send opens a new GitHub issue on the creator's own account, titled `Listing: <name>` or `Listing update: <name>`, with a summary table, the about text, media links and a `family.json` draft for `content/families/<slug>/`. The first line of the body is a `<!-- tdxfam-listing new|update <slug> -->` marker, for automation. A listing too long for a link (about 7,600 characters) is copied to the clipboard and the issue opens with a note to paste it. Creators need a GitHub account.
 

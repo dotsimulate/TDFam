@@ -2,9 +2,10 @@ import test from 'node:test';
 import { build, docPage, familyPage, home, listing } from './pages.mjs';
 import assert from 'node:assert/strict';
 import { renameProduct, rewriteDocLinks, slugify, createMarkdown } from './markdown.mjs';
-import { draftFamily, parseOps, listingIssue, issueLink, tagsOf, LINK_LIMIT } from '../static/js/listing-data.js';
+import { draftFamily, fromStudio, parseOps, listingIssue, issueLink, tagsOf, LINK_LIMIT } from '../static/js/listing-data.js';
 import { glow, rgb, parseColor, vivid } from '../static/js/color.js';
 import { canDraw, letter, pathData } from '../static/js/glyphs.js';
+import { linkProblems, loadLinks, redirectsFile, vercelRedirects } from './links.mjs';
 
 test('rename covers component names and leaves URLs alone', () => {
   assert.equal(renameProduct('TDFam uses TDFam_create and TDFamRegistry'), 'TDXFam uses TDXFam_create and TDXFamRegistry');
@@ -50,6 +51,29 @@ test('a listing becomes a family.json draft, operators grouped', () => {
   assert.deepEqual(draft.tags, []);
 });
 
+test('a listing from the Studio fills the form, and ends up as the same family.json', () => {
+  const copied = {
+    tdxfam_listing: 1, name: 'Noise Lab', tab: 'NLAB', color: '#7fd1ff', tagline: 'Noise for TOPs.', about: 'One.\n\nTwo.',
+    creator: { name: 'Z', url: 'https://z.dev' }, requires: { td: 'TouchDesigner 2023.12370 or newer', os: 'Windows and macOS' }, access: { type: 'mixed' },
+    links: { website: 'https://x.dev', patreon: 'https://patreon.com/x' }, tags: ['TOP', 'noise'],
+    groups: [{ name: 'Generators', ops: [{ label: 'Noise Gen', summary: 'Makes noise: lots of it.' }, { label: 'Ramp' }] }, { name: 'Filters', ops: [{ label: 'Blur' }] }],
+  };
+  const data = fromStudio(JSON.stringify(copied));
+  assert.equal(data.ops, 'Generators:\nNoise Gen: Makes noise: lots of it.\nRamp\nFilters:\nBlur');
+  assert.equal(data.access, 'Free and paid');
+  const draft = draftFamily(data);
+  for (const key of ['name', 'tab', 'color', 'tagline', 'creator', 'requires', 'links', 'tags', 'groups']) assert.deepEqual(draft[key], copied[key], key);
+  const { body } = listingIssue(data);
+  assert.match(body, /\{ "label": "Noise Gen", "summary": "Makes noise: lots of it\." \}/);
+  assert.deepEqual(JSON.parse(body.match(/```json\n([\s\S]+?)\n```/)[1]), draft);
+});
+
+test('only a listing from the Studio is taken, and it never empties a field', () => {
+  for (const other of ['', 'Noise', '{}', 'null', '[1]', '{"name":"Noise"}', '{"tdxfam_listing":']) assert.equal(fromStudio(other), null, other);
+  assert.deepEqual(fromStudio('{"tdxfam_listing":1,"tab":"NLAB","name":"NLAB","links":{"docs":""},"groups":[]}'), { tab: 'NLAB' });
+  assert.deepEqual(fromStudio('{"tdxfam_listing":1,"tab":5,"tags":"x","groups":[null,{"ops":[null,{"label":"A: b:"}]}],"creator":null,"access":null}'), { ops: 'Operators:\nOperators:\nA b' });
+});
+
 test('categories ticked and typed become the draft tags, each once', () => {
   assert.deepEqual(tagsOf({ tags: ['audio', 'TOP'], tags_other: ' Shaders, Audio,, generative ' }), ['audio', 'TOP', 'Shaders', 'generative']);
   const data = { ...good, tags: ['3D'], tags_other: 'volumes' };
@@ -69,6 +93,37 @@ test('the form offers the categories the Families page filters by', () => {
   assert.match(html, /name="tags_other"/);
   const known = JSON.parse(html.match(/<script type="application\/json" data-known>(.+?)<\/script>/)[1]);
   assert.deepEqual([known[0].tags, known[0].tags_other], [['audio', 'TOP'], 'rare']);
+});
+
+test('the Studio address is the same form, and stays out of search', () => {
+  const ctx = { families: [], site: { name: 'TDXFam', repo: 'https://github.com/example/repo' } };
+  const plain = listing(ctx), studio = listing(ctx, { studio: true });
+  const fields = (html) => [...html.matchAll(/ name="([a-z_]+)"/g)].map((m) => m[1]).filter((n) => n !== 'robots');
+  assert.deepEqual(fields(studio), fields(plain));
+  assert.match(studio, /data-listing="studio"/);
+  assert.match(studio, /noindex/);
+  assert.doesNotMatch(plain, /noindex|data-listing="studio"/);
+  assert.match(plain, /href="\/get-listed\/studio\/"[^>]*>Paste from Studio</);
+});
+
+test('links that never change follow the repo and reach both hosts', () => {
+  const links = loadLinks(process.cwd(), { repo: 'https://github.com/example/new-name' });
+  const studio = links.find((l) => l.from === '/download/studio');
+  assert.equal(studio.to, 'https://github.com/example/new-name/releases/latest/download/TDXFam_studio.tox');
+  assert.ok(redirectsFile(links).includes(`/download/studio ${studio.to} 302\n`));
+  assert.doesNotMatch(redirectsFile(links), /get-listed/);
+  assert.deepEqual(vercelRedirects([studio]).map((r) => r.source), ['/download/studio', '/download/studio/']);
+});
+
+test('a link that is doubled, hides a page or leads nowhere stops the build', () => {
+  const has = (at) => ['/docs/', '/families/'].includes(at);
+  const of = (...links) => linkProblems(links.map((l) => ({ what: 'x', ...l })), has);
+  assert.deepEqual(of({ from: '/docs/' }, { from: '/new', to: '/docs/' }, { from: '/gh', to: 'https://example.org' }), []);
+  assert.match(of({ from: '/new', to: '/docs/' }, { from: '/new', to: '/docs/' })[0], /twice/);
+  assert.match(of({ from: '/gone/' })[0], /no page/);
+  assert.match(of({ from: '/docs', to: '/families/' })[0], /hides a page/);
+  assert.match(of({ from: '/new', to: '/gone/' })[0], /leads nowhere/);
+  assert.match(of({ from: '/gh', to: '{repo}/issues' })[0], /leads nowhere/);
 });
 
 test('the issue reads well and its draft parses back to the same family', () => {
@@ -163,6 +218,19 @@ test('Build explains the steps without asking for a folder', () => {
   const html = build({ families: [], site: { name: 'TDXFam', repo: 'https://example.org' } });
   assert.doesNotMatch(html, /webkitdirectory|data-maker|Choose a folder/);
   assert.match(html, /<table>/);
+  // The Studio first, then the same by hand
+  assert.ok(html.indexOf('TDXFam_studio.tox') > 0 && html.indexOf('TDXFam_studio.tox') < html.indexOf('TDXFam_create.tox'));
+});
+
+test('home and Build offer the Studio as the download, and describe its picture', () => {
+  const { home: front } = samplePages([]);
+  for (const html of [front, build({ families: [], site: { name: 'TDXFam', repo: 'https://example.org' } })]) {
+    assert.match(html, /<a class="button primary" href="\/download\/studio">/);
+    const [picture] = html.match(/<img class="studio-pic"[^>]*>/);
+    assert.match(picture, /alt="[^"]{20,}"/);
+    assert.match(picture, /width="1760" height="1466"/);
+  }
+  assert.ok(loadLinks(process.cwd(), { repo: 'https://example.org' }).some((l) => l.from === '/download/studio'));
 });
 
 test('home shows OP Create in the page and the stubs guide keeps its own interactive example', () => {

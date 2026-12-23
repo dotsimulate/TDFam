@@ -7,7 +7,7 @@ export const ACCESS = { Free: ['free', 'Free'], Paid: ['paid', 'Paid'], 'Free an
 
 export const slugOf = (name) => String(name || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'family';
 
-/** "Group:" on its own line starts a group; every other line is an operator. */
+/** "Group:" on its own line starts a group; every other line is an operator, with a summary after "Name: ". */
 export function parseOps(text) {
   const groups = [];
   let group = null;
@@ -16,9 +16,37 @@ export function parseOps(text) {
     if (!line) continue;
     if (line.endsWith(':')) { group = { name: line.slice(0, -1).trim(), ops: [] }; groups.push(group); continue; }
     if (!group) { group = { name: 'Operators', ops: [] }; groups.push(group); }
-    group.ops.push({ label: line.slice(0, 60) });
+    const [, label, summary] = /^(.+?):\s+(.+)$/.exec(line) || [, line];
+    group.ops.push({ label: label.slice(0, 60), ...(summary ? { summary: summary.slice(0, 300) } : {}) });
   }
   return groups.filter((g) => g.ops.length);
+}
+
+const text = (v) => (typeof v === 'string' ? v.trim() : '');
+const list = (v) => (Array.isArray(v) ? v : []);
+// What parseOps reads back: one line, and no colon where it would end or split a name.
+const oneLine = (v) => text(v).replace(/\s+/g, ' ').replace(/:$/, '');
+const opLine = (op) => [oneLine(op?.label).replace(/:\s/g, ' '), oneLine(op?.summary)].filter(Boolean).join(': ');
+
+/**
+ * What Copy listing in the TDXFam Studio puts on the clipboard (studio/ui/src/listing.ts in
+ * the repo), as the fields of the form. Only what it has, so it never empties a field.
+ * Null for any other text.
+ */
+export function fromStudio(clipboard) {
+  let d = null;
+  try { d = JSON.parse(clipboard); } catch { /* something else */ }
+  if (!d || typeof d !== 'object' || !d.tdxfam_listing) return null;
+  const links = d.links || {}, access = Object.entries(ACCESS).find(([, [type]]) => type === d.access?.type);
+  const fields = {
+    tab: text(d.tab), family: text(d.name) === text(d.tab) ? '' : text(d.name), color: text(d.color), tagline: text(d.tagline), about: text(d.about),
+    tags: list(d.tags).map(text).filter(Boolean),
+    ops: list(d.groups).flatMap((g) => [`${oneLine(g?.name) || 'Operators'}:`, ...list(g?.ops).map(opLine).filter(Boolean)]).join('\n'),
+    website: text(links.website), docs: text(links.docs), support: text(links.patreon) || text(links.store), source: text(links.source), video: text(links.video),
+    access: access ? access[0] : '', td: text(d.requires?.td), os: text(d.requires?.os),
+    creator: text(d.creator?.name), creator_url: text(d.creator?.url),
+  };
+  return Object.fromEntries(Object.entries(fields).filter(([, v]) => v.length));
 }
 
 /** The categories ticked, then any typed in, each once whatever its case. */
@@ -48,7 +76,8 @@ export function draftFamily(d) {
 }
 
 // One operator per line keeps a long list short enough for an issue link.
-const familyJson = (f) => JSON.stringify(f, null, 2).replace(/\{\s+"label": ("(?:[^"\\]|\\.)*")\s+\}/g, '{ "label": $1 }');
+const familyJson = (f) => JSON.stringify(f, null, 2)
+  .replace(/\{\s+"label": ("(?:[^"\\]|\\.)*")(?:,\s+"summary": ("(?:[^"\\]|\\.)*"))?\s+\}/g, (_, label, summary) => `{ "label": ${label}${summary ? `, "summary": ${summary}` : ''} }`);
 
 const quote = (text) => String(text).split(/\r?\n/).map((l) => `> ${l}`).join('\n');
 

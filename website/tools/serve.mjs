@@ -1,4 +1,4 @@
-// Local preview of dist/.
+// Local preview of dist/, with the redirects a host would do.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -10,6 +10,9 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 
 
 http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
+  const rules = path.join(DIST, '_redirects');
+  const rule = fs.existsSync(rules) && fs.readFileSync(rules, 'utf8').split('\n').map((l) => l.split(' ')).find(([from]) => from && from === url.pathname.replace(/\/$/, ''));
+  if (rule) { res.writeHead(Number(rule[2]), { Location: rule[1] }); return res.end(); }
   let file = path.normalize(path.join(DIST, decodeURIComponent(url.pathname)));
   if (!file.startsWith(DIST)) { res.statusCode = 403; return res.end(); }
   if (fs.existsSync(file) && fs.statSync(file).isDirectory()) file = path.join(file, 'index.html');

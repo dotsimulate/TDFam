@@ -1,23 +1,37 @@
 ---
 title: Build your first family
-summary: From a folder of .tox files to your own tab in the OP Create dialog.
+summary: From a few components to your own tab in the OP Create dialog.
 ---
 
-You need TouchDesigner 2023 or newer and one or more operators saved as COMPs or `.tox` files. If you have a folder of tools you keep dragging into projects, start with that.
+You need TouchDesigner 2023 or newer and one or more COMPs you keep reusing.
 
-## 1. Add TDXFam
+## In the Studio
 
-Download `TDXFam_create.tox` from the [latest release](https://github.com/dotsimulate/TDFam/releases/latest) and drag it into a project. This component is your family. One component makes one family, and the shared registry is already inside it.
+1. Download [TDXFam_studio.tox](/download/studio), drag it into a project and press `Open` on it.
+2. Under **New family**, set the name on your tab, its color and a version. Choose **Embedded** to ship one `.tox`, or **Files in a folder** to keep a `.tox` per operator. **Review package** shows what will be made, and **Create and install** makes it.
+3. Select a COMP in the network editor and press **Add operator**. The Studio asks for a name, what survives an update, and help for its parameters. The COMP stays where it is.
+4. Press `Tab` in a network. Your family has its own tab, and its operators place like any others.
+5. Under **Operators**, fill in what is left to do, such as summaries and search words. Under **Settings → Groups**, arrange the tab.
 
-## 2. Name it
+When it is ready, **Release** checks the family and writes the files you send out. [Ship your family](/docs/ship-your-family/) has the rest.
+
+## By hand
+
+The Studio works with the same parameters and files you can set yourself. If you have a folder of `.tox` files, this is quick too.
+
+### 1. Add TDXFam
+
+Download [TDXFam_create.tox](/download/create) and drag it into a project. This component is your family. One component makes one family, and the shared registry is already inside it.
+
+### 2. Name it
 
 On the **Family** page, set:
 
 - `Family`: the name on your tab. Keep it short.
 - The family color, used in the menu and on placed operators.
-- `Version`: for example `0.1.0`. Operators without a version of their own use this one.
+- `Version`: for example `0.1.0`. Operators have versions of their own, and one without counts as `0.0.0`.
 
-## 3. Point it at your operators
+### 3. Point it at your operators
 
 Operators can live in two places, and you can use both.
 
@@ -36,11 +50,11 @@ my_operators/
 
 A folder is easier while you are working on operators, because each one is a separate file. Embedding gives your users a single `.tox` to install. If the same operator is in both, the higher version is used.
 
-## 4. Give the operators manifests
+### 4. Give the operators manifests
 
 Pulse `Ensuremanifests`. Each embedded operator gets a manifest with its identity filled in: type, label and version. You can add a group, a description and search words later. For files in a folder, you write the manifest yourself as a JSON file. [Operator manifests](/docs/operator-manifests/) covers both.
 
-## 5. Install
+### 5. Install
 
 Turn on `Install`, then press `Tab` in a network. Your family has its own tab, and its operators place like any others.
 

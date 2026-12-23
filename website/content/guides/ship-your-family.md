@@ -33,7 +33,11 @@ Please add a visible credit in your docs, readme or About panel:
 
 ## Get listed
 
-[List your family](/get-listed/) on this site. It gets its own page, a tab in the OP Create dialog on the front page, and a place in search. The listing is sent as a GitHub issue, so you need a GitHub account. Have these ready:
+[List your family](/get-listed/) on this site. It gets its own page, a tab in the OP Create dialog on the front page, and a place in search. The listing is sent as a GitHub issue, so you need a GitHub account.
+
+The Studio can fill in the form for you. Open **Settings → Website**, add your credit and links, save, and press **Copy listing**, then **Open the website**. The [form from the Studio](/get-listed/studio/) fills itself in from what you copied. If your browser asks to see the clipboard, allow it, or press Ctrl+V. Look it over and add your pictures there.
+
+Without the Studio, have these ready:
 
 - the family's name, the short name on its tab, and its color
 - a one-line description

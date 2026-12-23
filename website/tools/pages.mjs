@@ -93,7 +93,7 @@ function accentScript(families = [], own) {
   return `<script>${js.replace(/</g, '\\u003c')}</script>`;
 }
 
-function layout({ site, families, title, description, url, page, body, accent }) {
+function layout({ site, families, title, description, url, page, body, accent, unlisted = false }) {
   const full = url === '/' ? `${site.name}: ${site.tagline}` : `${title}, ${site.name}`;
   return `<!doctype html>
 <html lang="en">
@@ -106,7 +106,7 @@ ${accentScript(families, accent)}
 <meta property="og:title" content="${esc(full)}">
 <meta property="og:description" content="${esc(description || site.description)}">
 <meta property="og:type" content="website">${site.url ? `\n<meta property="og:image" content="${esc(site.url)}/share.jpg">\n<meta name="twitter:card" content="summary_large_image">` : ''}
-<meta name="theme-color" content="#111214">
+<meta name="theme-color" content="#111214">${unlisted ? '\n<meta name="robots" content="noindex">' : ''}
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="/fonts/familjen-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/site.css">
@@ -196,6 +196,16 @@ function opCreate({ families }) {
 </div>`;
 }
 
+/** The Studio, on the home page and at the top of Build. */
+const STUDIO = '<a class="button primary" href="/download/studio">Download the Studio</a>';
+const studioPicture = '<img class="studio-pic" src="/studio.webp" width="1760" height="1466" loading="lazy" decoding="async" alt="TDXFam Studio arranging a family: a preview of its tab in the OP Create dialog, and below it the groups with their operators">';
+const studioSteps = `<ol class="steps steps-wide">
+    <li><b>Drop in <code>TDXFam_studio.tox</code></b><span>Press <code>Open</code> on it.</span></li>
+    <li><b>Name your family</b><span>Pick a color, and whether its operators are files or embedded. The Studio makes it and installs it.</span></li>
+    <li><b>Add your operators</b><span>Select a COMP and press Add operator. It keeps its values and gets a manifest.</span></li>
+    <li><b>Release it</b><span>The Studio checks the family and packs the .tox you send out.</span></li>
+  </ol>`;
+
 // ---- pages
 
 export function home(ctx) {
@@ -232,16 +242,12 @@ export function home(ctx) {
 
 <section class="make wrap" aria-labelledby="make-title"><div class="make-in">
   <div class="make-words">
-    <div class="say"><h2 id="make-title">Have a folder of .tox files you keep reusing?</h2></div>
-    <p>That is most of a family already. Point ${site.name} at the folder, give it a name and a color, and turn on Install. It is free and open source, and your operators keep whatever license you choose.</p>
-    <p class="actions"><a class="button primary" href="/docs/first-family/">Build your first family</a> <a class="button" href="/build/">See how it works</a></p>
+    <div class="say"><h2 id="make-title">Make a family in the Studio.</h2></div>
+    <p>Have .tox files you keep reusing? That is most of a family already. ${site.name} Studio runs inside TouchDesigner and does the rest: it makes the family, writes the manifests, shows your tab while you arrange it, and packs the release.</p>
+    <p>It is free and open source, and your operators keep whatever license you choose.</p>
+    <p class="actions">${STUDIO} <a class="button" href="/build/">See how it works</a></p>
   </div>
-  <ol class="steps">
-    <li><b>Drop in <code>TDXFam_create.tox</code></b><span>One component makes one family.</span></li>
-    <li><b>Name it and pick a color</b><span>That is the tab people will see.</span></li>
-    <li><b>Point <code>Opfolder</code> at your folder</b><span>Subfolders become groups in the menu.</span></li>
-    <li><b>Turn on <code>Install</code> and press Tab</b><span>Your family is in the dialog.</span></li>
-  </ol>
+  ${studioPicture}
 </div></section>
 
 <section class="ask wrap" aria-labelledby="ask-title">
@@ -337,11 +343,25 @@ export function build(ctx) {
 <header class="page-head wrap">
   <h1>Build your own</h1>
   <p class="lead">Turn the .tox files you keep reusing into a family: your own tab in the OP Create dialog, with search, stubs and updates.</p>
-  <p class="actions"><a class="button primary" href="/docs/first-family/">Build your first family</a> ${ext(`${site.repo}/releases/latest`, 'Download the latest release', 'button')}</p>
+  <p class="actions">${STUDIO} <a class="button" href="/docs/first-family/">Build your first family</a></p>
 </header>
 
-<section class="wrap" aria-labelledby="start">
-  <div class="say"><h2 id="start">In TouchDesigner.</h2> <p>Four steps from a folder to a tab.</p></div>
+<section class="studio wrap" aria-labelledby="studio">
+  <div class="say"><h2 id="studio">In the Studio.</h2> <p>It runs inside TouchDesigner and takes you from a COMP to a release.</p></div>
+  ${studioSteps}
+  <div class="studio-in">
+    ${studioPicture}
+    <ul class="studio-does">
+      <li><b>See your tab while you work</b><span>Drag groups and operators around in a preview of the OP Create dialog.</span></li>
+      <li><b>Know what is left to do</b><span>Each operator shows whether it still needs a summary, search words or help.</span></li>
+      <li><b>Open families you already have</b><span>Choose one and keep working on it there. Families made with version 1.0.1 and earlier work too.</span></li>
+      <li><b>Get listed</b><span>It fills in <a href="/get-listed/">the form on this site</a> from your family.</span></li>
+    </ul>
+  </div>
+</section>
+
+<section class="by-hand wrap" aria-labelledby="start">
+  <div class="say"><h2 id="start">Or by hand.</h2> <p>The same works with parameters and files, starting from <a href="/download/create">TDXFam_create.tox</a>.</p></div>
   <ol class="steps steps-wide">
     <li><b>Drop in <code>TDXFam_create.tox</code></b><span>One component makes one family, and the shared registry is already inside it.</span></li>
     <li><b>Name it</b><span>On the Family page, set the name on your tab, its color and a version.</span></li>
@@ -424,7 +444,8 @@ ${toc.length > 2 ? `<nav class="docs-toc" aria-label="On this page" data-toc><p>
 // sent as a GitHub issue with a family.json draft in it (js/listing-data.js).
 const ACCESS = { free: 'Free', paid: 'Paid', mixed: 'Free and paid', contact: 'On request' };
 
-export function listing(ctx) {
+/** `studio` is the same form at its own address: it fills itself in from the clipboard. */
+export function listing(ctx, { studio = false } = {}) {
   const { site, families } = ctx;
   const kinds = categories(families), isKind = (t) => kinds.includes(t);
   // Hints sit under their input, so inputs side by side line up whatever the hint's length.
@@ -446,15 +467,17 @@ export function listing(ctx) {
   const STEPS = [['family', 'The family'], ['links', 'Links'], ['send', 'Send']];
   const nav = (i) => `<div class="step-nav">${i ? '<button type="button" class="button" data-back>Back</button>' : ''}${i < STEPS.length - 1 ? `<button type="button" class="button primary" data-next>Next: ${STEPS[i + 1][1]}</button>` : `<button class="button primary" type="submit" data-send>Send on GitHub ${ARROW}</button>`}</div>`;
   const panel = (i, inner) => `<section class="step" role="tabpanel" id="step-${STEPS[i][0]}" aria-labelledby="tab-${STEPS[i][0]}"${i ? ' hidden' : ''}>${inner}${nav(i)}</section>`;
-  return layout({ ...ctx, url: '/get-listed/', title: 'List your family', description: 'Get your TDXFam operator family listed: its own page, its tab in the OP Create dialog, and a place in search.', page: 'listing',
+  return layout({ ...ctx, url: studio ? '/get-listed/studio/' : '/get-listed/', unlisted: studio, title: 'List your family', description: 'Get your TDXFam operator family listed: its own page, its tab in the OP Create dialog, and a place in search.', page: 'listing',
     body: `
 <header class="page-head wrap list-head">
-  <h1 data-list-title>List your family</h1>
-  <p class="lead" data-list-lead>Built with ${site.name}, free or paid? It gets its own page, a tab in the OP Create dialog on the front page, and a place in search.</p>
+  <div><h1 data-list-title>List your family</h1>
+  <p class="lead" data-list-lead>Built with ${site.name}, free or paid? It gets its own page, a tab in the OP Create dialog on the front page, and a place in search.</p></div>
+  <div class="from-studio"><p data-studio-status role="status"></p>
+    <a class="button small" href="/get-listed/studio/" data-from-studio title="Press Copy listing in the ${site.name} Studio first. This fills in the whole form.">Paste from Studio</a></div>
 </header>
 
 <div class="listing wrap">
-<form class="list-form" data-listing data-issues="${esc(site.repo)}/issues/new" novalidate>
+<form class="list-form" data-listing${studio ? '="studio"' : ''} data-issues="${esc(site.repo)}/issues/new" novalidate>
   <input type="hidden" name="update">
   <div class="step-tabs" role="tablist" aria-label="Steps">${each(STEPS, ([id, label], i) => `<button type="button" role="tab" id="tab-${id}" aria-controls="step-${id}" aria-selected="${i === 0}"${i ? ' tabindex="-1"' : ''}><span class="num">${i + 1}</span> ${label}</button>`)}</div>
 
@@ -475,7 +498,7 @@ export function listing(ctx) {
   })}
     <div class="pair">
       ${field('about', 'About it', { area: true, rows: 5, max: 1500, hint: 'A paragraph or two for your page.' })}
-      ${field('ops', 'Operator names', { area: true, rows: 5, max: 4000, cls: 'mono', placeholder: 'Generators:\nNoise Gen\nColor Ramp\nFilters:\nBlur', hint: '<span data-ops-hint>One per line. A line ending in a colon starts a group.</span>' })}
+      ${field('ops', 'Operator names', { area: true, rows: 5, max: 20000, cls: 'mono', placeholder: 'Generators:\nNoise Gen\nColor Ramp\nFilters:\nBlur', hint: '<span data-ops-hint>One per line. A line ending in a colon starts a group. <code>Blur: What it does</code> adds a summary.</span>' })}
     </div>`)}
 
   ${panel(1, `
