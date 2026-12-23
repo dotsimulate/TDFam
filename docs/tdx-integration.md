@@ -356,6 +356,15 @@ is already there.
 exec(open(project.folder + '/scripts/migrations/dev_family.py', encoding='utf-8').read())
 ```
 
+To see which migration scripts a project still needs, run the check. It runs
+every script in `scripts/migrations/` as a dry run, changes nothing, and
+prints one line per script: `DONE`, `TO DO` with what the script would still
+change, or `STOP` with the reason. The last line names the script to run next.
+
+```python
+exec(open(project.folder + '/scripts/migrations/check.py', encoding='utf-8').read())
+```
+
 The DAW example family has a repository of its own, **TDXDAW**, with a
 TouchDesigner 2025 project file that holds the family. It is no longer built
 in this project. The files of `examples/daw` and the script that built the
