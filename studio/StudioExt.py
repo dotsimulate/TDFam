@@ -1321,11 +1321,28 @@ class StudioExt:
 	def _onCopyMessage(self, client, message):
 		ui.clipboard = message['text']
 
-	def _onListMessage(self, client, message):
-		"""The form of the website that reads what Copy listing put on the clipboard."""
+	def _openWebsite(self, path):
 		if self._website is None:
 			self._website = self.ownerComp.op('FamilySource').module.Website(self.ownerComp)
-		self._website.Open('/get-listed/studio/')
+		self._website.Open(path)
+
+	def _onListMessage(self, client, message):
+		"""The form of the website that reads what Copy listing put on the clipboard."""
+		self._openWebsite('/get-listed/studio/')
+
+	def _onVisitMessage(self, client, message):
+		"""A link of the About page. The page names the link, never an address."""
+		update, to = self.ownerComp.op('StudioUpdate').module, message['to']
+		if to == 'website':
+			self._openWebsite('/')
+		elif to == 'docs':
+			self._openWebsite('/docs/')
+		elif to == 'github':
+			ui.viewFile(update.PROJECT_URL)
+		elif to in range(len(update.CREATORS)):
+			ui.viewFile(update.CREATORS[to][1])
+		else:
+			raise self._module.EditRefused('The About page has no link %s.' % to)
 
 	def _onUndoMessage(self, client, message):
 		changes, self._lastChanges = self._lastChanges, None
@@ -1413,7 +1430,7 @@ class StudioExt:
 		target = self.ownerComp.par.Family.eval()
 		snap = {'type': 'snap', 'families': [], 'choices': [], 'family': '', 'path': '', 'package': '',
 		        'target': target.path if target else '', 'legacy': False, 'version': '', 'problem': '', 'fix': None,
-		        'warning': '', 'groups': [], 'operators': [], 'build': app.build,
+		        'warning': '', 'groups': [], 'operators': [], 'build': app.build, 'about': self._about(),
 		        'platform': 'windows' if os.name == 'nt' else 'mac'}
 		try:
 			known = self._layout.catalog()
@@ -1461,6 +1478,11 @@ class StudioExt:
 		             'warning': self._placementWarning(store), 'groups': store.Groups(rows), 'version': str(store.family.par.Version.eval())})
 		return snap
 
+	def _about(self):
+		version, update = self.ownerComp.par['Version'], self.ownerComp.op('StudioUpdate')
+		return {'version': str(version.eval()) if version is not None else '',
+		        'creators': [name for name, _ in update.module.CREATORS] if update else []}
+
 	def _placementWarning(self, store):
 		for comp in (store.package, store.family, store.ext.operators_comp):
 			if comp and self.ownerComp.path.startswith(comp.path.rstrip('/') + '/'):
@@ -1488,7 +1510,7 @@ class StudioExt:
 		return self._studioUpdate
 
 	def _onAboutPulse(self, par):
-		ui.viewFile(self.ownerComp.op('StudioUpdate').module.PROJECT_URL)
+		self._openWebsite('/')
 
 	def _onLicensePulse(self, par):
 		self.ownerComp.op('LICENSE').openViewer()
