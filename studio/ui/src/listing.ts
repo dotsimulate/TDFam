@@ -4,7 +4,7 @@
 // when a change would make the form read it wrong.
 import { parseColor } from './color';
 import { buildMenu, type Layout } from './opCreate';
-import type { FamilyConfig, Listing, Snap } from './studio';
+import type { FamilyConfig, Listing, Platform, Snap } from './studio';
 
 /** What TouchDesigner can't know, in the order of the website's form. Kept in family_info.listing. */
 export const LISTING: [keyof Listing, string, string][] = [
@@ -24,6 +24,17 @@ export const ACCESS = [['', 'Not set'], ['free', 'Free'], ['paid', 'Paid'], ['mi
 export const SYSTEMS = [['', 'Not set'], ['Windows and macOS', 'Windows and macOS'], ['Windows', 'Windows'], ['macOS', 'macOS']];
 
 interface Family extends Layout { values: { Family: string }; color: string; info: FamilyConfig['family_info'] }
+
+/** The one platform left by the family's own flags (Compatibility tab), or nothing. Both on is the default and no claim. */
+export const runsOn = (info: FamilyConfig['family_info']) => {
+  const on = (key: Platform) => Number(info.os_compatible?.[key] ?? 1) === 1;
+  return on('windows') === on('mac') ? '' : on('windows') ? 'Windows' : 'macOS';
+};
+/** Choices for Runs on. Not set follows the family's own flags. */
+export const systemsOf = (info: FamilyConfig['family_info']) => {
+  const own = runsOn(info);
+  return own ? SYSTEMS.map(([value, label]) => [value, value ? label : own + ', from Compatibility']) : SYSTEMS;
+};
 
 const PATREON = /^https?:\/\/([\w-]+\.)*patreon\.com\//i;
 const line = (text = '') => text.replace(/\s+/g, ' ').trim();
@@ -55,7 +66,7 @@ export function listingOf(snap: Pick<Snap, 'operators' | 'platform' | 'build'>, 
     tab,
     ...filled({ tagline: line(info.summary), color: parseColor(family.color), about: text('about') }),
     creator: filled({ name: line(own.creator), url: text('creator_url') }),
-    requires: filled({ td: snap.build && `TouchDesigner ${snap.build} or newer`, os: text('os') }),
+    requires: filled({ td: snap.build && `TouchDesigner ${snap.build} or newer`, os: text('os') || runsOn(info) }),
     access: filled({ type: text('access') }),
     links: filled({ website: text('website'), docs: (info.doc_url ?? '').trim(), [PATREON.test(shop) ? 'patreon' : 'store']: shop,
       source: text('source'), video: text('video') }),

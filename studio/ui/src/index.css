@@ -228,6 +228,8 @@ tr:hover .cell:enabled { border-color: #34353a; }
 .title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; margin-bottom: 18px; }
 .form { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 12px 18px; max-width: 760px; }
 .form .name { padding-top: 7px; color: var(--paper); font-weight: 500; }
+.runs-on { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; }
+.form .runs-on { padding-top: 7px; }
 .field { width: 100%; }
 .form .gap::placeholder { color: #8a8a8e; }
 

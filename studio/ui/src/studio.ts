@@ -2,6 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { bridgeClipboard, pasteText } from './touchdesigner';
 
 export type Field = 'label' | 'group' | 'summary' | 'words' | 'link';
+export type Platform = 'windows' | 'mac';
+/** `os_compatible` of a family_info or an OpInfo. A platform that is left out is on. */
+export type Platforms = Partial<Record<Platform, number>>;
 
 export interface FileStatus {
   state: 'unknown' | 'same' | 'changed' | 'error';
@@ -21,6 +24,9 @@ export interface Operator {
   summary: string;
   words: string;
   link: string;
+  /** '1' or '0', the operator's own OpInfo.os_compatible. Both are on until one is turned off. */
+  windows: string;
+  mac: string;
   version: string;
   /** null: the parameters are inside a .tox file and were not read */
   help: { written: number; total: number } | null;
@@ -304,7 +310,8 @@ export type Listing = Partial<Record<'creator' | 'creator_url' | 'website' | 'ac
 
 export interface Compatibility { windows: number; mac: number; exclude: number }
 export interface FamilyConfig {
-  family_info: { summary?: string; doc_url?: string; support_url?: string; PopMenu?: MenuEntry[]; listing?: Listing };
+  family_info: { summary?: string; doc_url?: string; support_url?: string; PopMenu?: MenuEntry[]; listing?: Listing;
+    os_compatible?: Platforms };
   settings: Record<string, string>;
   tables: {
     group_mapping: Record<string, string[]>;
@@ -388,7 +395,7 @@ export interface Snap {
 }
 
 export type Edit = { id: string; value: string; expected: string } & (
-  | { field: Field }
+  | { field: Field | Platform }
   | { field: 'help'; parameter: string }
   | { field: 'kept'; child: string; parameter: string }
 );

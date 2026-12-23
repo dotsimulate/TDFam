@@ -17,6 +17,26 @@ REGISTRY_NAME = 'TDXFamRegistry'
 LEGACY_REGISTRY_NAME = 'TDFamRegistry'
 STAND_IN_TAG = 'LegacyCompatibility'
 
+PLATFORMS = ('windows', 'mac')
+
+
+def platform_flags(*sources):
+	"""
+	Windows and Mac flags combined: a platform is on unless one of the sources turns it off.
+
+	sources: `os_compatible` objects of an OpInfo or a family_info, or a row of the
+	os_incompatible table. Each can be missing, and can leave a platform out, which means on.
+
+	Returns {'windows': 0 or 1, 'mac': 0 or 1}.
+	"""
+	flags = dict.fromkeys(PLATFORMS, 1)
+	for source in sources:
+		if isinstance(source, dict):
+			for name in PLATFORMS:
+				if source.get(name, 1) in (0, '0'):
+					flags[name] = 0
+	return flags
+
 
 def claim_shortcut(registry):
 	"""Make registry op.FAMREGISTRY, or raise.

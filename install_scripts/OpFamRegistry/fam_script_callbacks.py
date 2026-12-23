@@ -119,13 +119,14 @@ def cook(scriptOp):
             group_table = config_owner.op('group_mapping') or installer.op('group_mapping')
 
             # Set up OS compatibility and exclude table
+            import platform
+            current_os = 'windows' if platform.system().lower() == 'windows' else 'mac'
+            # The family's own flags (family_info) and each operator's (OpInfo). The table can turn a platform off too.
+            family_os, own_os = registry.FileManager.GetOsCompatible(currFamily)
             os_table = config_owner.op('os_incompatible') or installer.op('os_incompatible')
             os_values = {}
             exclude_values = {}
             if os_table:
-                import platform
-                current_os = platform.system().lower()
-
                 # Use column 1 for Windows, column 2 for Mac, column 3 for exclude
                 os_col_index = 1 if current_os == 'windows' else 2
 
@@ -187,6 +188,9 @@ def cook(scriptOp):
                     isFilter = bool(_manifest_is_filter)
 
                 os_compat = os_values.get(normalized_type, '1')
+                own_type = str(familyOps[i, 'opType']).lower()[:-len(currFamily)]
+                if not own_os.get(own_type, family_os)[current_os]:
+                    os_compat = '0'
 
                 if has_groups:
                     group_name = group_index.get(type.lower()) or group_index.get(normalized_type)

@@ -4,7 +4,7 @@ import { Copies } from './Copies';
 import { FileLamp } from './FileLamp';
 import { OperatorManifest, type ManifestState } from './OperatorManifest';
 import { RenameType } from './RenameType';
-import type { Layout } from './opCreate';
+import { PLATFORMS, type Layout } from './opCreate';
 import { Select } from './Select';
 import { Status } from './Status';
 import type { Field, Kept, Operator, Parameter, Studio } from './studio';
@@ -218,6 +218,13 @@ export function OperatorPage({ studio, operator: o, onBack, onStep, tab: chosen,
         </span>}
         {field('words', 'Search words', 'Words people might type to find it, separated by commas')}
         {field('link', 'Documentation', 'Web address that Documentation in the operator menu opens')}
+        <span className="name">Runs on</span>
+        <div className="runs-on">
+          {PLATFORMS.map(([key, label]) => <label key={key}><input type="checkbox" aria-label={'Runs on ' + label} checked={o[key] !== '0'}
+            disabled={!!o.locked || link !== 'open'}
+            onChange={e => edit([{ id: o.id, field: key, value: e.target.checked ? '1' : '0', expected: o[key] === '0' ? '0' : '1' }])} /> {label}</label>)}
+          <span className="dim">Off disables it in OP Create on that platform.</span>
+        </div>
       </div>
       {!o.locked && <p className="note">Saved {o.storedIn}.{o.file && <> The operator is <span className="mono">{o.file}</span>.</>}</p>}
       </div>

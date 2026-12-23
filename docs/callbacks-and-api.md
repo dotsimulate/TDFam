@@ -42,6 +42,8 @@ The dict is keyed by operator type. Values include:
 
 Manifest values are merged with config-table data. `OpInfo.op_group` takes priority over `group_mapping`; external folder categories are used as a fallback group for file-based operators.
 
+`os_compatible` is the result for the operator: `windows` or `mac` is `0` when the family (`family_info.os_compatible`), the operator (`OpInfo.os_compatible`) or its row in `os_incompatible` turns the platform off. `exclude` comes from the table row.
+
 ### `GetOpSource(lookup_name: str) -> tuple | None`
 
 Return the source for a specific operator: `("embedded", op)`, `("file", path)`, or `None`. Lookup uses manifest `op_type` when present, then filename/name fallbacks.

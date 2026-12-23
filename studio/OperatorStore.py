@@ -24,6 +24,10 @@ FIELDS = {
 	'words': 'search_words',
 	'link': 'doc_url',
 }
+# Page fields '1' or '0' -> the platforms in OpInfo.os_compatible. Both are on until one is turned
+# off, and the key is only kept while one is off.
+PLATFORMS = ('windows', 'mac')
+OS_KEY = 'os_compatible'
 # Clearing these removes the key, which brings the value the registry derives back
 DERIVED = ('label', 'group')
 # What the author of a new operator is asked for
@@ -59,6 +63,9 @@ def parse_manifest(text, where):
 
 def shown(field, info):
 	"""The value of a field as the page shows it."""
+	if field in PLATFORMS:
+		flags = info.get(OS_KEY)
+		return '0' if isinstance(flags, dict) and flags.get(field, 1) in (0, '0') else '1'
 	value = info.get(FIELDS[field])
 	if isinstance(value, (list, tuple)):
 		return ', '.join(str(v) for v in value)
@@ -66,6 +73,16 @@ def shown(field, info):
 
 
 def set_field(info, field, value):
+	if field in PLATFORMS:
+		if value not in ('0', '1'):
+			raise EditRefused('Use 1 or 0 for %s.' % field)
+		flags = dict(info[OS_KEY]) if isinstance(info.get(OS_KEY), dict) else {}
+		flags.update({name: int(value if name == field else shown(name, info)) for name in PLATFORMS})
+		if all(flags.values()):
+			info.pop(OS_KEY, None)
+		else:
+			info[OS_KEY] = flags
+		return
 	key = FIELDS[field]
 	if not value and (field in DERIVED or key not in info):
 		info.pop(key, None)
@@ -368,7 +385,7 @@ class OperatorStore:
 	def _row(self, row_id, op_type, info, locked):
 		row = {'id': row_id, 'type': op_type, 'locked': locked, 'file': '', 'help': None,
 		       'problems': [], 'details': []}
-		row.update({field: shown(field, info) for field in FIELDS})
+		row.update({field: shown(field, info) for field in (*FIELDS, *PLATFORMS)})
 		return row
 
 	def _add_metadata_problems(self, row, broken):
@@ -431,7 +448,7 @@ class OperatorStore:
 				expect(retain.Kept(child, edit['parameter']), edit['expected'], edit['parameter'])
 				retain.Set(child, edit['parameter'], value)
 				continue
-			if field not in FIELDS:
+			if field not in FIELDS and field not in PLATFORMS:
 				raise EditRefused('Unknown field %s.' % field)
 			if row_id not in targets:
 				targets[row_id] = self._target(row_id)
