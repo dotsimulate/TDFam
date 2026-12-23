@@ -301,6 +301,19 @@ To check the 2023 fallback, reinitialize the Studio extension and wait five
 frames. A single `/ui/dialogs/mainmenu/TDXFamStudio_button` should point to
 the Studio's `menubar/button` with its visibility set by **Menu Bar Button**.
 
+The **Demo** family of the example project was made in Studio: a package
+with one generator, Drift, and two effects, Glow and Tint. A script adds
+what shows more of a family. Trail has a feedback loop and a shortcut that
+resets it. Blend has two inputs and a menu parameter. `<Demo Chain>` is a
+menu entry that places all of them wired, through `onPlaceOp` in the
+callbacks DAT. The family also gets a right-click entry, and Drift a
+`ParRetain` rule for an operator inside it. Run this line and wait for
+`ready: /Demo/Demo_FAM`. It skips what is already there.
+
+```python
+exec(open(project.folder + '/scripts/migrations/demo_family.py', encoding='utf-8').read())
+```
+
 The [DAW example](../examples/daw/README.md) is optional and not part of the
 saved project. Build it with this line and wait for `ready: /DAW/DAW_FAM`.
 
