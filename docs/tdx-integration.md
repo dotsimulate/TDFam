@@ -324,6 +324,25 @@ callbacks DAT. The family also gets a right-click entry, and Drift a
 exec(open(project.folder + '/scripts/migrations/demo_family.py', encoding='utf-8').read())
 ```
 
+The template itself, `TDXFam_create`, is installed in the dev project as the
+**DEV** family, so that there is always something known to place while
+working on the framework. It has two generators, Spot and Gradient, and four
+effects, Pixelate, Edges, Shift and Mask. Their parameters cover Float, Int,
+Toggle, Menu, RGB and XY. The masters are in `custom_operators` and the
+settings in `TDXFam_Info`, both beside the template, so the release is the
+same as before: its release script still resets the name and unlinks both.
+The line below sets this up. With `REMOVE_OLD = True` at the top of the
+script it first deletes the masters the template had before and clears its
+Operator Folder; copies that are already placed stay. At the end it puts the
+three tiles in a row and a note, `dev_family_note`, around them that says
+what they are; if something stands in the way of the note, the row is moved
+to the nearest free place. Wait for `ready: /TDXFam_create`. It skips what
+is already there.
+
+```python
+exec(open(project.folder + '/scripts/migrations/dev_family.py', encoding='utf-8').read())
+```
+
 The DAW example family has a repository of its own, **TDXDAW**, with a
 TouchDesigner 2025 project file that holds the family. It is no longer built
 in this project. The files of `examples/daw` and the script that built the
