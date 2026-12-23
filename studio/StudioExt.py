@@ -42,6 +42,8 @@ RELEASE_FOLDER = 'releases'      # offered when the Release Folder is empty
 REMOVED = '.removed'
 PORT_CHECK = '/port-check'       # what the studio asks its own port, see checkPort
 PORT_ERROR = 'TDXFam studio: port'      # how the error on the COMP starts, to clear only that one
+AWAIT_FRAMES = 30                # between two looks at a family that waits for its registry
+AWAIT_CHECKS = 240               # then the page keeps its message until it is refreshed
 
 
 def on_remove_undo(is_undo, info):
@@ -85,6 +87,7 @@ class StudioExt:
 		self._fileDigests, self._firstSeen = {}, {}
 		self._portCheck = None        # the question to the own port that waits for its answer, see checkPort
 		self._portProblem = ''        # why the page cannot be reached on this port
+		self._awaited = None          # [family path, checks left] while the page shows that a family waits
 		run('args[0].ext.StudioExt.ensureMenuButton() if args[0].valid else None', ownerComp, delayFrames=5)
 		# A problem found before this code was loaded again is still on the panel
 		run('args[0].ext.StudioExt.checkPort() if args[0].valid else None', ownerComp, delayFrames=30)
@@ -131,6 +134,27 @@ class StudioExt:
 	def _familyFor(self, comp, known=None):
 		return self._layout.resolve(comp, self._module.EditRefused, known)
 
+	def _awaitInstall(self, family):
+		"""A family installs after the page asked, at project start for one. Look again for a while."""
+		if getattr(self, '_awaited', None) is None:
+			self._awaited = [family.path, AWAIT_CHECKS]
+			run('args[0].ext.StudioExt.sendWhenInstalled() if args[0].valid else None', self.ownerComp,
+			    delayFrames=AWAIT_FRAMES)
+
+	def sendWhenInstalled(self):
+		"""Send the page its state once the family it waits for is installed. Gives up after AWAIT_CHECKS."""
+		awaited, self._awaited = getattr(self, '_awaited', None), None
+		if not awaited:
+			return
+		path, left = awaited
+		entry = self._layout.catalog().get(path)
+		if entry and entry['installed']:
+			self._broadcast(self._snapshot())
+		elif left > 1:
+			self._awaited = [path, left - 1]
+			run('args[0].ext.StudioExt.sendWhenInstalled() if args[0].valid else None', self.ownerComp,
+			    delayFrames=AWAIT_FRAMES)
+
 	def _store(self, family=None, known=None):
 		"""Direct editing uses the registry that owns this family, regardless of template generation."""
 		refused = self._module.EditRefused
@@ -147,6 +171,7 @@ class StudioExt:
 		item = known.get(family.path)
 		if not item or not item['installed']:
 			if family.par.Install.eval():
+				self._awaitInstall(family)
 				raise refused('%s is waiting for its registry. Check its installation and refresh Studio.' % family.path)
 			raise refused('%s is not installed.' % family.path,
 			              {'type': 'install', 'path': family.path, 'label': 'Install %s' % family.par.Family.eval()})

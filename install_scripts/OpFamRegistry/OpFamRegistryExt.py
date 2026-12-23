@@ -197,7 +197,11 @@ class OpFamRegistryExt:
 		if their_version is None:
 			return False  # We have a version, they don't - replace them
 
-		# Check for major version difference
+		# An older registry never replaces a newer one, so there is nothing to ask.
+		if their_version[0] > our_version[0]:
+			return True
+
+		# A newer major version replaces the other registry only after the user agrees.
 		if our_version[0] != their_version[0]:
 			our_str = '.'.join(str(x) for x in our_version)
 			their_str = '.'.join(str(x) for x in their_version)

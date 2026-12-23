@@ -36,7 +36,8 @@ def _check_migrations():
 	folder = project.folder + '/scripts/migrations'
 	# The order the scripts are run in. A script that is not listed is checked too, after these.
 	order = ('enforce_op_colors', 'package_comp', 'family_studio', 'dev_studio', 'studio_authoring',
-	         'studio_rename', 'studio_about', 'tdx_version', 'studio_note', 'demo_family', 'dev_family')
+	         'studio_rename', 'studio_about', 'tdx_version', 'studio_note', 'demo_family', 'demo_template',
+	         'dev_family')
 	# The Studio scripts print their plan as a dict. These are the keys that hold work to do.
 	plan_keys = ('add', 'reload', 'about', 'create', 'addPulse', 'checkOnLoad')
 	switch = re.compile(r'^DRY_RUN = (True|False)\b', re.M)

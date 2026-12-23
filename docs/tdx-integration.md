@@ -337,6 +337,20 @@ callbacks DAT. The family also gets a right-click entry, and Drift a
 exec(open(project.folder + '/scripts/migrations/demo_family.py', encoding='utf-8').read())
 ```
 
+Demo holds its own copy of the template and of the registry, as every family
+of a user does. That copy is not linked to the files in `install_scripts`, so
+it stays as it was while the development family moves on. The line below
+copies the text of every DAT of the template that differs into Demo, and then
+sets the package and registry version of Demo to those of the development
+family. The settings of the family, and a `default_callbacks` DAT that was
+edited, are left alone. It stops when the template has an operator that Demo
+does not have. Run it again after a change to `install_scripts`; the check
+below says `TO DO` when Demo is behind.
+
+```python
+exec(open(project.folder + '/scripts/migrations/demo_template.py', encoding='utf-8').read())
+```
+
 The template itself, `TDXFam_create`, is installed in the dev project as the
 **DEV** family, so that there is always something known to place while
 working on the framework. It has two generators, Spot and Gradient, and four
@@ -377,7 +391,10 @@ TDXDAW.
 
 In the normal case only `/sys/TDXFamRegistry` holds `op.FAMREGISTRY`.
 `/sys/TDFamRegistry` is a compatibility component with version `1.99.99`
-and no shortcut. It points each incoming family at the real registry.
+and no shortcut. It points each incoming family at the real registry. It is
+placed beside the registry and not docked to it: destroying an operator
+destroys what is docked to it, and the compatibility component has to stay
+when a registry is replaced.
 
 The following results came from released family components in an isolated
 TD 2025.33070 project. The installed TDX build reported 1.0.1 then; it is
@@ -400,12 +417,17 @@ developer-mode updater. Reinitializing the TDX family extension restored
 a single registry in the tested takeover and split cases. Check that the
 old installer will no longer force a replacement before retrying.
 
-TDX 2.0.0 meets the same prompt from its own installer when `/sys` holds a
-TDX registry with another major version. That is a 1.x development build,
-since no TDX 1.x has a release tag. Choose the answer that leaves 2.0.0 in
-place: **Update** when 2.0.0 is the incoming one, **Keep Existing** when a
-1.x family loads after it. Run `scripts/migrations/tdx_version.py` in a
-project with a 1.x build to end the prompt.
+A TDX family asks the same question only when the registry it carries is a
+major version ahead of the one in `/sys`: **Update** puts the newer one in.
+When its own is behind, the newer registry stays and nothing is asked.
+
+A family made with a 1.x development build still carries the older check,
+which also asks when it loads after 2.0.0. There **Keep Existing** is the
+right answer, since **Update** would put the 1.x registry back. No TDX 1.x
+has a release tag, so this is limited to development builds. The prompt
+ends when the family carries the current template: for the development
+family through `scripts/migrations/tdx_version.py`, for Demo through
+`scripts/migrations/demo_template.py`.
 
 ## Palette files
 

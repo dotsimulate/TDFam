@@ -28,6 +28,10 @@ What it does:
 For the next version change VERSION below and in studio/StudioUpdate.py, and
 run this again in both projects.
 
+The Demo family holds its own copy of the template and the registry, with its
+own two numbers. scripts/migrations/demo_template.py brings that copy and its
+numbers up to date; run it after this one.
+
 In TD 2023 save the three suspects with Private Investigator afterwards, then
 the project. Keep this file ASCII. It must run in TD 2023.
 """

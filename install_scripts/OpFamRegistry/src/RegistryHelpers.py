@@ -180,6 +180,12 @@ def build_stand_in(registry):
 	try:
 		stand_in.tags.add(STAND_IN_TAG)
 		stand_in.par.opshortcut = ''
+		# Beside the registry, which goes below TDDialogs. Not docked to it: destroying
+		# an operator destroys what is docked to it, and the stand-in outlives registries.
+		dialogs = op('/sys').op('TDDialogs')
+		if dialogs:
+			stand_in.nodeX = dialogs.nodeX + 200
+			stand_in.nodeY = dialogs.nodeY - 200
 		stand_in.appendCustomPage('Compatibility').appendStr('Version')
 		# Old families replace anything below their own version, and prompt on a
 		# different major, so stay at the top of 1.x.
