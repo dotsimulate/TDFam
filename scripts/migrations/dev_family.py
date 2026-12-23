@@ -616,18 +616,24 @@ def _free_row(network, group):
 	return None
 
 
-def _holds(note, group):
+def _outside(note, group):
+	"""The tiles of the group, and what is docked to them, that are not inside the note."""
 	tiles = [tile for tile, _, _ in _row(group)]
-	return all(note.nodeX <= c.nodeX and c.nodeX + c.nodeWidth <= note.nodeX + note.nodeWidth
-	           and note.nodeY <= c.nodeY and c.nodeY + c.nodeHeight <= note.nodeY + note.nodeHeight
-	           for c in tiles)
+	return [c for c in tiles
+	        if not (note.nodeX <= c.nodeX and c.nodeX + c.nodeWidth <= note.nodeX + note.nodeWidth
+	                and note.nodeY <= c.nodeY and c.nodeY + c.nodeHeight <= note.nodeY + note.nodeHeight)]
+
+
+def _place(comp):
+	return '%s at (%d, %d), %d by %d' % (comp.name, comp.nodeX, comp.nodeY, comp.nodeWidth, comp.nodeHeight)
 
 
 def _check_note(note, group):
 	"""A note that is there: bring its text up to date if this script wrote it."""
-	if not _holds(note, group):
-		_log('WARNING %s are not all inside %s: left alone. Delete the note and run again for a new one.'
-		     % ([c.name for c in group], note.path))
+	outside = _outside(note, group)
+	if outside:
+		_log('WARNING not inside the note %s: %s. Left alone. Delete the note and run again for a new one.'
+		     % (_place(note), '; '.join(_place(c) for c in outside)))
 	title, text = note.par.Titletext.eval(), note.par.Bodytext.eval()
 	if (title, text) == (NOTE_TITLE, NOTE_TEXT):
 		_log('skip: the note %s is up to date' % note.path)
