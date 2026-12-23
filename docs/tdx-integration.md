@@ -1,6 +1,6 @@
 # Studio in the TDXFam development project
 
-Open `opfam-create_dev.toe` in TouchDesigner 2023. The saved project already
+Open `TDXFam_DEV.toe` in TouchDesigner 2023. The saved project already
 includes `TDXFam_create`, `TDXFamRegistry`, `TDXFam_studio` and the linked
 `TDXFam_Info` component. Select the development family in Studio and open
 **Settings** to check the family data path. No setup script is required.

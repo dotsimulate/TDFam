@@ -1,6 +1,6 @@
 """Migration: three more entries for the Demo example family.
 
-Run in the main opfam-create_dev.toe (TD 2023), with the checkout on the branch that holds
+Run in the main TDXFam_DEV.toe (TD 2023), with the checkout on the branch that holds
 this file, from TouchDesigner's textport:
 
 	exec(open(project.folder + '/scripts/migrations/demo_family.py', encoding='utf-8').read())

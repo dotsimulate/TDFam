@@ -1,6 +1,6 @@
 """Migration: a note around TDXFam_studio that says what Studio is for and how to start.
 
-Run in the main opfam-create_dev.toe (TD 2023), with the checkout on the branch
+Run in the main TDXFam_DEV.toe (TD 2023), with the checkout on the branch
 that holds this file, from TouchDesigner's textport:
 
 	exec(open(project.folder + '/scripts/migrations/studio_note.py', encoding='utf-8').read())

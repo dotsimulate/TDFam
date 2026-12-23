@@ -1,4 +1,4 @@
-"""Manual updates for the standalone Studio COMP. The registry and families are never update targets."""
+﻿"""Manual updates for the standalone Studio COMP. The registry and families are never update targets."""
 
 from pathlib import Path
 import re

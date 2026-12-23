@@ -1,6 +1,6 @@
 """One-time migration: add the "Enforce Op Colors" toggle to TDXFam_create.
 
-Run ONCE in the main opfam-create_dev.toe (TD 2023), with the checkout on the
+Run ONCE in the main TDXFam_DEV.toe (TD 2023), with the checkout on the
 branch that holds this file, from TouchDesigner's textport:
 
 	exec(open(project.folder + '/scripts/migrations/enforce_op_colors.py', encoding='utf-8').read())

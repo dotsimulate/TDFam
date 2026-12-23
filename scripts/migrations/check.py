@@ -1,6 +1,6 @@
 """Check which migrations are in this project. It changes nothing.
 
-Run in the main opfam-create_dev.toe (TD 2023) or in the 2025 copy, with the checkout on the
+Run in the main TDXFam_DEV.toe (TD 2023) or in the 2025 copy, with the checkout on the
 branch that holds this file, from TouchDesigner's textport:
 
 	exec(open(project.folder + '/scripts/migrations/check.py', encoding='utf-8').read())
