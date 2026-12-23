@@ -1,0 +1,30 @@
+{
+  "name": "GSOP",
+  "tab": "GSOP",
+  "creator": {
+    "name": "Lake Heckaman",
+    "url": "https://www.patreon.com/water__shed"
+  },
+  "tagline": "Gaussian splats on POPs: load, edit, animate and render them live.",
+  "color": "#beffaa",
+  "requires": {
+    "td": null,
+    "os": null
+  },
+  "access": {
+    "type": "paid",
+    "label": "Patreon",
+    "note": "Through the author's Patreon."
+  },
+  "links": {
+    "patreon": "https://www.patreon.com/water__shed/posts/gsops-v1-0-1-and-167828628"
+  },
+  "tags": [
+    "POP",
+    "Gaussian splats",
+    "3D"
+  ],
+  "source_note": null,
+  "groups": [],
+  "media": []
+}

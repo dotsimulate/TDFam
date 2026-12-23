@@ -69,6 +69,10 @@ strong, b, th, legend, summary { color: var(--paper); }
 .note { color: var(--dim); font-size: 13px; line-height: 1.5; max-width: 78ch; }
 .derived-sample { font-style: italic; }
 
+.about ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.about dl { display: grid; grid-template-columns: max-content 1fr; gap: 8px 24px; margin: 0; }
+.about dd { margin: 0; }
+
 /* ---- top bar: the family as its OP Create tab, then the pages */
 header {
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px;
@@ -77,7 +81,6 @@ header {
 }
 .brand { color: var(--soft); font-size: 14px; font-weight: 500; white-space: nowrap; }
 .brand b { color: var(--paper); font-weight: 600; }
-header .version { color: var(--soft); font: 13px var(--mono); }
 h1 { font-size: 18px; font-weight: 600; margin: 0; }
 /* Select.tsx: native <select> popups do not show in TouchDesigner's off-screen browser */
 .select {
