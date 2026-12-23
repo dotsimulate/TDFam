@@ -37,7 +37,7 @@ class ExtUpdater:
 		2. GitHub extension calls OnPolledLatestTag() with the latest tag
 		3. Version comparison sets IsUpdatable dependency
 		4. UI can bind to IsUpdatable to show update button
-		5. PromptUpdate() or Update() initiates download via iop.Downloader
+		5. Update() initiates download via iop.Downloader
 		6. OnFileDownloaded() handles component replacement
 
 	Required Parameters on ownerComp:
@@ -191,14 +191,6 @@ class ExtUpdater:
 			self._set_update_indicator(self.IsUpdatable.val)
 			self._set_status_message(self.IsUpdatable.val)
 
-		if hasattr(parent.OpFamRegistry.parent().par, 'Devmode'):
-			if parent.OpFamRegistry.parent().par.Devmode.eval() and self.IsUpdatable.val:
-				# Auto-fetch in dev mode for testing
-				#release_notes = iop.GitHub.FetchReleaseNotes()
-				#debug(f'Latest release notes:\n{release_notes}')
-				self.PromptUpdate()
-
-
 	def _get_ui_manager(self):
 		global_registry = getattr(op, 'FAMREGISTRY', None)
 		if global_registry:
@@ -251,26 +243,6 @@ class ExtUpdater:
 			else:
 				off_comp.par.text.expr = "op('../menuOptions')[parent().digits + 1, 'label']"
 			break
-
-	def PromptUpdate(self):
-		"""
-		Display a confirmation dialog before updating.
-
-		Shows a message box with the new version number and asks user
-		to confirm. If confirmed, calls Update() to begin download.
-		"""
-		name = self.component_name
-		ret = ui.messageBox(
-			f'Hello TDFam Developer!',
-			f'This TDFam has an outdated internal registry component.\n'
-			f'We want to update it for you to ensure you and your users have the latest features and fixes.\n\n'
-			f'It will not overwrite any existing data of yours. Thanks.',
-			buttons=['Yes']
-		)
-		if ret == 0:
-			self.Update()
-		else:
-			return
 
 	def Update(self, _=None):
 		"""

@@ -31,7 +31,6 @@ parent().currentPage = 'Family'
 parent().par.Family = 'URFAM'
 parent().par.Famuicomp.expr = 'me'
 parent().par.Famuicomp.mode = ParMode.EXPRESSION
-parent().par.Devmode = True
 parent().par.reloadcustom = False
 parent().par.Index = -1
 

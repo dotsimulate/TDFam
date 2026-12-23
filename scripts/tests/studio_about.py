@@ -26,6 +26,7 @@ def release(tag='v1.1.0', asset=ASSET, **overrides):
 
 def setup():
     ui = NS(messageBox=Mock(return_value=1), viewFile=Mock())
+    SOURCE.Website.Open.__globals__['ui'] = ui
     request = Mock(side_effect=range(100, 150))
     deferred = []
     module = runpy.run_path('studio/StudioUpdate.py', init_globals=dict(
@@ -35,6 +36,7 @@ def setup():
                 Familyfile=par('TDXFam_create.tox'), externaltox=par('')))
     dats = {'FamilySource': NS(module=SOURCE), 'webclient': NS(request=request),
             'StudioUpdate': NS(module=NS(**module), par=Pars(file=par(''))),
+            'OperatorStore': NS(module=NS(EditRefused=ValueError)),
             'StudioExt': NS(par=Pars(file=par(''))), 'LICENSE': NS(openViewer=Mock())}
     studio.op = dats.get
     ext_cls = runpy.run_path('studio/StudioExt.py', init_globals={'ui': ui})['StudioExt']
@@ -47,12 +49,34 @@ def setup():
 def test_credits():
     studio, ui, request, _ = setup()
     callbacks = runpy.run_path('studio/parexec.py', init_globals={'parent': lambda: studio})
-    for name in ('About', 'License', 'Tdxfamcreators0support', 'Tdxfamcreators1support'):
+    for name in ('License', 'Tdxfamcreators0support', 'Tdxfamcreators1support'):
         callbacks['onPulse'](NS(name=name))
-    assert [c.args[0] for c in ui.viewFile.call_args_list] == [
-        'https://github.com/dotsimulate/TDFam', 'https://dotsimulate.com', 'https://www.functionstore.xyz/link-in-bio']
+    makers = ['https://dotsimulate.com', 'https://www.functionstore.xyz/link-in-bio']
+    assert [c.args[0] for c in ui.viewFile.call_args_list] == makers
     studio.op('LICENSE').openViewer.assert_called_once()
     request.assert_not_called()
+    callbacks['onPulse'](NS(name='About'))
+    studio.ext.StudioExt.endRequest(100, 'offline')
+    assert ui.viewFile.call_args.args[0] == 'https://tdxfam.dev/'
+
+
+def test_about_page():
+    """The page names a link and never an address, so it cannot open anything else."""
+    studio, ui, request, _ = setup()
+    ext = studio.ext.StudioExt
+    assert ext._about() == {'version': '1.0.1', 'creators': ['Lyell Hintz / dotsimulate', 'Dan Molnar / Function Store']}
+    for to in ('github', 0, 1):
+        ext._onVisitMessage('page', {'to': to})
+    assert not request.called
+    ext._onVisitMessage('page', {'to': 'website'})
+    ext.receiveResponse({'code': 200}, {}, b'{}', 100)
+    ext._onVisitMessage('page', {'to': 'docs'})
+    links = ['https://github.com/dotsimulate/TDFam', 'https://dotsimulate.com', 'https://www.functionstore.xyz/link-in-bio',
+             'https://tdxfam.dev/', 'https://tdxfam.dev/docs/']
+    assert [c.args[0] for c in ui.viewFile.call_args_list] == links and request.call_count == 1
+    for to in ('C:/Windows/notepad.exe', 'https://example.org', 2, -1, None, [], ''):
+        refused(lambda: ext._onVisitMessage('page', {'to': to}), 'no link')
+    assert ui.viewFile.call_count == len(links)
 
 
 def test_website():
@@ -60,7 +84,6 @@ def test_website():
     def opened(*answers, problem=None):
         studio, ui, request, _ = setup()
         ext = studio.ext.StudioExt
-        SOURCE.Website.Open.__globals__['ui'] = ui
         ext._onListMessage('page', {})
         ext._onListMessage('page', {})
         assert request.call_count == 1 and not ui.viewFile.called
@@ -215,6 +238,7 @@ def test_reload_and_backup():
 
 if __name__ == '__main__':
     test_credits()
+    test_about_page()
     test_website()
     test_latest_follows_rename()
     test_manual_update()
@@ -222,4 +246,4 @@ if __name__ == '__main__':
     test_corrupt_downloads()
     test_separate_assets()
     test_reload_and_backup()
-    print('Passed Studio credits, website link, isolated release checks, update guards, download validation and reload flags')
+    print('Passed Studio credits, About page, website link, isolated release checks, update guards, download validation and reload flags')

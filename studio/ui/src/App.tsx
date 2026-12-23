@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
+import { About } from './About';
 import { OperatorPage, type Tab } from './OperatorPage';
 import { FamilySettings } from './FamilySettings';
 import { ForeignDrop } from './ForeignDrop';
@@ -15,6 +16,8 @@ import { fixMessage, useStudio, type Link } from './studio';
 
 /** The entry of the family list that starts a new one */
 const NEW = '\0new';
+/** The pages next to the operators */
+type Page = 'settings' | 'releasing' | 'about';
 const LINK: Record<Link, string> = {
   connecting: 'Connecting to TouchDesigner',
   open: 'Connected',
@@ -26,8 +29,8 @@ export function App() {
   const studio = useStudio();
   const { link, snap, send, clearNotice, dropped, marked, candidate } = studio;
   const [openId, setOpenId] = useState<string | null>(history.state?.open ?? null);
-  const [releasing, setReleasing] = useState<boolean>(history.state?.releasing ?? false);
-  const [settings, setSettings] = useState<boolean>(history.state?.settings ?? false);
+  const [page, setPage] = useState<Page | null>(history.state?.page ?? null);
+  const settings = page === 'settings';
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('all');
   const [tab, setTab] = useState<Tab>('details');
@@ -43,8 +46,7 @@ export function App() {
     if (!studio.selections) return;
     history.replaceState({}, '');
     setOpenId(null);
-    setReleasing(false);
-    setSettings(false);
+    setPage(null);
     setCreating(false);
     setMigrating(null);
     setFilter('all');
@@ -62,8 +64,7 @@ export function App() {
   useEffect(() => {
     const onPop = (e: PopStateEvent) => {
       setOpenId(e.state?.open ?? null);
-      setReleasing(e.state?.releasing ?? false);
-      setSettings(e.state?.settings ?? false);
+      setPage(e.state?.page ?? null);
     };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
@@ -80,18 +81,16 @@ export function App() {
   const open = (id: string | null, replace = false) => {
     history[replace ? 'replaceState' : 'pushState']({ open: id }, '');
     setOpenId(id);
-    setReleasing(false);
-    setSettings(false);
+    setPage(null);
     clearNotice();
     window.scrollTo(0, 0);
   };
 
-  const page = (name: 'releasing' | 'settings') => {
-    if (name === 'releasing' ? releasing : settings) return;
-    history.pushState({ [name]: true }, '');
+  const show = (name: Page) => {
+    if (name === page) return;
+    history.pushState({ page: name }, '');
     setOpenId(null);
-    setReleasing(name === 'releasing');
-    setSettings(name === 'settings');
+    setPage(name);
     studio.setCandidate(null);
     clearNotice();
     window.scrollTo(0, 0);
@@ -114,7 +113,7 @@ export function App() {
     if (!candidate) return;
     setCreating(false);
     setMigrating(null);
-    if (openId || releasing || settings) open(null);
+    if (openId || page) open(null);
   }, [candidate]);
 
   if (link === 'denied') {
@@ -157,12 +156,12 @@ export function App() {
               if (path !== NEW) send({ type: 'family', path });
             }} />
         </h1>
-        {snap.version && !newFamily && <span className="version">v{snap.version}</span>}
         {snap.family && !newFamily && (
           <nav>
-            <button aria-current={(!releasing && !settings) || undefined} onClick={() => { studio.setCandidate(null); open(null); }}>Operators</button>
-            <button aria-current={settings || undefined} onClick={() => page('settings')}>Settings{unsaved && <span className="unsaved" role="img" aria-label="Unsaved changes" title="Unsaved changes" />}</button>
-            <button aria-current={releasing || undefined} onClick={() => page('releasing')}>Release</button>
+            <button aria-current={!page || undefined} onClick={() => { studio.setCandidate(null); open(null); }}>Operators</button>
+            <button aria-current={settings || undefined} onClick={() => show('settings')}>Settings{unsaved && <span className="unsaved" role="img" aria-label="Unsaved changes" title="Unsaved changes" />}</button>
+            <button aria-current={page === 'releasing' || undefined} onClick={() => show('releasing')}>Release</button>
+            <button aria-current={page === 'about' || undefined} onClick={() => show('about')}>About</button>
           </nav>
         )}
         <span className={`connection ${link}`}>
@@ -185,7 +184,8 @@ export function App() {
             {snap.fix && <button className="btn fix" onClick={() => send(fixMessage(snap.fix!))}>{snap.fix.label}</button>}
             <Status studio={studio} />
           </div>
-        : releasing ? <Release key={snap.path} studio={studio} />
+        : page === 'about' ? <About studio={studio} />
+        : page === 'releasing' ? <Release key={snap.path} studio={studio} />
         : settings ? (snap.settings ? null : <p className="warning">{snap.settingsProblem || 'Update Studio to enable the family editor.'}</p>)
         : current ? <OperatorPage studio={studio} operator={current} onBack={() => open(null)} onStep={step}
             tab={tab} setTab={setTab} />
@@ -204,7 +204,7 @@ export function App() {
             setCreating(path === NEW); setMigrating(null); studio.setCandidate(null);
             if (path !== NEW) send({ type: 'family', path });
           }}>Discard changes</button>
-          <button type="button" className="btn main push" onClick={() => { setLeaving(null); setCreating(false); page('settings'); }}>Go to Settings</button>
+          <button type="button" className="btn main push" onClick={() => { setLeaving(null); setCreating(false); show('settings'); }}>Go to Settings</button>
         </div>
       </Modal>}
       {migration && <Migrate key={snap.path} studio={studio} path={snap.path} onClose={() => { clearNotice(); setMigrating(null); }} />}

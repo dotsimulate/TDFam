@@ -39,8 +39,6 @@ The TDFam component (`TDFam_create`) defines one family. It is packaged inside e
 
 Multiple families are ordered in the OP Create menu by their `Index` parameter. The index is absolute — it refers to a position in the full family tab bar including built-in families, so a custom family can be inserted between built-ins. Multiple families at the same index are sorted alphabetically. Set `Index` to `-1` to auto-assign: wildcard families fill the remaining slots after all built-ins, in alphabetical order.
 
-Dev mode is available on the About page for development and testing. **Turn dev mode off before releasing to users.**
-
 Behind the scenes, a shared **TDFamRegistry** component coordinates all installed families — it handles UI injection into the OP Create menu, operator management, stubs, and updates.
 
 ## Operators and Manifests

@@ -375,6 +375,8 @@ export interface Snap {
   /** the family's OP Create tab color */
   color?: RGB | null;
   build: string;
+  /** the Studio's own version and the people who make TDXFam */
+  about: { version: string; creators: string[] };
   /** why there is nothing to show, or empty */
   problem: string;
   /** Puts the problem right in one step, if that is possible. */
