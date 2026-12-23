@@ -365,7 +365,8 @@ change, or `STOP` with the reason. The last line names the script to run next.
 exec(open(project.folder + '/scripts/migrations/check.py', encoding='utf-8').read())
 ```
 
-The DAW example family has a repository of its own, **TDXDAW**, with a
+The DAW example family has a repository of its own,
+[TDXDAW](https://github.com/function-store/TDXDAW), with a
 TouchDesigner 2025 project file that holds the family. It is no longer built
 in this project. The files of `examples/daw` and the script that built the
 family from them, `scripts/migrations/daw_example.py`, are in the history of

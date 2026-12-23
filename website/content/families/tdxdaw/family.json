@@ -2,7 +2,7 @@
   "name": "TDXDAW",
   "tab": "DAW",
   "draft": true,
-  "draft_reason": "The TDXDAW repository is not public yet. When it is, add its address as links.source, and remove draft and draft_reason. Until then the only link is the creator's site.",
+  "draft_reason": "The TDXDAW repository is not public yet. When it is, remove draft and draft_reason.",
   "creator": {
     "name": "Function Store",
     "url": "https://functionstore.xyz"
@@ -11,7 +11,7 @@
   "color": "#214d5c",
   "requires": {
     "td": "TouchDesigner 2025 or newer",
-    "os": "Windows"
+    "os": "Windows, macOS"
   },
   "access": {
     "type": "free",
@@ -19,7 +19,7 @@
     "note": "Open source under the Apache License 2.0. The project file holds the family."
   },
   "links": {
-    "website": "https://functionstore.xyz"
+    "source": "https://github.com/function-store/TDXDAW"
   },
   "tags": [
     "COMP",
