@@ -301,6 +301,16 @@ To check the 2023 fallback, reinitialize the Studio extension and wait five
 frames. A single `/ui/dialogs/mainmenu/TDXFamStudio_button` should point to
 the Studio's `menubar/button` with its visibility set by **Menu Bar Button**.
 
+A note around `TDXFam_studio` in the project network says what Studio is for
+and lists the first steps. The line below adds it. If another operator stands
+where the note goes, the script moves the Studio's tile to the nearest free
+place and prints where. The note belongs to the project, so it does not travel
+with `TDXFam_studio.tox`.
+
+```python
+exec(open(project.folder + '/scripts/migrations/studio_note.py', encoding='utf-8').read())
+```
+
 The **Demo** family of the example project was made in Studio: a package
 with one generator, Drift, and two effects, Glow and Tint. A script adds
 what shows more of a family. Trail has a feedback loop and a shortcut that
