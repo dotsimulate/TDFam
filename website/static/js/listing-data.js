@@ -7,7 +7,10 @@ export const ACCESS = { Free: ['free', 'Free'], Paid: ['paid', 'Paid'], 'Free an
 
 export const slugOf = (name) => String(name || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'family';
 
-/** "Group:" on its own line starts a group; every other line is an operator, with a summary after "Name: ". */
+/**
+ * "Group:" on its own line starts a group; every other line is an operator, with a summary after "Name: ".
+ * "Name [Windows]" or "Name [macOS]" is an operator that only runs there.
+ */
 export function parseOps(text) {
   const groups = [];
   let group = null;
@@ -16,8 +19,9 @@ export function parseOps(text) {
     if (!line) continue;
     if (line.endsWith(':')) { group = { name: line.slice(0, -1).trim(), ops: [] }; groups.push(group); continue; }
     if (!group) { group = { name: 'Operators', ops: [] }; groups.push(group); }
-    const [, label, summary] = /^(.+?):\s+(.+)$/.exec(line) || [, line];
-    group.ops.push({ label: label.slice(0, 60), ...(summary ? { summary: summary.slice(0, 300) } : {}) });
+    const [, name, summary] = /^(.+?):\s+(.+)$/.exec(line) || [, line];
+    const [, label, os] = /^(.+?)\s*\[(windows|mac(?:os)?)\]$/i.exec(name) || [, name];
+    group.ops.push({ label: label.slice(0, 60), ...(os ? { os: /^w/i.test(os) ? 'Windows' : 'macOS' } : {}), ...(summary ? { summary: summary.slice(0, 300) } : {}) });
   }
   return groups.filter((g) => g.ops.length);
 }
@@ -26,7 +30,10 @@ const text = (v) => (typeof v === 'string' ? v.trim() : '');
 const list = (v) => (Array.isArray(v) ? v : []);
 // What parseOps reads back: one line, and no colon where it would end or split a name.
 const oneLine = (v) => text(v).replace(/\s+/g, ' ').replace(/:$/, '');
-const opLine = (op) => [oneLine(op?.label).replace(/:\s/g, ' '), oneLine(op?.summary)].filter(Boolean).join(': ');
+const opLine = (op) => {
+  const label = oneLine(op?.label).replace(/:\s/g, ' ');
+  return [label && ['Windows', 'macOS'].includes(op.os) ? `${label} [${op.os}]` : label, oneLine(op?.summary)].filter(Boolean).join(': ');
+};
 
 /**
  * What Copy listing in the TDXFam Studio puts on the clipboard (studio/ui/src/listing.ts in
@@ -77,7 +84,7 @@ export function draftFamily(d) {
 
 // One operator per line keeps a long list short enough for an issue link.
 const familyJson = (f) => JSON.stringify(f, null, 2)
-  .replace(/\{\s+"label": ("(?:[^"\\]|\\.)*")(?:,\s+"summary": ("(?:[^"\\]|\\.)*"))?\s+\}/g, (_, label, summary) => `{ "label": ${label}${summary ? `, "summary": ${summary}` : ''} }`);
+  .replace(/\{\s+("label": "(?:[^"\\]|\\.)*"(?:,\s+"(?:os|summary)": "(?:[^"\\]|\\.)*")*)\s+\}/g, (_, fields) => `{ ${fields.replace(/\n\s+/g, ' ')} }`);
 
 const quote = (text) => String(text).split(/\r?\n/).map((l) => `> ${l}`).join('\n');
 

@@ -19,6 +19,8 @@ If the tab isn't there, find the family component in your network and turn on it
 - Typing searches the tab. Authors can add search words, so a search can find an operator whose name doesn't contain what you typed.
 - Right-click an operator for its documentation, the author's support page, and any extra actions the family adds. Right-clicking doesn't place anything.
 
+An operator that is greyed out usually doesn't run on your system. Some only work on Windows or only on a Mac, and the family's page here says which when its author has told us.
+
 ## Use several families together
 
 You can install as many families as you like. They share one registry, which TDXFam manages for you. If two families carry different versions of it, the newest compatible one is used.

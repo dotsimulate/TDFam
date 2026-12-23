@@ -28,8 +28,9 @@ interface Family extends Layout { values: { Family: string }; color: string; inf
 /** The one platform left by the family's own flags (Compatibility tab), or nothing. Both on is the default and no claim. */
 export const runsOn = (info: FamilyConfig['family_info']) => {
   const on = (key: Platform) => Number(info.os_compatible?.[key] ?? 1) === 1;
-  return on('windows') === on('mac') ? '' : on('windows') ? 'Windows' : 'macOS';
+  return only(on('windows'), on('mac'));
 };
+const only = (windows: boolean, mac: boolean) => windows === mac ? '' : windows ? 'Windows' : 'macOS';
 /** Choices for Runs on. Not set follows the family's own flags. */
 export const systemsOf = (info: FamilyConfig['family_info']) => {
   const own = runsOn(info);
@@ -45,13 +46,18 @@ const filled = <T extends object>(fields: T) =>
 export const shopOf = (info: FamilyConfig['family_info']) =>
   info.listing?.support?.trim() || (PATREON.test(info.support_url ?? '') ? info.support_url!.trim() : '');
 
-/** Operators as a user finds them in OP Create: the same groups, order and labels, without excluded ones. */
+/** Operators as a user finds them in OP Create: the same groups, order and labels, without excluded ones.
+ * `os` is on an operator that runs on one platform while its family runs on both. */
 export function listedGroups(snap: Pick<Snap, 'operators' | 'platform'>, family: Layout) {
+  const [windows, mac] = (['windows', 'mac'] as const).map(platform =>
+    new Set(buildMenu(snap.operators, family, platform).items.filter(item => !item.disabled).map(item => item.op)));
+  const familyOs = runsOn(family.info ?? {});
   return buildMenu(snap.operators, family, snap.platform ?? 'windows').columns
     .map(column => ({
       name: line(column.name) || 'Operators',
       ops: column.items.filter(item => item.disabled !== 'Excluded')
-        .map(item => ({ label: line(item.label), ...filled({ summary: line(item.op.summary) }) })),
+        .map(item => ({ label: line(item.label), ...filled({
+          os: familyOs ? '' : only(windows.has(item.op), mac.has(item.op)), summary: line(item.op.summary) }) })),
     }))
     .filter(group => group.ops.length);
 }

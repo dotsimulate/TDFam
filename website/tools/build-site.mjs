@@ -43,6 +43,9 @@ function loadFamily(slug) {
       else if (!fs.statSync(path.join(dir, file), { throwIfNoEntry: false })?.isFile()) problems.push(`families/${slug}: missing media ${file}`);
     }
   }
+  for (const op of (family.groups || []).flatMap((g) => g.ops)) {
+    if (op.os !== undefined && !['Windows', 'macOS'].includes(op.os)) problems.push(`families/${slug}: ${op.label}: os is Windows or macOS, or left out for both`);
+  }
   const listed = (family.groups || []).reduce((n, g) => n + g.ops.length, 0);
   family.count = family.op_count ?? (family.op_list_note ? null : listed);
   family.about = md.render(read(dir, 'about.md')).html;
@@ -54,11 +57,12 @@ const all = fs.readdirSync(path.join(ROOT, 'content', 'families')).map(loadFamil
   .sort((a, b) => a.name.localeCompare(b.name, 'en'));
 const families = all.filter((f) => DRAFTS || !f.draft);
 
+const slugs = new Set(site.docs.flatMap((section) => section.pages.map((page) => page.slug)));
 const docs = site.docs.flatMap((section) => section.pages.map((page) => {
   let source, meta = {};
   if (page.repo_file) {
     // The page template prints the title, so the file's own "# Title" goes.
-    source = rewriteDocLinks(renameProduct(read(REPO, page.repo_file)).replace(/^# .*\r?\n/, ''));
+    source = rewriteDocLinks(renameProduct(read(REPO, page.repo_file)).replace(/^# .*\r?\n/, ''), { onSite: (slug) => slugs.has(slug), repo: site.repo });
   } else {
     ({ meta, body: source } = parseFrontmatter(read(ROOT, 'content', page.file)));
   }

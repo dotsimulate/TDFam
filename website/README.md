@@ -39,6 +39,8 @@ Families are listed alphabetically. Set `color` to the one on the family's tab, 
 
 `"draft": true` with a `draft_reason` keeps a family out of the public build.
 
+`requires.os` is where the family runs. An operator that runs on only one platform of a family for both gets `"os": "Windows"` or `"os": "macOS"` in its entry under `groups`, and its page says so. Leave it out otherwise.
+
 ## Add creator media
 
 The link under each family's details opens the listing form, filled in from the family's page. Creators can send links, credits and corrections for review. Submissions never publish automatically.
@@ -72,7 +74,7 @@ Publish the site only after the first TDXFam release. Until then the guides name
 
 ## The listing form
 
-`/get-listed/` is one page in three steps: the family, where to get it, and send. It asks for what `family.json` needs: name, tab, tab color, a line, links, access, requirements, media links and, optionally, operator names (`Group:` on its own line starts a group, `Name: summary` adds a summary). The color field takes a hex code or the three 0 to 1 values of a Color parameter. A preview of the family's tab and node follows what is typed, and the page takes on that color. What is typed is kept in the browser's local storage until Start over. `?family=<slug>` fills the form from that family's page and sends it as an update.
+`/get-listed/` is one page in three steps: the family, where to get it, and send. It asks for what `family.json` needs: name, tab, tab color, a line, links, access, requirements, media links and, optionally, operator names (`Group:` on its own line starts a group, `Name: summary` adds a summary, `Name [Windows]` or `Name [macOS]` is an operator that only runs there). The color field takes a hex code or the three 0 to 1 values of a Color parameter. A preview of the family's tab and node follows what is typed, and the page takes on that color. What is typed is kept in the browser's local storage until Start over. `?family=<slug>` fills the form from that family's page and sends it as an update.
 
 **Paste from Studio** fills the whole form with what Copy listing puts on the clipboard in the TDXFam Studio (Settings, then Website, or the Release page). Ctrl+V anywhere on the page does the same. `/get-listed/studio/` is the same form at an address for the Studio to open: it reads the clipboard by itself. Chrome and Edge ask for permission once; a browser that doesn't allow it shows Press Ctrl+V. A listing already in the draft isn't pasted over later edits. The text is `family.json` with a `tdxfam_listing` version in it, written by `studio/ui/src/listing.ts` and read by `fromStudio` in `static/js/listing-data.js`, so change the two together. Pasting never empties a field. A tab that is already listed gets an offer to update that page instead.
 

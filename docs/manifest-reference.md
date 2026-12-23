@@ -224,6 +224,7 @@ the [family config](config-reference.md#json-importexport).
 | `doc_url` | Family documentation URL. Used as the right-click `Documentation` fallback when an operator has no `OpInfo.doc_url`. |
 | `support_url` | Optional support URL. Adds a built-in `Support` right-click item for every operator in this family. |
 | `PopMenu` | Family-level right-click menu entries. These appear on every operator in the family, before any per-operator `pop_menu` entries. |
+| `os_compatible` | Optional platform flags of the whole family, `windows` and `mac`, each `1` or `0`. Both are on when the field or a flag is left out. See [OS compatibility](config-reference.md#os-compatibility). |
 | `listing` | Optional details for the TDXFam website, all text: `creator`, `creator_url`, `website`, `access`, `support`, `source`, `video`, `tags`, `os`, `name` and `about`. Edited under **Settings → Website**. TouchDesigner's menus don't use it. |
 
 ## Pop Menu Items

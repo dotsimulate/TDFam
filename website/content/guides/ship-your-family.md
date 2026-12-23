@@ -6,11 +6,10 @@ summary: What to check before a release, what to credit, and how to get listed.
 ## Before you release
 
 - Raise `Version` on the family. Raise `op_version` on each operator that changed, or updates won't pick it up.
-- Turn off dev mode on the **About** page.
 - Fill in `family_info` with a summary, a documentation link and a support link. They appear in the OP Create dialog and the right-click menu.
 - Try it in an empty project. Place an operator, stub it, replace it, and update it from your last release.
 - Try it beside another family.
-- If some operators only work on one OS, mark them in the [`os_incompatible` table](/docs/config-reference/#os_incompatible).
+- If the family or some of its operators only work on Windows or on a Mac, turn the other one off. In the Studio, use **The family runs on** under **Settings → Compatibility**, and **Runs on** in an operator's **Details**. By hand, set [`os_compatible`](/docs/config-reference/#os-compatibility).
 
 ## Choose how to package it
 
@@ -35,7 +34,7 @@ Please add a visible credit in your docs, readme or About panel:
 
 [List your family](/get-listed/) on this site. It gets its own page, a tab in the OP Create dialog on the front page, and a place in search. The listing is sent as a GitHub issue, so you need a GitHub account.
 
-The Studio can fill in the form for you. Open **Settings → Website**, add your credit and links, save, and press **Copy listing**, then **Open the website**. The [form from the Studio](/get-listed/studio/) fills itself in from what you copied. If your browser asks to see the clipboard, allow it, or press Ctrl+V. Look it over and add your pictures there.
+The Studio can fill in the form for you, including which operators only run on Windows or macOS. Open **Settings → Website**, add your credit and links, save, and press **Copy listing**, then **Open the website**. The [form from the Studio](/get-listed/studio/) fills itself in from what you copied. If your browser asks to see the clipboard, allow it, or press Ctrl+V. Look it over and add your pictures there.
 
 Without the Studio, have these ready:
 

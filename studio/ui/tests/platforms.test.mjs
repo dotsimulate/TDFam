@@ -39,6 +39,14 @@ test('the website says Windows or macOS for a family limited to one, until the l
   assert.equal(systemsOf({ os_compatible: { mac: 0 } })[0][1], 'Windows, from Compatibility');
 });
 
+test('the website hears which operators run on one platform, unless the whole family does', () => {
+  const operators = [op('both'), op('own', { mac: '0' }), op('rule', { summary: 'Ruled.' }), op('never', { windows: '0', mac: '0' })];
+  const listed = info => Object.fromEntries(listingOf({ operators, platform: 'mac', build: '' }, { ...draft, values: { Family: 'Wave' },
+    color: '#3e63dd', info, systems: [['rule', { windows: 0, mac: 1, exclude: 0 }]] }).groups[0].ops.map(o => [o.label, o.os]));
+  assert.deepEqual(listed({}), { both: undefined, own: 'Windows', rule: 'macOS', never: undefined });
+  assert.deepEqual(listed({ os_compatible: { mac: 0 } }), { both: undefined, own: undefined, rule: undefined, never: undefined });
+});
+
 test('a family runs on both platforms until one is turned off, and only then is the flag written', () => {
   const sent = [];
   const studio = { snap: { path: '/Wave/owner', families: ['Wave'], groups: [], operators: [op('one')] }, link: 'open',

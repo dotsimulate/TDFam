@@ -130,7 +130,9 @@ family with unsaved settings.
 as credit, links and categories. It is saved as `listing` in
 [`family_info`](manifest-reference.md#family-info). **Copy listing**, here or on
 the Release page, copies these together with the tab, color, summary and the
-operators as OP Create shows them. Excluded operators are left out. The shape is
+operators as OP Create shows them. Excluded operators are left out. The
+[platform flags](config-reference.md#os-compatibility) come along, for the family
+and for each operator that runs on only one platform. The shape is
 the website's `family.json`, plus a `tdxfam_listing` format version.
 
 **Open the website** then opens the form that is filled in from it. Studio takes

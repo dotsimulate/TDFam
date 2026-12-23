@@ -15,6 +15,9 @@ test('rename covers component names and leaves URLs alone', () => {
 
 test('doc links become site links', () => {
   assert.equal(rewriteDocLinks('[a](concepts.md) [b](docs/manifest-reference.md#opinfo)'), '[a](/docs/concepts/) [b](/docs/manifest-reference/#opinfo)');
+  // A doc without a page on the site is linked on GitHub
+  assert.equal(rewriteDocLinks('[a](concepts.md) [b](other.md#x)', { onSite: (slug) => slug === 'concepts', repo: 'https://example.org/r' }),
+    '[a](/docs/concepts/) [b](https://example.org/r/blob/main/docs/other.md#x)');
 });
 
 test('heading ids match GitHub, repeats are numbered', () => {
@@ -66,6 +69,20 @@ test('a listing from the Studio fills the form, and ends up as the same family.j
   const { body } = listingIssue(data);
   assert.match(body, /\{ "label": "Noise Gen", "summary": "Makes noise: lots of it\." \}/);
   assert.deepEqual(JSON.parse(body.match(/```json\n([\s\S]+?)\n```/)[1]), draft);
+});
+
+test('an operator that runs on one platform says so, from the Studio to its page', () => {
+  const groups = [{ name: 'IO', ops: [{ label: 'Spout Out', os: 'Windows', summary: 'Shares: a texture.' }, { label: 'Syphon', os: 'macOS' }, { label: 'NDI [beta]' }] }];
+  const data = fromStudio(JSON.stringify({ tdxfam_listing: 1, tab: 'NLAB', groups }));
+  assert.equal(data.ops, 'IO:\nSpout Out [Windows]: Shares: a texture.\nSyphon [macOS]\nNDI [beta]');
+  assert.deepEqual(parseOps(data.ops), groups);
+  assert.deepEqual(parseOps('A[mac]\nB [WINDOWS]')[0].ops, [{ label: 'A', os: 'macOS' }, { label: 'B', os: 'Windows' }]);
+  assert.match(listingIssue({ ...good, ...data }).body, /\{ "label": "Spout Out", "os": "Windows", "summary": "Shares: a texture\." \}/);
+  const { page } = samplePages([], groups);
+  assert.match(page, /Spout Out <span class="op-os">Windows only<\/span><\/dt>/);
+  assert.match(page, /NDI \[beta\]<\/dt>/);
+  // A family for one platform says it once, under Runs on
+  assert.doesNotMatch(samplePages([], groups, { os: 'Windows' }).page, /Windows only/);
 });
 
 test('only a listing from the Studio is taken, and it never empties a field', () => {
@@ -167,12 +184,12 @@ test('every letter and digit can be drawn at any shape', () => {
   }
 });
 
-function samplePages(media, groups = []) {
+function samplePages(media, groups = [], requires = {}) {
   const family = {
     slug: 'sample', tab: 'ABC', name: 'Sample', glow: '#dddddd', tabColor: '#333366', media,
     creator: { name: 'Example Studio', url: 'https://example.com' },
     access: { label: 'Free', type: 'free' }, links: { website: 'https://example.com' },
-    groups, requires: {}, tagline: 'A sample family.', about: '', tags: ['TOP'],
+    groups, requires, tagline: 'A sample family.', about: '', tags: ['TOP'],
   };
   const ctx = { families: [family], site: { name: 'TDXFam', repo: 'https://github.com/example/repo' } };
   return { home: home(ctx), page: familyPage(ctx, family) };
