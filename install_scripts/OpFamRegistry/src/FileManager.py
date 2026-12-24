@@ -11,6 +11,34 @@ import json
 
 from RegistryHelpers import platform_flags
 
+
+def folder_state(folder):
+	"""
+	Names, dates and sizes of the files refresh_cache reads: .tox and .json, one category deep.
+	Two equal states mean there is nothing new to read. Without a folder it is empty.
+	"""
+	def scan(path):
+		files, folders = [], []
+		try:
+			with os.scandir(path) as entries:
+				for entry in entries:
+					if entry.is_dir():
+						folders.append(entry.path)
+					elif entry.name.endswith(('.tox', '.json')):
+						stat = entry.stat()
+						files.append((entry.path, stat.st_mtime_ns, stat.st_size))
+		except (OSError, ValueError):
+			pass	# not there, removed while it was read, or not a path at all
+		return files, folders
+
+	if not folder:
+		return []
+	files, folders = scan(folder)
+	for category in folders:
+		files += scan(category)[0]
+	return sorted(files)
+
+
 class FileManager:
 	"""
 	Manages loading operators from external .tox files.
@@ -34,6 +62,32 @@ class FileManager:
 		self._search_words_cache = {}  # {family_name: {op_type_lower: [words]}}
 		self._os_cache = {}  # {family_name: {op_type_lower: platform flags}}, only operators that turn one off
 		self._manifest_index_cache = {}  # {family_name: (frame, manifest key, {op_type_lower: [master_op, ...]})}
+		self._read_states = {}  # {family_name: (folder, folder_state when refresh_cache last read it)}
+
+	def check_folder(self, family_name):
+		"""
+		Read the operators folder of a family again if its files changed since the last time.
+		Called when the files matter: OP Create opens, or an operator is placed, updated or
+		made from a stub. Not from a cook: it cooks fam_create.
+
+		The Folder DAT in a family is not enough: it never notices a folder whose parent was
+		missing too, it can list a new folder before the first file is in it, and it does not see
+		changes inside a category or to a file that keeps its name.
+		"""
+		installer = self.registry.GetFamilyExt(family_name)
+		if not installer:
+			return
+		folder = installer.Properties.get('operators_folder')
+		if (str(folder or ''), folder_state(folder)) == self._read_states.get(family_name, ('', [])):
+			return
+		try:
+			installer._refresh_folder()
+		except Exception as e:
+			debug(f'Could not refresh the operators folder of {family_name}: {e}')
+
+	def check_folders(self):
+		for family_name in list(self.registry.InstalledFams):
+			self.check_folder(family_name)
 
 	def refresh_cache(self, family_name, operators_folder):
 		"""
@@ -50,6 +104,8 @@ class FileManager:
 			return
 
 		new_cache = {}
+		# Before reading, so that a file that arrives in the meantime counts as a change.
+		self._read_states[family_name] = (str(operators_folder or ''), folder_state(operators_folder))
 
 		if not operators_folder or not os.path.isdir(operators_folder):
 			installer.Properties['folder_cache'] = new_cache

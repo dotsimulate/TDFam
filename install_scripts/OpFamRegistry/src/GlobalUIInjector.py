@@ -88,6 +88,7 @@ class GlobalUIInjector:
 	"""Global UI injector for OpFamRegistry."""
 	FAMILY_TABLE_COLS = 9
 	SWITCH_NAME = 'opfam_switch'
+	OPEN_CHECK_NAME = 'opfam_open_execute'
 	def __init__(self, ownerComp, owner : OpFamRegistryExt):
 		self.ownerComp = ownerComp
 		self.owner = owner
@@ -141,6 +142,7 @@ class GlobalUIInjector:
 			self._setup_global_inject_script()
 			self._setup_family_switch()
 			self._setup_global_panel_execute()
+			self._setup_open_check()
 			self.update_family_evals()
 			self._update_family_table_size()
 			self._setup_last_node_type()
@@ -174,6 +176,8 @@ class GlobalUIInjector:
 					nodeTable.op('inject_opfam_registry').destroy()
 				if menuOp.op('opfam_panel_execute'):
 					menuOp.op('opfam_panel_execute').destroy()
+				if menuOp.op(self.OPEN_CHECK_NAME):
+					menuOp.op(self.OPEN_CHECK_NAME).destroy()
 				self._cleanup_popmenu_callbacks()
 				self._cleanup_helptext_chain()
 
@@ -741,6 +745,22 @@ elif(source == 'input' and ({compatible_check})):
 		
 		# Ensure it listens to the correct panel (likely /ui/dialogs/menu_op)
 		# Usually it watches its parent.
+
+	def _setup_open_check(self):
+		"""Look for new operator files each time OP Create opens. TD's info1 follows the window of the dialog."""
+		check = self.menu_op.op(self.OPEN_CHECK_NAME) or self.menu_op.create(chopexecuteDAT, self.OPEN_CHECK_NAME)
+		check.text = (
+			"def onOffToOn(channel, sampleIndex, val, prev):\n"
+			"\tregistry = getattr(op, 'FAMREGISTRY', None)\n"
+			"\tif registry:\n"
+			"\t\tregistry.ext.OpFamRegistryExt.FileManager.check_folders()\n"
+		)
+		check.par.chop = 'info1'
+		check.par.channel = 'winopen'
+		check.par.offtoon = True
+		check.par.valuechange = False
+		check.nodeX = self.menu_op.op('node_script').nodeX
+		check.nodeY = self.menu_op.op('node_script').nodeY + 200
 
 	def _setup_popmenu_callbacks(self):
 		"""Deploy opfam_popMenuCallbacks to nodetable and set expression on popMenu.par.Callbackdat."""

@@ -79,6 +79,7 @@ class OpManager:
 		opType = opType.replace(family_name, '')
 
 		# Get operator source - supports both embedded and file-based loading
+		self.registry.FileManager.check_folder(family_name)
 		source_info = self.registry.FileManager.get_operator_source(
 			family_name, opType
 		)
