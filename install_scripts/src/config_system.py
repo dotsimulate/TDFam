@@ -217,6 +217,9 @@ def changes(document: dict) -> dict:
                     raise ValueError('family_info.PopMenu must be a list.')
                 if key in ('summary', 'doc_url', 'support_url') and not isinstance(value, str):
                     raise ValueError('family_info.%s must be text.' % key)
+                if key == 'os_compatible' and (not isinstance(value, dict) or any(
+                        flag not in ('windows', 'mac') or v not in (0, 1) for flag, v in value.items())):
+                    raise ValueError('family_info.os_compatible takes windows and mac flags of 0 or 1.')
             elif not isinstance(value, (str, int, float)):
                 raise ValueError('%s in %s must be a string or number.' % (key, name))
     if 'os_incompatible' in result:

@@ -17,6 +17,26 @@ REGISTRY_NAME = 'TDXFamRegistry'
 LEGACY_REGISTRY_NAME = 'TDFamRegistry'
 STAND_IN_TAG = 'LegacyCompatibility'
 
+PLATFORMS = ('windows', 'mac')
+
+
+def platform_flags(*sources):
+	"""
+	Windows and Mac flags combined: a platform is on unless one of the sources turns it off.
+
+	sources: `os_compatible` objects of an OpInfo or a family_info, or a row of the
+	os_incompatible table. Each can be missing, and can leave a platform out, which means on.
+
+	Returns {'windows': 0 or 1, 'mac': 0 or 1}.
+	"""
+	flags = dict.fromkeys(PLATFORMS, 1)
+	for source in sources:
+		if isinstance(source, dict):
+			for name in PLATFORMS:
+				if source.get(name, 1) in (0, '0'):
+					flags[name] = 0
+	return flags
+
 
 def claim_shortcut(registry):
 	"""Make registry op.FAMREGISTRY, or raise.
@@ -160,6 +180,12 @@ def build_stand_in(registry):
 	try:
 		stand_in.tags.add(STAND_IN_TAG)
 		stand_in.par.opshortcut = ''
+		# Beside the registry, which goes below TDDialogs. Not docked to it: destroying
+		# an operator destroys what is docked to it, and the stand-in outlives registries.
+		dialogs = op('/sys').op('TDDialogs')
+		if dialogs:
+			stand_in.nodeX = dialogs.nodeX + 200
+			stand_in.nodeY = dialogs.nodeY - 200
 		stand_in.appendCustomPage('Compatibility').appendStr('Version')
 		# Old families replace anything below their own version, and prompt on a
 		# different major, so stay at the top of 1.x.

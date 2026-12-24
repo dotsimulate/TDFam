@@ -1,4 +1,4 @@
-"""Manual updates for the standalone Studio COMP. The registry and families are never update targets."""
+﻿"""Manual updates for the standalone Studio COMP. The registry and families are never update targets."""
 
 from pathlib import Path
 import re
@@ -6,7 +6,7 @@ import tempfile
 from urllib.parse import urlsplit
 
 
-VERSION = '1.0.1'
+VERSION = '2.0.0'
 ASSET = 'TDXFam_studio.tox'
 PROJECT_URL = 'https://github.com/dotsimulate/TDFam'
 CREATORS = (

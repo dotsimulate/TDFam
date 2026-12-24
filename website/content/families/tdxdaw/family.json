@@ -1,0 +1,78 @@
+{
+  "name": "TDXDAW",
+  "tab": "DAW",
+  "draft": true,
+  "draft_reason": "The TDXDAW repository is not public yet. When it is, remove draft and draft_reason.",
+  "creator": {
+    "name": "Function Store",
+    "url": "https://functionstore.xyz"
+  },
+  "tagline": "A small DAW made of operators: an engine, notes, synths, VST3 hosts, effects, tracks and a mixer.",
+  "color": "#214d5c",
+  "requires": {
+    "td": "TouchDesigner 2025 or newer",
+    "os": "Windows, macOS"
+  },
+  "access": {
+    "type": "free",
+    "label": "Free",
+    "note": "Open source under the Apache License 2.0. The project file holds the family."
+  },
+  "links": {
+    "source": "https://github.com/function-store/TDXDAW"
+  },
+  "tags": [
+    "COMP",
+    "audio"
+  ],
+  "source_note": "COMPs embedded in the family",
+  "groups": [
+    {
+      "name": "Session",
+      "ops": [
+        { "label": "<Demo Session>", "summary": "Places a small session that is already wired: clips, instruments, effects and tracks." },
+        { "label": "Engine", "summary": "The center of a session: clock, recording, master mix and mixer window. Only one can exist." }
+      ]
+    },
+    {
+      "name": "Transport",
+      "ops": [
+        { "label": "<Play / Stop>", "summary": "Not an operator: starts or stops the engine and keeps this menu open." },
+        { "label": "<Record>", "summary": "Not an operator: records one pass of the loop into every armed clip and track. Keeps this menu open." },
+        { "label": "<Metronome On / Off>", "summary": "Not an operator: switches the click of the engine. Keeps this menu open." },
+        { "label": "<Tap Tempo>", "summary": "Not an operator: click it on the beat and the engine takes that tempo. Keeps this menu open." },
+        { "label": "<Mute All>", "summary": "Not an operator: mutes every track. Keeps this menu open." },
+        { "label": "<Unmute All>", "summary": "Not an operator: unmutes every track, also after a solo. Keeps this menu open." },
+        { "label": "<Panic>", "summary": "Not an operator: stops the notes that hang on every instrument. Keeps this menu open." }
+      ]
+    },
+    {
+      "name": "Notes",
+      "ops": [
+        { "label": "Notes In", "summary": "Live notes from a MIDI device or the computer keyboard." },
+        { "label": "Note Clip", "summary": "A looping clip of notes. Edit it in its piano roll, or record what is played into it." },
+        { "label": "Note Logic", "summary": "Decides which notes pass: chance, every N loops, or while another operator plays. Transposes and snaps to a scale." }
+      ]
+    },
+    {
+      "name": "Instruments",
+      "ops": [
+        { "label": "<Instrument...>", "summary": "Not an operator: lists the built-in synth and the VST3 instruments of this computer, and places the one you choose." },
+        { "label": "Synth", "summary": "A synthesizer with 8 voices: oscillator, envelope and low-pass filter." },
+        { "label": "VST Host", "summary": "Plays the incoming notes on a VST3 instrument." },
+        { "label": "Synth Host", "summary": "Plays notes on your own CHOP network. Wire it between the second output and the second input." }
+      ]
+    },
+    {
+      "name": "Mix",
+      "ops": [
+        { "label": "Audio In", "summary": "Sound from a microphone or audio interface. Wire it to a track to record it." },
+        { "label": "FX Chain", "summary": "Audio effects in series. Add, remove and reorder them in the Fx sequence." },
+        { "label": "FX Host", "summary": "Uses your own CHOP network as an effect. Wire it between the second output and the second input." },
+        { "label": "Track", "summary": "A mixer channel. Records its input to a file and plays the take in time." },
+        { "label": "Audio Out", "summary": "Plays its input on an audio device of your choice: headphones, a second output, another program." }
+      ]
+    }
+  ],
+  "media": []
+}

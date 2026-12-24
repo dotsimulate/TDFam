@@ -1,6 +1,7 @@
-import type { Compatibility, Operator } from './studio';
+import type { Compatibility, Operator, Platform, Platforms } from './studio';
 
-export type Platform = 'windows' | 'mac';
+export type { Platform };
+export const PLATFORMS: [Platform, string][] = [['windows', 'Windows'], ['mac', 'Mac']];
 export type GroupRows = [string, string][];
 export const menuSort: [string, string][] = [
   ['alphabetical', 'Alphabetical'], ['by_name', 'By name'], ['custom', 'Order in Groups'],
@@ -10,6 +11,8 @@ export interface Layout {
   labels: [string, string][];
   systems: [string, Compatibility][];
   settings: Record<string, string>;
+  /** family_info, for the platforms the family itself turns off */
+  info?: { os_compatible?: Platforms };
 }
 
 export interface MenuItem {
@@ -63,6 +66,8 @@ export function buildMenu(operators: Operator[], draft: Layout, platform: Platfo
     });
     ranks.set(group, order);
   }
+  const off = (flags?: Platforms) => Number(flags?.[platform] ?? 1) === 0;
+  const familyOff = off(draft.info?.os_compatible);
   const rules = new Map(systems.map(([key], index) => [normal(key), index]));
   const ruleIndex = (name: string) => rules.get(normal(name)) ?? -1;
   const items: MenuItem[] = operators.map(op => {
@@ -79,7 +84,8 @@ export function buildMenu(operators: Operator[], draft: Layout, platform: Platfo
     const flags = systems[ruleIndex(name)]?.[1];
     const excluded = Number(flags?.exclude) === 1;
     const excludedType = Number(systems[ruleIndex(key)]?.[1].exclude) === 1;
-    const incompatible = Number(flags?.[platform] ?? 1) === 0;
+    // The family, the operator's own OpInfo or its rule can turn the platform off.
+    const incompatible = familyOff || op[platform] === '0' || off(flags);
     return {
       op, key, name, label, category, mapped, group: op.group || mapped || category,
       hidden: (excluded || excludedType) && (settings.exclude_behavior ?? 'hide') === 'hide' ? 'Excluded' : '',

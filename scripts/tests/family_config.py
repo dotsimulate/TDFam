@@ -86,6 +86,31 @@ def test_template():
     controls.assert_called_once_with(staged, ValueError)
 
 
+def test_linked_sources():
+    """Only reload a known first-batch DAT still synced to its original source."""
+    api = runpy.run_path('studio/FamilySettings.py')
+    batch = runpy.run_path('scripts/migrations/studio_authoring.py', init_globals={'_STUDIO_AUTHORING_BATCH': True})
+    filename = 'install_scripts/src/config_system.py'
+    dat = NS(text='old = True', par=NS(syncfile=NS(eval=lambda: synced)))
+    family = NS(op={'src/config_system': dat}.get)
+    helpers = dict(api, STOCK_CONFIG=api['_hash'](dat))
+
+    def reloads(link=filename, source='updated = True'):
+        return list(batch['_stock_reloads'](family, helpers, lambda _: link, lambda _: source))
+
+    synced = True
+    assert reloads() == [dat]
+    helpers['PRE_PULSE_CONFIG'], helpers['STOCK_CONFIG'] = helpers['STOCK_CONFIG'], 'different'
+    assert reloads() == [dat]  # replay the previous version of studio_authoring.py
+    assert not reloads(source=dat.text)
+    assert not reloads(link='custom.py')
+    synced = False
+    assert not reloads()
+    synced = True
+    dat.text += '\n# user modification'
+    assert not reloads()
+
+
 def test_info_pulse():
     mode, ui = NS(CONSTANT='constant'), Mock()
     env = dict(ParMode=mode, ui=ui, baseCOMP=object, op=NS())
@@ -254,6 +279,7 @@ def test_config():
 
 if __name__ == '__main__':
     test_template()
+    test_linked_sources()
     test_info_pulse()
     test_config()
     print('Passed stock template guards, Create Info COMP, sibling config, callback edits, JSON, legacy tables and rollback')

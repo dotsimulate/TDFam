@@ -9,6 +9,8 @@ import os
 import re
 import json
 
+from RegistryHelpers import platform_flags
+
 class FileManager:
 	"""
 	Manages loading operators from external .tox files.
@@ -30,6 +32,7 @@ class FileManager:
 		self.ownerComp = ownerComp
 		self.registry = registry
 		self._search_words_cache = {}  # {family_name: {op_type_lower: [words]}}
+		self._os_cache = {}  # {family_name: {op_type_lower: platform flags}}, only operators that turn one off
 		self._manifest_index_cache = {}  # {family_name: (frame, manifest key, {op_type_lower: [master_op, ...]})}
 
 	def refresh_cache(self, family_name, operators_folder):
@@ -117,12 +120,21 @@ class FileManager:
 		Build {op_type_lower: [search_words]} from folder_cache manifests and
 		embedded op FamManifest/OpInfo. Stored on self._search_words_cache
 		under family_name.
+
+		The same pass keeps the Windows and Mac flags of the operators whose
+		OpInfo.os_compatible turns a platform off, for GetOsCompatible.
 		"""
 		installer = self.registry.GetFamilyExt(family_name)
 		if not installer:
 			return
 
 		search_words = {}
+		os_flags = {}
+
+		def _note_os(op_type, opinfo):
+			flags = platform_flags(opinfo.get('os_compatible'))
+			if op_type and not all(flags.values()):
+				os_flags[op_type.lower()] = flags
 
 		def _merge(op_type, words):
 			"""Union-merge preserving order; skips no-ops."""
@@ -140,6 +152,7 @@ class FileManager:
 			opinfo = (entry.get('manifest') or {}).get('OpInfo', {})
 			words = self._normalize_search_words(opinfo.get('search_words'))
 			_merge(opinfo.get('op_type') or key, words)
+			_note_os(opinfo.get('op_type') or key, opinfo)
 
 		custom_ops = installer.operators_comp
 		if custom_ops:
@@ -153,12 +166,29 @@ class FileManager:
 					continue
 				words = self._normalize_search_words(opinfo.get('search_words'))
 				_merge(opinfo.get('op_type') or manifest.parent().name, words)
+				_note_os(opinfo.get('op_type') or manifest.parent().name, opinfo)
 
 		self._search_words_cache[family_name] = search_words
+		self._os_cache[family_name] = os_flags
 
 	def GetSearchWords(self, family_name):
 		"""Return {op_type_lower: [words]} for the family (empty dict if none)."""
 		return self._search_words_cache.get(family_name, {})
+
+	def GetOsCompatible(self, family_name):
+		"""
+		Return the Windows and Mac flags the OP Create menu applies besides the
+		os_incompatible table, as (family flags, {op_type_lower: flags}).
+
+		The family's flags are family_info.os_compatible, an operator's are
+		OpInfo.os_compatible. Flags are {'windows': 0 or 1, 'mac': 0 or 1}. Only
+		operators that turn a platform off are listed, with the family's flags applied.
+		"""
+		if family_name not in self._os_cache:
+			self.refresh_search_words_cache(family_name)
+		family = platform_flags(self.registry.getFamilyInfo(family_name).get('os_compatible'))
+		own = self._os_cache.get(family_name, {})
+		return family, {op_type: platform_flags(family, flags) for op_type, flags in own.items()}
 
 	def _normalize_search_words(self, raw):
 		"""Accept list or comma/space-separated string; return lowercased list."""

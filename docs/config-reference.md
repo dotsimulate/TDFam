@@ -36,7 +36,8 @@ and Enter again to edit it. Selecting an entry never places an operator in
 the network. Locked entries offer **View operator**.
 
 - Use **Details** to change the label, summary, group, search words or
-  documentation link. Editing a label preserves the type ID. Leaving a field
+  documentation link, and **Runs on** to turn Windows or Mac off for the
+  operator. Editing a label preserves the type ID. Leaving a field
   saves its value to the operator. Press Escape while typing to cancel that
   field. Discarding the family settings draft leaves saved operator edits intact.
 - Right-click an entry, choose **More** or press **Shift + F10** to jump to
@@ -110,6 +111,8 @@ and compatibility edits follow the new ID and stay in the family draft.
 - Switch between **Windows** and **Mac** to check platform availability.
   Click the hidden count to inspect excluded or hidden ungrouped operators.
   Searching, switching platforms and selecting an operator only affect the preview.
+- In **Compatibility**, **The family runs on** turns a platform off for the
+  whole family. The preview shows the result for the platform you switch to.
 - In **Compatibility**, select an operator and choose **Add rule** to fill
   in its internal name. **Edit rule** jumps to an existing row. This also
   works on operators in the hidden column.
@@ -199,6 +202,28 @@ OS compatibility and exclusion flags. Only operators that deviate from the defau
 
 Operators not listed default to `windows=1`, `mac=1`, `exclude=0`. An unsupported platform disables the operator. The `exclude` flag applies `settings.exclude_behavior` on both platforms.
 
+### OS compatibility
+
+Windows and Mac are flags in three places, and both are on by default in each:
+
+| Level | Where | Set in Studio |
+|-------|-------|---------------|
+| Family | `family_info.os_compatible`, for example `{"windows": 1, "mac": 0}` | **Settings → Compatibility**, **The family runs on** |
+| Operator | `OpInfo.os_compatible` in the operator's manifest, the same shape | **Details** of the operator, **Runs on** |
+| Family rule for one operator | a row in `os_incompatible` | **Settings → Compatibility**, **Rules** |
+
+A platform is on for an operator only while all three leave it on. Nothing
+turns it back on: an operator in a family that is off on Mac stays disabled
+there. A platform that is off disables the operator in the OP Create dialog on
+that platform. It is still listed, and `PlaceOp` still places it.
+
+A field or a flag that is left out is on, so existing families and manifests
+need no change. Studio writes `os_compatible` only while a flag is off.
+
+The flag in `OpInfo` travels with the operator, also as a `.tox` with its
+manifest JSON. After editing an embedded `OpInfo` by hand, pulse
+`Ensuremanifests` so the dialog reads it again.
+
 If `op_type` differs from `op_name`, the family can also hide the operator
 by type before the registry builds the dialog. Use the internal name for
 platform restrictions and disabled rows. Studio links to both rules if a
@@ -229,6 +254,7 @@ The initial `family_info` document has four standard fields.
 | `op_color` | Applies a per-operator network color. |
 | `isFilter` | Chooses filter vs generator menu display. |
 | `compatible_types` | Overrides append/connect compatibility for this operator. |
+| `os_compatible` | Turns Windows or Mac off for this operator. See [OS compatibility](#os-compatibility). |
 | `search_words` | Adds extra search terms. |
 
 | family_info key | Effect |
@@ -237,6 +263,7 @@ The initial `family_info` document has four standard fields.
 | `doc_url` | Provides the family documentation fallback. |
 | `support_url` | Adds the built-in `Support` right-click item. |
 | `PopMenu` | Adds family-level right-click entries. |
+| `os_compatible` | Turns Windows or Mac off for the whole family. See [OS compatibility](#os-compatibility). |
 
 ## Family Parameters That Affect Config
 

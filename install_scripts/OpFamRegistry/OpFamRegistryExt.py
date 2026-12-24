@@ -7,7 +7,7 @@ from UpdateManager import UpdateManager
 from FileManager import FileManager
 from OpManager import OpManager
 from ShortcutManager import ShortcutManager
-from RegistryHelpers import (REGISTRY_NAME, LEGACY_REGISTRY_NAME, STAND_IN_TAG, claim_shortcut, build_stand_in,
+from RegistryHelpers import (REGISTRY_NAME, LEGACY_REGISTRY_NAME, STAND_IN_TAG, claim_shortcut, build_stand_in, platform_flags,
 	get_op_type_from_manifest, resolve_op_type)
 
 class OpFamRegistryExt:
@@ -197,7 +197,11 @@ class OpFamRegistryExt:
 		if their_version is None:
 			return False  # We have a version, they don't - replace them
 
-		# Check for major version difference
+		# An older registry never replaces a newer one, so there is nothing to ask.
+		if their_version[0] > our_version[0]:
+			return True
+
+		# A newer major version replaces the other registry only after the user agrees.
 		if our_version[0] != their_version[0]:
 			our_str = '.'.join(str(x) for x in our_version)
 			their_str = '.'.join(str(x) for x in their_version)
@@ -720,6 +724,10 @@ class OpFamRegistryExt:
 			dict: Keyed by op_type. Each value contains:
 				op_type, op_name, op_label, op_version, fam_version,
 				op_fam, group, source, os_compatible
+
+			os_compatible is {'windows', 'mac', 'exclude'}. A platform is 0 when the
+			family (family_info.os_compatible), the operator (OpInfo.os_compatible)
+			or its row in os_incompatible turns it off.
 		"""
 		# Manifest index is scoped to this call: rebuilt once here, reused by every
 		# get_operator_source() lookup below, dropped on exit. No staleness surface.
@@ -748,6 +756,12 @@ class OpFamRegistryExt:
 				'mac': os_data.get('mac', 1),
 				'exclude': os_data.get('exclude', 0),
 			}
+
+		family_os = self._familyInfoOf(installer.ownerComp).get('os_compatible')
+
+		def os_compatible(normalized, own):
+			rule = os_index.get(normalized, {})
+			return dict(platform_flags(family_os, own, rule), exclude=rule.get('exclude', 0))
 
 		# fam_version for file-based ops (no TD operator to read from)
 		fam_version = None
@@ -812,7 +826,7 @@ class OpFamRegistryExt:
 					'op_fam': op_info.get('op_fam', family_name),
 					'group': op_info.get('op_group') or group_index.get(normalized) or None,
 					'source': source,
-					'os_compatible': os_index.get(normalized, {'windows': 1, 'mac': 1, 'exclude': 0}),
+					'os_compatible': os_compatible(normalized, op_info.get('os_compatible')),
 					'isFilter': op_info.get('isFilter'),
 				}
 
@@ -839,7 +853,7 @@ class OpFamRegistryExt:
 					'op_fam': family_name,
 					'group': group,
 					'source': source,
-					'os_compatible': os_index.get(normalized, {'windows': 1, 'mac': 1, 'exclude': 0}),
+					'os_compatible': os_compatible(normalized, ext_opinfo.get('os_compatible')),
 					'compatible_types': ext_opinfo.get('compatible_types', []),
 					'isFilter': ext_opinfo.get('isFilter'),
 				}
@@ -878,7 +892,10 @@ class OpFamRegistryExt:
 		result = self._PlaceOp(family_name, None, lookup_name)
 		if isinstance(result, dict):
 			should_place = result.get('returnValue', True)
-			lookup_name = result.get('lookupName', lookup_name)
+			swapped = result.get('lookupName', lookup_name)
+			if swapped != lookup_name:
+				# onPlaceOp chose another operator. Its name is also what a master without a manifest is stamped with
+				lookup_name = display_name = swapped
 		else:
 			should_place = True
 
@@ -1085,9 +1102,12 @@ class OpFamRegistryExt:
 					summ_dat.appendRow([f"{fam_name} {op_label}", summary])
 
 	def getFamilyInfo(self, fam_name):
+		"""Read the optional family_info DAT of an installed family."""
+		return self._familyInfoOf(self.InstalledFams.get(fam_name))
+
+	def _familyInfoOf(self, installer):
 		"""Read the optional family_info DAT from a family owner."""
 		import json
-		installer = self.InstalledFams.get(fam_name)
 		if not installer:
 			return {}
 

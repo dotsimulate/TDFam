@@ -1,12 +1,23 @@
 # Studio in the TDXFam development project
 
-Open `opfam-create_dev.toe` in TouchDesigner 2023. The saved project already
+Open `TDXFam_DEV.toe` in TouchDesigner 2023. The saved project already
 includes `TDXFam_create`, `TDXFamRegistry`, `TDXFam_studio` and the linked
 `TDXFam_Info` component. Select the development family in Studio and open
 **Settings** to check the family data path. No setup script is required.
 
 Save changed suspects with Private Investigator in TD 2023, then save the
 project. Use a separate project copy for checks in newer builds.
+
+## Two projects with Studio open
+
+Studio serves its page on the **Port** of `TDXFam_studio`, 9988 unless you
+change it. Two open projects must not share it: TouchDesigner starts the
+second server without an error, and its page then reaches the first project.
+Studio checks for this each time its server starts. When another program
+answers on its port, the panel says so and names a free port, and the
+`TDXFam_studio` COMP shows an error. Set **Port** to the free port, or close
+the other project and pulse **Open**. A project saved as a copy of another
+keeps the same port, so give it its own.
 
 ## Studio About and updates
 
@@ -119,7 +130,9 @@ family with unsaved settings.
 as credit, links and categories. It is saved as `listing` in
 [`family_info`](manifest-reference.md#family-info). **Copy listing**, here or on
 the Release page, copies these together with the tab, color, summary and the
-operators as OP Create shows them. Excluded operators are left out. The shape is
+operators as OP Create shows them. Excluded operators are left out. The
+[platform flags](config-reference.md#os-compatibility) come along, for the family
+and for each operator that runs on only one platform. The shape is
 the website's `family.json`, plus a `tdxfam_listing` format version.
 
 **Open the website** then opens the form that is filled in from it. Studio takes
@@ -301,16 +314,93 @@ To check the 2023 fallback, reinitialize the Studio extension and wait five
 frames. A single `/ui/dialogs/mainmenu/TDXFamStudio_button` should point to
 the Studio's `menubar/button` with its visibility set by **Menu Bar Button**.
 
+A note around `TDXFam_studio` in the project network says what Studio is for
+and lists the first steps. The line below adds it. If another operator stands
+where the note goes, the script moves the Studio's tile to the nearest free
+place and prints where. The note belongs to the project, so it does not travel
+with `TDXFam_studio.tox`.
+
+```python
+exec(open(project.folder + '/scripts/migrations/studio_note.py', encoding='utf-8').read())
+```
+
+The **Demo** family of the example project was made in Studio: a package
+with one generator, Drift, and two effects, Glow and Tint. A script adds
+what shows more of a family. Trail has a feedback loop and a shortcut that
+resets it. Blend has two inputs and a menu parameter. `<Demo Chain>` is a
+menu entry that places all of them wired, through `onPlaceOp` in the
+callbacks DAT. The family also gets a right-click entry, and Drift a
+`ParRetain` rule for an operator inside it. Run this line and wait for
+`ready: /Demo/Demo_FAM`. It skips what is already there.
+
+```python
+exec(open(project.folder + '/scripts/migrations/demo_family.py', encoding='utf-8').read())
+```
+
+Demo holds its own copy of the template and of the registry, as every family
+of a user does. That copy is not linked to the files in `install_scripts`, so
+it stays as it was while the development family moves on. The line below
+copies the text of every DAT of the template that differs into Demo, and then
+sets the package and registry version of Demo to those of the development
+family. The settings of the family, and a `default_callbacks` DAT that was
+edited, are left alone. It stops when the template has an operator that Demo
+does not have. Run it again after a change to `install_scripts`; the check
+below says `TO DO` when Demo is behind.
+
+```python
+exec(open(project.folder + '/scripts/migrations/demo_template.py', encoding='utf-8').read())
+```
+
+The template itself, `TDXFam_create`, is installed in the dev project as the
+**DEV** family, so that there is always something known to place while
+working on the framework. It has two generators, Spot and Gradient, and four
+effects, Pixelate, Edges, Shift and Mask. Their parameters cover Float, Int,
+Toggle, Menu, RGB and XY. The masters are in `custom_operators` and the
+settings in `TDXFam_Info`, both beside the template, so the release is the
+same as before: its release script still resets the name and unlinks both.
+The line below sets this up. With `REMOVE_OLD = True` at the top of the
+script it first deletes the masters the template had before and clears its
+Operator Folder; copies that are already placed stay. At the end it puts the
+three tiles in a row and a note, `dev_family_note`, around them that says
+what they are; if something stands in the way of the note, the row is moved
+to the nearest free place. Wait for `ready: /TDXFam_create`. It skips what
+is already there.
+
+```python
+exec(open(project.folder + '/scripts/migrations/dev_family.py', encoding='utf-8').read())
+```
+
+To see which migration scripts a project still needs, run the check. It runs
+every script in `scripts/migrations/` as a dry run, changes nothing, and
+prints one line per script: `DONE`, `TO DO` with what the script would still
+change, or `STOP` with the reason. The last line names the script to run next.
+
+```python
+exec(open(project.folder + '/scripts/migrations/check.py', encoding='utf-8').read())
+```
+
+The DAW example family has a repository of its own,
+[TDXDAW](https://github.com/function-store/TDXDAW), with a
+TouchDesigner 2025 project file that holds the family. It is no longer built
+in this project. The files of `examples/daw` and the script that built the
+family from them, `scripts/migrations/daw_example.py`, are in the history of
+this repository up to the commit that removed them, and in the history of
+TDXDAW.
+
 ## Which registry owns /sys?
 
 In the normal case only `/sys/TDXFamRegistry` holds `op.FAMREGISTRY`.
 `/sys/TDFamRegistry` is a compatibility component with version `1.99.99`
-and no shortcut. It points each incoming family at the real registry.
+and no shortcut. It points each incoming family at the real registry. It is
+placed beside the registry and not docked to it: destroying an operator
+destroys what is docked to it, and the compatibility component has to stay
+when a registry is replaced.
 
 The following results came from released family components in an isolated
-TD 2025.33070 project. The installed TDX build reports 1.0.1. For the two
-same-frame load orders the test used a temporary TDX version of 1.1.0 and
-TDFam 1.0.1. Both orders finished with both families on the same TDX registry.
+TD 2025.33070 project. The installed TDX build reported 1.0.1 then; it is
+2.0.0 now. For the two same-frame load orders the test used a temporary TDX
+version of 1.1.0 and TDFam 1.0.1. Both orders finished with both families on
+the same TDX registry.
 The 0.9 tests supplied each answer to the legacy version dialog in code.
 
 | Incoming TDFam after TDX | Outcome with the normal legacy cache through 1.0.1 |
@@ -326,6 +416,18 @@ Use **Keep Existing** in the old **Major Version Change** prompt. The
 developer-mode updater. Reinitializing the TDX family extension restored
 a single registry in the tested takeover and split cases. Check that the
 old installer will no longer force a replacement before retrying.
+
+A TDX family asks the same question only when the registry it carries is a
+major version ahead of the one in `/sys`: **Update** puts the newer one in.
+When its own is behind, the newer registry stays and nothing is asked.
+
+A family made with a 1.x development build still carries the older check,
+which also asks when it loads after 2.0.0. There **Keep Existing** is the
+right answer, since **Update** would put the 1.x registry back. No TDX 1.x
+has a release tag, so this is limited to development builds. The prompt
+ends when the family carries the current template: for the development
+family through `scripts/migrations/tdx_version.py`, for Demo through
+`scripts/migrations/demo_template.py`.
 
 ## Palette files
 

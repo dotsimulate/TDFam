@@ -108,7 +108,7 @@ Manifests define operator identity and optional per-operator metadata. Config ta
 
 - `group_mapping` controls default grouping and custom group order.
 - `label_replacements` applies label text replacements.
-- `os_incompatible` hides or disables operators by platform.
+- `os_incompatible` hides or disables operators by platform. The family and each operator also have Windows and Mac flags of their own, see [OS compatibility](config-reference.md#os-compatibility).
 - `settings` controls sort and ungrouped behavior.
 
 TDFam reads manifest data first for operator identity and per-operator fields, then applies config where config is designed to operate:

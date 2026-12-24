@@ -41,7 +41,7 @@ def setup():
     studio.op = dats.get
     ext_cls = runpy.run_path('studio/StudioExt.py', init_globals={'ui': ui})['StudioExt']
     ext = ext_cls.__new__(ext_cls)
-    ext.ownerComp, ext._sourceState, ext._studioUpdate, ext._website = studio, None, None, None
+    ext.ownerComp, ext._sourceState, ext._studioUpdate, ext._website, ext._portCheck = studio, None, None, None, None
     studio.ext = NS(StudioExt=ext)
     return studio, ui, request, deferred
 

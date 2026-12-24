@@ -5,10 +5,10 @@ import { CopyListing } from './CopyListing';
 import { parseColor } from './color';
 import { JsonEditor, Modal, Rows, object, unique, useDraft } from './Editors';
 import { GroupEditor } from './GroupEditor';
-import { ACCESS, LISTING, SYSTEMS, listedGroups, shopOf } from './listing';
+import { ACCESS, LISTING, listedGroups, shopOf, systemsOf } from './listing';
 import { nameProblem, rgb } from './NewFamily';
 import { OpCreatePreview } from './OpCreatePreview';
-import { buildMenu, menuSort, moveItem, renamedLayout, splitTypes, usesType, type MenuItem, type Platform } from './opCreate';
+import { PLATFORMS, buildMenu, menuSort, moveItem, renamedLayout, splitTypes, usesType, type MenuItem, type Platform } from './opCreate';
 import { Select } from './Select';
 import type { Compatibility, FamilyConfig, FamilyValues, Listing, MenuEntry, Settings, Studio } from './studio';
 
@@ -72,6 +72,9 @@ function imported(current: FamilyConfig, input: Record<string, unknown>): Family
   const info = result.family_info;
   if (['summary', 'doc_url', 'support_url'].some(k => k in info && typeof info[k] !== 'string'))
     throw Error('Summary, documentation and support must be text.');
+  if ('os_compatible' in info && (!object(info.os_compatible) || Object.entries(info.os_compatible).some(([key, flag]) =>
+      !['windows', 'mac'].includes(key) || ![0, 1].includes(flag as number))))
+    throw Error('os_compatible takes windows and mac flags of 0 or 1.');
   if ([...Object.values(result.settings), ...Object.values(result.tables.label_replacements)].some(v =>
       typeof v !== 'string' && typeof v !== 'number')) throw Error('Settings and replacement values must be text or numbers.');
   return result as FamilyConfig;
@@ -157,6 +160,13 @@ export function FamilySettings({ studio, live, onDirty }: { studio: Studio; live
   const set = (patch: Partial<FamilyValues>) => change({ values: { ...values, ...patch } });
   const setInfo = (patch: Partial<FamilyConfig['family_info']>) => change({ info: { ...info, ...patch } });
   const setListing = (key: keyof Listing, value: string) => setInfo({ listing: { ...info.listing, [key]: value } });
+  // The family's own platforms. Both on is the default and is not written.
+  const runsOn = (key: Platform) => Number(info.os_compatible?.[key] ?? 1) === 1;
+  const setRunsOn = (key: Platform, on: boolean) => {
+    const flags = { windows: +runsOn('windows'), mac: +runsOn('mac'), [key]: +on };
+    const { os_compatible, ...rest } = info;
+    change({ info: flags.windows && flags.mac ? rest : { ...rest, os_compatible: flags } });
+  };
   const setting = (key: string, value: string) => change({ settings: { ...settings, [key]: value } });
   const pick = (key: string, title: string, choices: [string, string][]) =>
     <Select aria-label={title} value={String(settings[key] ?? choices[0][0])} onChange={v => setting(key, v)}
@@ -304,7 +314,7 @@ export function FamilySettings({ studio, live, onDirty }: { studio: Studio; live
         <div className="form">
           {LISTING.map(([key, label, placeholder]) => {
             const value = info.listing?.[key] ?? '';
-            const choices = key === 'access' ? ACCESS : key === 'os' ? SYSTEMS : null;
+            const choices = key === 'access' ? ACCESS : key === 'os' ? systemsOf(info) : null;
             const id = 'listing-' + key;
             return <div className="form-row" key={key}>
               {choices ? <span className="name">{label}</span> : <label className="name" htmlFor={id}>{label}</label>}
@@ -323,8 +333,16 @@ export function FamilySettings({ studio, live, onDirty }: { studio: Studio; live
         <Pairs items={data.labels} label="replacement" names={['Find', 'Replace with']} ordered onChange={labels => change({ labels })} />
       </>}
       {tab === 'Compatibility' && <>
+        <div className="runs-on">
+          <span>The family runs on</span>
+          {PLATFORMS.map(([key, label]) => <label key={key}><input type="checkbox" aria-label={'Family runs on ' + label} checked={runsOn(key)}
+            onChange={e => setRunsOn(key, e.target.checked)} /> {label}</label>)}
+        </div>
+        <p className="note">Both platforms are on by default. A platform that is off for the family disables all of its operators there.
+          One operator is limited on its own page, under Details, or by a rule here.</p>
+        <h3>Rules</h3>
         <p className="note">{showPreview && 'Select an operator above to add or edit its rule. '}
-          Operators work on both platforms by default. Exclude hides or disables an operator on both platforms according to the Menu setting.</p>
+          Exclude hides or disables an operator on both platforms according to the Menu setting.</p>
         <Rows<[string, Compatibility]> label="rule" items={data.systems} onChange={systems => change({ systems })}
           blank={() => ['', { windows: 1, mac: 1, exclude: 0 }]}>
           {([name, rule], update, i) => <>

@@ -385,7 +385,11 @@ class OpFamCreateExt:
         if template_version is None:
             return True
 
-        # If major version differs, prompt user
+        # An older bundle never replaces a newer registry, so there is nothing to ask.
+        if existing_version[0] > template_version[0]:
+            return True
+
+        # A newer major version replaces the registry only after the user agrees.
         if existing_version[0] != template_version[0]:
             existing_str = '.'.join(str(x) for x in existing_version)
             template_str = '.'.join(str(x) for x in template_version)

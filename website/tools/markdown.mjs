@@ -5,9 +5,11 @@ import hljs from 'highlight.js';
 // once it has. URLs are left alone: GitHub redirects the old repo address.
 export const renameProduct = (text) => text.replace(/(https?:\/\/\S+)|TDFam/g, (match, url) => url || 'TDXFam');
 
-// docs/*.md link to each other as files; on the site each is a directory.
-export const rewriteDocLinks = (text) =>
-  text.replace(/\]\((?:\.\/|docs\/)?([a-z-]+)\.md(#[^)]*)?\)/g, (_, slug, hash = '') => `](/docs/${slug}/${hash})`);
+// docs/*.md link to each other as files; on the site each is a directory. One that
+// `onSite` says has no page here is linked on GitHub, in `repo`.
+export const rewriteDocLinks = (text, { onSite = () => true, repo = '' } = {}) =>
+  text.replace(/\]\((?:\.\/|docs\/)?([a-z-]+)\.md(#[^)]*)?\)/g, (_, slug, hash = '') =>
+    `](${onSite(slug) ? `/docs/${slug}/` : `${repo}/blob/main/docs/${slug}.md`}${hash})`);
 
 export function parseFrontmatter(text) {
   const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n/.exec(text);

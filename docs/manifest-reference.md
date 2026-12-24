@@ -42,6 +42,7 @@ fallback in JSON so it cannot reappear on placement.
   "op_color": [0.2, 0.6, 0.4],
   "isFilter": false,
   "compatible_types": ["CHOP", "TOP"],
+  "os_compatible": {"windows": 1, "mac": 0},
   "search_words": ["random", "texture", "grain"],
   "pop_menu": [
     {
@@ -67,6 +68,7 @@ fallback in JSON so it cannot reappear on placement.
 | `op_color` | Optional `[R, G, B]` list applied to the master, and to placed, updated, or restored operators. Overrides the family color for this operator, also while `Enforceopcolors` is on. |
 | `isFilter` | Optional boolean. Selects filter vs generator menu layout. If omitted, embedded ops use generator layout and file-based ops default to filter. |
 | `compatible_types` | Optional per-operator compatibility override for the append/connect workflow. |
+| `os_compatible` | Optional platform flags of this operator, `windows` and `mac`, each `1` or `0`. Both are on when the field or a flag is left out. A platform that is off disables the operator in the TAB menu there. The family has the same flags in `family_info`, see [OS compatibility](config-reference.md#os-compatibility). |
 | `search_words` | Optional list, or comma/space-separated string, of extra search terms for the TAB menu. |
 | `pop_menu` | Optional right-click menu entries. See [Pop Menu Items](#pop-menu-items). |
 
@@ -222,6 +224,7 @@ the [family config](config-reference.md#json-importexport).
 | `doc_url` | Family documentation URL. Used as the right-click `Documentation` fallback when an operator has no `OpInfo.doc_url`. |
 | `support_url` | Optional support URL. Adds a built-in `Support` right-click item for every operator in this family. |
 | `PopMenu` | Family-level right-click menu entries. These appear on every operator in the family, before any per-operator `pop_menu` entries. |
+| `os_compatible` | Optional platform flags of the whole family, `windows` and `mac`, each `1` or `0`. Both are on when the field or a flag is left out. See [OS compatibility](config-reference.md#os-compatibility). |
 | `listing` | Optional details for the TDXFam website, all text: `creator`, `creator_url`, `website`, `access`, `support`, `source`, `video`, `tags`, `os`, `name` and `about`. Edited under **Settings → Website**. TouchDesigner's menus don't use it. |
 
 ## Pop Menu Items

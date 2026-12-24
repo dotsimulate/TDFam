@@ -314,7 +314,7 @@ export function familyPage(ctx, f) {
   ${f.media.length ? `<section class="family-media wrap" aria-labelledby="media"><div class="say"><h2 id="media">${own ? `From ${esc(f.name)}.` : 'Watch it.'}</h2></div><div class="gallery" data-count="${f.media.length}">${each(f.media, (m) => mediaItem(f, m))}</div></section>` : ''}
   ${noOps ? '' : `<section class="family-ops wrap" aria-labelledby="operators"><div class="say"><h2 id="operators">${f.op_list_note ? 'Some of its operators.' : `${total} operators.`}</h2>${f.op_list_note ? ` <p>${esc(f.op_list_note)}</p>` : ''}</div>
     ${total > 24 ? `<label class="ops-find"><span class="hide">Filter operators</span><input type="search" data-ops-filter placeholder="Filter ${total} operators" autocomplete="off"></label>` : ''}
-    <div class="ops${bare ? ' ops-bare' : ''}" data-ops>${each(f.groups, (g) => `<section class="ops-group"><h3>${esc(g.name)}</h3><dl>${each(g.ops, (o) => `<div class="op" id="${opId(o)}"><dt>${o.url ? ext(o.url, esc(o.label)) : esc(o.label)}</dt>${o.summary ? `<dd>${esc(o.summary)}</dd>` : ''}</div>`)}</dl></section>`)}</div>
+    <div class="ops${bare ? ' ops-bare' : ''}" data-ops>${each(f.groups, (g) => `<section class="ops-group"><h3>${esc(g.name)}</h3><dl>${each(g.ops, (o) => `<div class="op" id="${opId(o)}"><dt>${o.url ? ext(o.url, esc(o.label)) : esc(o.label)}${o.os && o.os !== f.requires.os ? ` <span class="op-os">${esc(o.os)} only</span>` : ''}</dt>${o.summary ? `<dd>${esc(o.summary)}</dd>` : ''}</div>`)}</dl></section>`)}</div>
   </section>`}
   <nav class="next wrap" aria-label="Family navigation">
     <a href="/families/${next.slug}/" style="--c:${next.glow}">
@@ -332,6 +332,7 @@ const MANIFEST = [
   ['summary', '"Band-limited procedural noise source."', 'The help text in the dialog.'],
   ['search_words', '["random", "grain"]', 'Extra words that find it in search.'],
   ['doc_url', '"https://example.com/docs/noise_gen"', 'Where Documentation goes in the right-click menu.'],
+  ['os_compatible', '{"windows": 1, "mac": 0}', 'Where it runs. It is greyed out in the dialog on a platform that is 0, and both are on if you leave this out.'],
   ['op_type', '"noise_gen"', 'What the operator is. Stubs and updates look it up by this, so it never changes.'],
   ['op_version', '"1.2.0"', 'Compared between sources, so the newest one is used.'],
 ];
@@ -498,7 +499,7 @@ export function listing(ctx, { studio = false } = {}) {
   })}
     <div class="pair">
       ${field('about', 'About it', { area: true, rows: 5, max: 1500, hint: 'A paragraph or two for your page.' })}
-      ${field('ops', 'Operator names', { area: true, rows: 5, max: 20000, cls: 'mono', placeholder: 'Generators:\nNoise Gen\nColor Ramp\nFilters:\nBlur', hint: '<span data-ops-hint>One per line. A line ending in a colon starts a group. <code>Blur: What it does</code> adds a summary.</span>' })}
+      ${field('ops', 'Operator names', { area: true, rows: 5, max: 20000, cls: 'mono', placeholder: 'Generators:\nNoise Gen\nColor Ramp\nFilters:\nBlur', hint: '<span data-ops-hint>One per line. A line ending in a colon starts a group. <code>Blur: What it does</code> adds a summary, and <code>Blur [Windows]</code> or <code>[macOS]</code> says it only runs there.</span>' })}
     </div>`)}
 
   ${panel(1, `

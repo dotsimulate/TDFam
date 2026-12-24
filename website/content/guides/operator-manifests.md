@@ -28,6 +28,18 @@ A manifest says what an operator is and what to keep when it is stubbed or updat
 
 **Choose `op_type` carefully and don't change it.** It is how TDXFam recognises an operator when it replaces a stub or runs an update. You can change the label, the node name and the file name whenever you like.
 
+## Say where it runs
+
+An operator runs on Windows and Mac unless you say otherwise. Turn a platform off in `OpInfo`:
+
+```json
+{
+  "os_compatible": {"windows": 1, "mac": 0}
+}
+```
+
+It stays in the menu there, greyed out. In the Studio this is **Runs on**, in the operator's **Details**. A whole family has the same flags in `family_info`. [OS compatibility](/docs/config-reference/#os-compatibility) explains how they combine.
+
 ## Where to put it
 
 **Embedded operators:** pulse `Ensuremanifests` and edit the DATs inside `FamManifest`.
