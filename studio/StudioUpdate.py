@@ -39,14 +39,28 @@ class StudioUpdater:
 		self.available = tdu.Dependency(False)
 		self.busy = tdu.Dependency(False)
 		self.repository = ''
+		self.moved = False      # GitHub sent the question for the newest release on, as it does after a rename
+
+	def _source(self):
+		"""owner/name the release is from. After GitHub's own redirect that is the name on the release page."""
+		release = self.client.state['release']
+		if self.moved and release:
+			page = re.fullmatch(r'https://github\.com/([\w.-]+/[\w.-]+)/releases/tag/[^/]+', release['page'])
+			if page:
+				return page.group(1)
+		return self.repository
 
 	def _validate_url(self, url, request):
 		if self.repository != self.client.repository:
 			raise ValueError('Repository changed. Check for Studio updates again.')
 		if request[0] == 'latest':
+			target = urlsplit(url)
+			if target.scheme != 'https' or target.hostname != 'api.github.com':
+				raise ValueError('Unexpected Studio release redirect.')
+			self.moved = request[2] > 0
 			return
 		if request[2] == 0:
-			expected = 'https://github.com/%s/releases/download/%s/%s' % (self.repository, request[1], ASSET)
+			expected = 'https://github.com/%s/releases/download/%s/%s' % (self._source(), request[1], ASSET)
 			if url.lower() != expected.lower():
 				raise ValueError('The Studio asset does not belong to this GitHub release.')
 		else:
@@ -97,7 +111,7 @@ class StudioUpdater:
 			message = ('Update %s from %s to %s using %s from %s?\n\n'
 			           'Save any unfinished edits first. Studio will restart and keep its settings. '
 			           'A backup will be saved in the project’s Backup folder.'
-			           % (self.studio.path, self.studio.par.Version.eval(), tag, ASSET, self.repository))
+			           % (self.studio.path, self.studio.par.Version.eval(), tag, ASSET, self._source()))
 			if self.studio.par.externaltox.eval():
 				message += '\n\nThe external link will point to the downloaded version. The original file stays in place.'
 			if ui.messageBox('Update TDXFam Studio', message, buttons=['Cancel', 'Update Studio']) != 1:
