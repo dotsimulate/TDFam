@@ -14,13 +14,15 @@ _OLD_PACKAGE_HELP = ('The COMP the studio releases as one .tox. Empty: the famil
                      'family is inside of to release that COMP, with your other tools or families beside the '
                      'family; then only references outside of it are problems. It is cleared in the release.')
 # Stock template reset scripts, ignoring Private Investigator headers, comments and blank lines.
-# A developer's own pre_release must still run normally.
+# A developer's own pre_release must still run normally. scripts/tests/release_scripts.py checks
+# that the current ones are here.
 TEMPLATE_RESETS = {
 	'50e5af0d23284bc49b948dfce018473695dc264d5266021483f8a8adbfa52ed0',  # shipped 0.9.0 / 0.9.1
 	'b9c19c066575c37145d85e2cdd4337a1ae4c2b09054d37611f8c9005000e5ed3',  # 0.9
 	'3124dbd50e1fc01a4e1951f5b15793bb8c9f7855ab255f6982d8ffcf46016a5b',  # 1.0
 	'151ec6126d7348546c4a1c097a5808589f54525e987c8a0e5025c7bb42b80382',  # TDX
 	'57daa6b8bbdd1d5cb314cd5fa0b221b1de6277d190c614f843fba7657e8aae63',  # Info COMP
+	'85e0cd08f5d4a1be9b0226c86fe18e0c388925637b2d05c3b46c4d597b304bd6',  # drops file links
 }
 
 
@@ -49,6 +51,11 @@ def detach_template(family):
 	reset = registry.op('pre_release') if registry else None
 	if reset is not None and _body(reset) in (
 			'parent().customPages[1].destroy()',
+			"internal = op('internal_pars')\nfor _par in internal.customPars:\n    _par.val = False\n"
+			'parent().customPages[1].destroy()\nme.destroy()',
+			"for dat in parent().findChildren(type=DAT):\n"
+			"    if dat.par['file'] is not None and dat.par['syncfile'] is not None:\n"
+			"        dat.par.syncfile = False\n        dat.par.file = ''\n"
 			"internal = op('internal_pars')\nfor _par in internal.customPars:\n    _par.val = False\n"
 			'parent().customPages[1].destroy()\nme.destroy()'):
 		reset.destroy()
