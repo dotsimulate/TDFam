@@ -12,6 +12,13 @@ for comp in parent().findChildren(type=COMP):
         print(f'pre_release: {comp.path} is the studio, removed from the release. Move it out of the family.')
         comp.destroy()
 
+# The text of every file is saved in the component. A link that stays makes TouchDesigner look
+# for that file in the project of the user, and read it if there happens to be one.
+for dat in parent().findChildren(type=DAT):
+    if dat.par['file'] is not None and dat.par['syncfile'] is not None:
+        dat.par.syncfile = False
+        dat.par.file = ''
+
 internal = op('internal_pars')
 for _par in internal.customPars:
     _par.val = False

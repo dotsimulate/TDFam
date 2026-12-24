@@ -44,6 +44,7 @@ class UpdateManager:
 		comp_type, info_type = resolve_op_type(comp, family_name, self.registry.TagManager)
 
 		if comp_type:
+			self.registry.FileManager.check_folder(family_name)
 			result = self.registry.FileManager.get_operator_source(
 				family_name, comp_type
 			)

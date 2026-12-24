@@ -311,6 +311,7 @@ class StubManager:
 		# Find master
 		# Find master
 		target_parent = stub.parent()
+		self.registry.FileManager.check_folder(family_name)
 		source_type, source = self.registry.FileManager.get_operator_source(
 			family_name, op_type
 		) or (None, None)

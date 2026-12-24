@@ -153,6 +153,43 @@ def test_manual_update():
     assert 'again' in updater.status.val and not updater.busy.val
 
 
+def test_update_after_rename():
+    """GitHub sends the old name on to the repository's number, and the answer names the new one."""
+    renamed = 'dotsimulate/Renamed'
+    page = f'https://github.com/{renamed}/releases/tag/v2.1.0'
+    asset = f'https://github.com/{renamed}/releases/download/v2.1.0/{ASSET}'
+    def answer(page=page, asset=asset):
+        body = json.loads(release('v2.1.0', browser_download_url=asset))
+        return json.dumps(dict(body, html_url=page)).encode()
+    moved = {'Location': 'https://api.github.com/repositories/1/releases/latest'}
+    studio, ui, request, deferred = setup()
+    updater = studio.ext.StudioExt.studioUpdate
+    updater.check()
+    updater.received({'code': 301}, moved, b'', 100)
+    updater.received({'code': 200}, {}, answer(), 101)
+    assert updater.available.val, updater.status.val
+    updater.update()
+    assert renamed in ui.messageBox.call_args.args[1]       # the question names where the file comes from
+    assert request.call_args.args[0] == asset
+    updater.received({'code': 200}, {}, PAYLOAD, 102)
+    assert len(deferred) == 1
+    # Without GitHub's redirect another name is not ours, and neither is a file of a third repository or release
+    other = asset.replace('Renamed', 'Other')
+    for hop, body in ((None, answer()), (moved, answer(asset=other)), (moved, answer(asset=asset.replace('v2.1.0', 'v2.0.9')))):
+        studio, ui, request, deferred = setup()
+        updater = studio.ext.StudioExt.studioUpdate
+        updater.check()
+        if hop:
+            updater.received({'code': 301}, hop, b'', 100)
+        updater.received({'code': 200}, {}, body, 101 if hop else 100)
+        assert 'GitHub release' in updater.status.val and not updater.available.val, updater.status.val
+    studio, ui, request, deferred = setup()
+    updater = studio.ext.StudioExt.studioUpdate
+    updater.check()
+    updater.received({'code': 301}, {'Location': 'https://unrelated.invalid/latest'}, b'', 100)
+    assert request.call_count == 1 and 'redirect' in updater.status.val and not updater.busy.val
+
+
 def test_refusals():
     for body, message in ((release('v1.0.1'), 'up to date'), (release('v0.9.4'), 'up to date'),
                           (release('unstable'), 'version'), (release(asset='TDXFam_create.tox'), ASSET),
@@ -242,6 +279,7 @@ if __name__ == '__main__':
     test_website()
     test_latest_follows_rename()
     test_manual_update()
+    test_update_after_rename()
     test_refusals()
     test_corrupt_downloads()
     test_separate_assets()

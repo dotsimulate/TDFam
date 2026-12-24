@@ -9,6 +9,9 @@ import re
 import requests
 
 
+REDIRECTS = 5
+
+
 class githubRemote:
 	"""
 	Handles GitHub API interactions for checking releases and downloading files.
@@ -17,6 +20,7 @@ class githubRemote:
 	def __init__(self, ownerComp):
 		self.ownerComp = ownerComp
 		self._log = None
+		self._redirects = 0
 
 	@property
 	def log(self):
@@ -184,6 +188,7 @@ class githubRemote:
 
 	def PollLatestTag(self):
 		"""Trigger an async check for the latest release tag."""
+		self._redirects = 0
 		webclient = self.ownerComp.op('webclient1')
 		if webclient:
 			webclient.par.request.pulse()
@@ -192,11 +197,18 @@ class githubRemote:
 		"""
 		Callback when the tag check response is received.
 		Extracts the tag from the redirect location and notifies the updater.
+		A repository that was renamed answers with its new address first, without
+		a tag, so that address is asked again.
 
 		Args:
 			location: The redirect URL containing the tag
 		"""
 		tag = self._extract_github_tag(location)
+		if tag is None and self._redirects < REDIRECTS and re.fullmatch(
+				r'https://github\.com/[\w.-]+/[\w.-]+/releases/latest', location or ''):
+			self._redirects += 1
+			self.ownerComp.op('webclient1').request(location, 'GET')
+			return
 		# Notify the parent Updater component
 		if hasattr(parent, 'Updater') and hasattr(parent.Updater, 'OnPolledLatestTag'):
 			parent.Updater.OnPolledLatestTag(tag)

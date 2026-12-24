@@ -197,6 +197,9 @@ class FamilyMigrate:
 				             % legacy.par.externaltox.eval())
 			if 'default_callbacks' in state['tables']:
 				notes.append('Your edited default_callbacks DAT stays inside the family.')
+			folder = self._folder_note(legacy, staged)
+			if folder:
+				notes.append(folder)
 			if added:
 				notes.append('Custom parameters copied from this family include %s.' % ', '.join(added))
 			for child, stock in self._stock_wires(state['inside'], legacy):
@@ -214,6 +217,20 @@ class FamilyMigrate:
 			                                  [c.id for c in state['inside']])
 			state.update(legacy=legacy, registry=registry, package=package)
 			yield plan, staged, state
+
+	def _folder_note(self, legacy, staged):
+		"""folder1 is part of the runtime, so an edited Root Folder is replaced. Say so before it happens."""
+		roots = []
+		for comp in (legacy, staged):
+			dat = comp.op('folder1')
+			if dat is None or dat.par['rootfolder'] is None:
+				return ''
+			par = dat.par['rootfolder']
+			roots.append(par.expr if par.mode == ParMode.EXPRESSION else par.val)
+		if roots[0] == roots[1]:
+			return ''
+		return ('The Root Folder of folder1 was edited in this family and is not carried over. '
+		        'The new family uses %s. The old setting stays in the backup.' % (roots[1] or 'an empty one'))
 
 	def _backup_path(self, legacy):
 		"""An exact path to show at review time. Never overwrite another migration's backup."""

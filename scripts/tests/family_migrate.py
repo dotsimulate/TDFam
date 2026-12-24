@@ -98,6 +98,27 @@ def test_migrate():
         assert 'default_callbacks' in plan['tables'] and plan['callbacks'].endswith('/default_callbacks')
         assert plan['installed'] and plan['package'] == old.path and plan['folder'] == 'operators/live'
         assert not Path(plan['backup']).exists()
+        # folder1 belongs to the runtime. An edited root folder is not carried, so the review names it.
+        assert not any('folder1' in note for note in plan['notes'])
+        stock, guarded = 'parent().par.Opfolder', "parent().par.Opfolder if parent().par.Ready else ''"
+        roots = {'old': stock, 'new': stock}
+        def folder_dat(which):
+            return NS(par=Pars(rootfolder=par('rootfolder', roots[which], mode=MODE.EXPRESSION)))
+        reads = {'old': old.op, 'new': None}
+        old.op = lambda name: folder_dat('old') if name == 'folder1' else reads['old'](name)
+        plain_stage = source.Template
+        @contextmanager
+        def stage_with_folder(tox):
+            with plain_stage(tox) as new:
+                inner = new.op
+                new.op = lambda name: folder_dat('new') if name == 'folder1' else inner(name)
+                yield new
+        source.Template = stage_with_folder
+        assert not any('folder1' in note for note in preview()['notes'])
+        roots['old'] = guarded
+        notes = [note for note in preview()['notes'] if 'folder1' in note]
+        assert len(notes) == 1 and stock in notes[0] and 'backup' in notes[0], notes
+        old.op, source.Template = reads['old'], plain_stage
         # A wrapper is optional and its changed paths are part of the review, even on a legacy project.
         wrapped = migrator.Check(old, str(template), wrap=True)
         assert annotate.call_args.args[1:3] == ('family_package', 'Family package')
