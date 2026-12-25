@@ -564,6 +564,7 @@ class OpFamRegistryExt:
 		Modify the placed operator before it is added to the scene.
 		"""
 		family_owner = self.GetFamilyOwner(fam_name)
+		self.FileManager.check_folder(fam_name)	# not in OpManager: Studio puts that one into older registries
 		clone = self.OpManager.manageOpClone(family_owner, opType, display_name)
 		return clone
 

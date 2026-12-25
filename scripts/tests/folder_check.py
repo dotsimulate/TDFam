@@ -1,6 +1,7 @@
 """New and changed operator files are found when they matter: late folders, categories, files that keep their name."""
 
 from pathlib import Path
+import re
 import runpy
 import sys
 from tempfile import TemporaryDirectory
@@ -99,6 +100,13 @@ def test_files_written_one_by_one():
         t.files.check_folder('Unknown')
 
 
+def test_older_registries():
+    # Studio copies OpManager into a 1.0.1 template, next to the FileManager of 1.0.1
+    text = (SRC / 'OpManager.py').read_text(encoding='utf-8-sig')
+    known = {'get_operator_source', 'refresh_cache', 'refresh_search_words_cache', '_parse_tox_info', '_parse_version'}
+    assert set(re.findall(r'FileManager\.(\w+)', text)) <= known
+
+
 def test_a_failing_family():
     with TemporaryDirectory() as root:
         t = setup(Broken=Path(root, 'a'), Wave=Path(root, 'b'))
@@ -116,5 +124,6 @@ if __name__ == '__main__':
     test_every_kind_of_change()
     test_read_by_someone_else()
     test_files_written_one_by_one()
+    test_older_registries()
     test_a_failing_family()
-    print('Passed the folder check: late folders, every kind of change, files written one by one and failures')
+    print('Passed the folder check: late folders, every kind of change, files written one by one, older registries and failures')
