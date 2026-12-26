@@ -324,10 +324,42 @@ def test_menu():
     owner.loadByteArray.assert_called_once()
 
 
+def test_starts_with_project():
+    # Without Initialize Extensions on Start both buttons are gone after reopening a project.
+    # A file saved in 2023 comes without the setting, because it is new in 2025.
+    def setting(value):
+        found = NS(val=value)
+        found.eval = lambda: found.val
+        return found
+
+    host = NS(par=Pars(**{name: setting(None) for name in (
+        'Promotepars', 'Comp', 'Canonicalname', 'Align', 'Displayed', 'Autoregister')}, initextonstart=setting(False)))
+    menubar = NS(op={'FNS_MainMenuRegistry': host}.get)
+    menu = runpy.run_path('studio/MenuButton.py')
+    menu['_ensureHost'](NS(op={'menubar': menubar}.get), True)
+    assert host.par.initextonstart.val is True
+
+    class Installer:
+        def __init__(self, **kw):
+            self.Properties, self.config, self.operators_folder = {}, Mock(), None
+
+    class Callbacks:
+        def __init__(self, ownerComp):
+            pass
+
+    modules = dict(mod=lambda name: NS(OpFamCreateExt=Installer, ChainedCallbacksExt=Callbacks))
+    family = runpy.run_path('install_scripts/OpFamExt.py', init_globals=modules)['OpFamExt']
+    owner = NS(par=Pars(Family=setting('Demo'), initextonstart=setting(False)), parent=lambda: None)
+    family(owner)
+    assert owner.par.initextonstart.val is True
+    family(NS(par=Pars(Family=setting('Demo')), parent=lambda: None))      # 2023 does not have it
+
+
 if __name__ == '__main__':
     test_studio()
     test_release_layout()
     test_callbacks()
     test_extension_lifecycle()
     test_menu()
-    print('Passed family layouts, release references, previews, callbacks, extension lifecycle, FNS bootstrap and menu adoption')
+    test_starts_with_project()
+    print('Passed family layouts, release references, previews, callbacks, extension lifecycle, FNS bootstrap, menu adoption and starting with the project')

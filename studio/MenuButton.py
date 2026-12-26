@@ -2,9 +2,9 @@
 The button of the studio in TouchDesigner's main menu bar: menubar/button, shown there by
 FNS_MainMenuRegistry, which shares the bar with other tools.
 
-The registry is a component saved in TouchDesigner 2025. The studio carries its .tox as a
-virtual file and adds it to `menubar` when it runs in 2025 or newer, so a studio saved in
-2023 has it too. In 2023 a Select COMP in the bar shows the button instead.
+The registry is made for TouchDesigner 2025. Its .tox is saved in 2023, because a 2025 build
+asks before it opens a file from a newer one. The studio carries it as a virtual file and adds
+it to `menubar` when it runs in 2025 or newer. In 2023 a Select COMP in the bar shows the button instead.
 """
 
 REGISTRY = 'FNS_MainMenuRegistry'
@@ -36,7 +36,8 @@ def _ensureHost(studio, shown):
 		host.name = REGISTRY
 		host.nodeX, host.nodeY = 200, 0
 	for name, value in (('Promotepars', False), ('Comp', 'button'), ('Canonicalname', NAME),
-	                    ('Align', 'right'), ('Displayed', shown), ('Autoregister', True)):
+	                    ('Align', 'right'), ('Displayed', shown), ('Autoregister', True),
+	                    ('initextonstart', True)):      # new in 2025, so the .tox saved in 2023 lost it
 		par = host.par[name]
 		if par.val != value:
 			par.val = value

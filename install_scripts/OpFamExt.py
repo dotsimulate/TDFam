@@ -40,6 +40,7 @@ class OpFamExt(ChainedCallbacksExt, OpFamCreateExt):
 
             self._sync_parameters()
             self._ensure_family_info_dat()
+            self._start_with_project()
 
             if self.operators_folder and not self.dynamic_refresh and self.fam_registry:
                 self.fam_registry.RefreshCache(self.Properties['family_name'], self.ownerComp, self.operators_folder)
@@ -62,6 +63,15 @@ class OpFamExt(ChainedCallbacksExt, OpFamCreateExt):
             self.Properties['naming_convention'] = p.Namingconvention.eval()
         if hasattr(p, 'Compatibletypes'):
             self.Properties['compatible_types'] = self._parse_compatible_types(p.Compatibletypes.eval())
+
+    def _start_with_project(self):
+        """
+        Turn on Initialize Extensions on Start, or some 2025 builds open a saved project without
+        the family and its FAM button. It is new in 2025, so a family saved in 2023 comes without it.
+        """
+        par = self.ownerComp.par['initextonstart']
+        if par is not None and not par.eval():
+            par.val = True
 
     def _ensure_family_info_dat(self):
         """Create the optional family_info JSON DAT when it is missing."""
