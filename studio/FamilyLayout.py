@@ -23,6 +23,7 @@ TEMPLATE_RESETS = {
 	'151ec6126d7348546c4a1c097a5808589f54525e987c8a0e5025c7bb42b80382',  # TDX
 	'57daa6b8bbdd1d5cb314cd5fa0b221b1de6277d190c614f843fba7657e8aae63',  # Info COMP
 	'85e0cd08f5d4a1be9b0226c86fe18e0c388925637b2d05c3b46c4d597b304bd6',  # drops file links
+	'296ff2a134138f2019d7ba8178e98c87c3615230a83385c4baa68d0df706fd52',  # clears the data of the family
 }
 
 

@@ -62,7 +62,7 @@ Videos need a still `poster`, which is what the node shows. A `youtube` item tak
 
 ## Links that never change
 
-`content/links.json` lists the addresses that the Studio, the registry, posts and other READMEs can rely on: `/get-listed/studio/`, `/download/studio`, `/issues` and so on. Components stay in people's projects for years, so they should link to one of these and never to GitHub directly. When something moves, change `to` here. The site's own address is `url` in `site.json`. The Studio reads it from the **Website** field of the GitHub repo, and uses `https://tdxfam.dev` while that is empty, so change both when the site moves.
+`content/links.json` lists the addresses that the Studio, the registry, posts and other READMEs can rely on: `/get-listed/studio/`, `/download/studio`, `/issues` and so on. Components stay in people's projects for years, so they should link to one of these and never to GitHub directly. When something moves, change `to` here. The site's own address is `url` in `site.json`. The Studio reads it from the **Website** field of the GitHub repo, and opens the repo itself while that is empty, so change both when the site moves.
 
 The build turns the list into `dist/_redirects` (Netlify, Cloudflare Pages and the local preview) and into `redirects` in `vercel.json`, which you commit. It fails when an address hides a page or leads to a page that doesn't exist. `{repo}` is the repo in `site.json`, so renaming the repo is one change. The `/download/` links work from the first TDXFam release on, because the files have new names.
 

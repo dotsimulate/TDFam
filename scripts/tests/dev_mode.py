@@ -17,6 +17,7 @@ def poll(tag):
     updater = module['ExtUpdater'].__new__(module['ExtUpdater'])
     updater.ownerComp = NS(par=NS(Target=NS(eval=lambda: NS(name='registry', par=NS(Version=NS(eval=lambda: 'v1.0.1'))))))
     updater.IsUpdatable, updater.isMajorUpdateAllowed = NS(val=False), True
+    updater.page, updater._opening = '', False
     updater.Update, updater._set_update_indicator, updater._set_status_message = Mock(), Mock(), Mock()
     updater.OnPolledLatestTag(tag)
     assert not ui.messageBox.called and not updater.Update.called, tag

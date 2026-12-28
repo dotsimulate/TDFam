@@ -8,7 +8,6 @@ from urllib.parse import urlsplit
 
 VERSION = '2.0.0'
 ASSET = 'TDXFam_studio.tox'
-PROJECT_URL = 'https://github.com/dotsimulate/TDFam'
 CREATORS = (
 	('Lyell Hintz / dotsimulate', 'https://dotsimulate.com'),
 	('Dan Molnar / Function Store', 'https://www.functionstore.xyz/link-in-bio'),
@@ -44,7 +43,7 @@ class StudioUpdater:
 	def _source(self):
 		"""owner/name the release is from. After GitHub's own redirect that is the name on the release page."""
 		release = self.client.state['release']
-		if self.moved and release:
+		if (self.moved or self.repository.isdigit()) and release:
 			page = re.fullmatch(r'https://github\.com/([\w.-]+/[\w.-]+)/releases/tag/[^/]+', release['page'])
 			if page:
 				return page.group(1)

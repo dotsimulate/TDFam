@@ -26,7 +26,9 @@ project link, bundled license, creator support links and Studio version.
 The controls work without a family selected.
 
 **Check for Updates** looks for `TDXFam_studio.tox` in the latest GitHub
-release of the configured **Repository**. Checks run on demand. New Family
+release of the configured **Repository**. That is the ID GitHub gave the
+repository, which stays the same when it is renamed or moved. `owner/name`
+works too. No GitHub account is needed. Checks run on demand. New Family
 uses its own requests and asset. A source-linked development Studio reports
 new versions and stays linked to the checkout.
 
@@ -136,8 +138,8 @@ and for each operator that runs on only one platform. The shape is
 the website's `family.json`, plus a `tdxfam_listing` format version.
 
 **Open the website** then opens the form that is filled in from it. Studio takes
-the address from the **Website** field of the GitHub repository, and uses
-`https://tdxfam.dev` if that is empty.
+the address from the **Website** field of the GitHub repository. While that
+field is empty, the repository opens instead.
 
 **Import / export JSON** lets you copy their combined configuration or preview
 an import before saving. Callbacks can use the same
@@ -435,8 +437,8 @@ family through `scripts/migrations/tdx_version.py`, for Demo through
   tags with a leading `v` or trailing `f`. A file must be newer than both
   the live registry and the template.
 - Studio stores family downloads in `TDXFam/` and refuses the legacy palette
-  root or a reserved TDX registry filename. The repository setting stays
-  aligned with the TDX updater at `dotsimulate/TDFam`. The stock Family File
+  root or a reserved TDX registry filename. The repository setting is the
+  same ID as in the `UPDATER` of the registry. The stock Family File
   is `TDXFam_create.tox`. Studio never falls back to a legacy asset.
 - Released 0.9.2 through 1.0.1 installers scan `TDFam/` broadly. A higher
   version in a `TDFam*.tox` filename can override **Keep Existing**. Even

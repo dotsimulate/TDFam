@@ -23,9 +23,7 @@ import os
 import re
 
 
-REPO = 'https://api.github.com/repos/%s'
-API = REPO + '/releases/latest'
-SITE = 'https://tdxfam.dev'      # the website, if the repository does not name another
+API = 'https://api.github.com/'
 FOLDER = 'TDXFam'      # in the user palette folder, beside the registries: where releases are kept, unless the studio names another folder
 HEADERS = {'Accept': 'application/vnd.github+json', 'User-Agent': 'TDXFam-studio'}
 REDIRECTS = 5
@@ -57,17 +55,29 @@ class ReleaseClient:
 	def repository(self):
 		return str(self.studio.par.Repository.eval()).strip().strip('/')
 
+	@property
+	def title(self):
+		page = re.match(r'https://github\.com/([\w.-]+/[\w.-]+)/releases/', (self.state['release'] or {}).get('page', ''))
+		return page.group(1) if page else 'Repository %s' % self.repository if self.repository.isdigit() else self.repository
+
+	@property
+	def endpoint(self):
+		if self.repository.isdigit():
+			return API + 'repositories/' + self.repository
+		if re.fullmatch(r'[\w.-]+/[\w.-]+', self.repository):
+			return API + 'repos/' + self.repository
+		raise self.refused('%s is not a repository on GitHub. Set Repository on %s to its ID or owner/name.'
+		                   % (self.repository or 'Nothing', self.studio.path))
+
 # region The release
 
 	def AskLatest(self):
 		"""Ask GitHub for the newest release. The answer comes in Received."""
 		if any(a[0] == 'latest' for a in self.state['asked'].values()):
 			return
-		if not re.fullmatch(r'[\w.-]+/[\w.-]+', self.repository):
-			raise self.refused('%s is not a repository on GitHub. Set Repository on %s to owner/name.'
-			                   % (self.repository or 'Nothing', self.studio.path))
+		address = self.endpoint + '/releases/latest'
 		self.state['problem'] = ''
-		self._ask(API % self.repository, ('latest', '', 0))
+		self._ask(address, ('latest', '', 0))
 
 	def Download(self):
 		"""Keep a verified download in memory until its caller decides how to use it."""
@@ -103,8 +113,8 @@ class ReleaseClient:
 		asked = self.state['asked'].pop(connection, None)
 		if asked is None:
 			return False
-		self._failed(asked, 'No answer from GitHub%s. Check the network, or choose a file you already have.'
-		             % (': %s' % reason if reason else ''))
+		self._failed(asked, 'No answer from GitHub%s. Check the network%s.'
+		             % (': %s' % reason if reason else '', '' if asked[0] == 'site' else ', or choose a file you already have'))
 		return True
 
 	def _ask(self, url, what):
@@ -126,7 +136,7 @@ class ReleaseClient:
 
 	def _http_problem(self, code, status, asked):
 		if asked[0] == 'latest' and code == 404:
-			return '%s has no release on GitHub.' % self.repository
+			return '%s has no release on GitHub.' % self.title
 		if code == 403:
 			return 'GitHub refused the request (403). It limits how often it can be asked, try again in a while.'
 		return 'GitHub answered %s %s.' % (code, status.get('message', ''))
@@ -148,7 +158,7 @@ class ReleaseClient:
 			}
 		except StopIteration:
 			raise self.refused('The newest release of %s has no %s.'
-			                   % (self.repository, self.file_name))
+			                   % (self.title, self.file_name))
 		except (ValueError, KeyError, TypeError, AttributeError) as e:
 			raise self.refused('The answer of GitHub could not be read: %s' % e)
 		if not re.fullmatch(r'[\w.+-]+', self.state['release']['version']):
@@ -176,34 +186,40 @@ class ReleaseClient:
 
 class Website(ReleaseClient):
 	"""Opens pages of the website. Its address is the Website field of the repository on GitHub, so the
-	site can move without a new Studio. Without an answer from there SITE is used."""
+	site can move without a new Studio."""
 
-	def __init__(self, studio):
+	def __init__(self, studio, tell):
 		super().__init__(studio, empty_state(), ValueError, None)
-		self.address = ''
-		self.path = '/'
+		self.tell = tell
+		self.site = self.page = ''
+		self.path = None
 
-	def Open(self, path):
+	def Open(self, path=None):
 		waiting, self.path = bool(self.state['asked']), path
-		if self.address:
+		if self.page:
 			self._open()
 		elif not waiting:
 			try:
-				self._ask(REPO % self.repository, ('site', '', 0))
+				self._ask(self.endpoint, ('site', '', 0))
 			except ValueError as exc:
 				self._failed(('site',), str(exc))
 
 	def _read(self, asked, data):
-		answer = json.loads(bytes(data).decode('utf-8'))
-		found = str(answer.get('homepage') or '') if isinstance(answer, dict) else ''
-		self.address = found.rstrip('/') if re.fullmatch(r'https://[\w.-]+(/[\w./~-]*)?', found) else SITE
+		try:
+			answer = json.loads(bytes(data).decode('utf-8'))
+			page, site = str(answer['html_url']), str(answer.get('homepage') or '')
+		except (ValueError, KeyError, TypeError, AttributeError) as e:
+			raise self.refused('The answer of GitHub could not be read: %s' % e)
+		if not re.fullmatch(r'https://github\.com/[\w.-]+/[\w.-]+', page):
+			raise self.refused('The answer of GitHub names no repository.')
+		self.page, self.site = page, site.rstrip('/') if re.fullmatch(r'https://[\w.-]+(/[\w./~-]*)?', site) else ''
 		self._open()
 
 	def _failed(self, asked, problem):
-		self._open()
+		self.tell('The page could not be opened. ' + problem)
 
 	def _open(self):
-		ui.viewFile((self.address or SITE) + self.path)
+		ui.viewFile(self.site + self.path if self.site and self.path else self.page)
 
 
 class FamilySource(ReleaseClient):
@@ -262,7 +278,7 @@ class FamilySource(ReleaseClient):
 		state, release = self.state, self.state['release']
 		described = {
 			'known': 'asking' if any(a[0] == 'latest' for a in state['asked'].values()) else state['known'],
-			'problem': state['problem'], 'repository': self.repository, 'fileName': self.file_name, 'folder': self.folder,
+			'problem': state['problem'], 'repository': self.title, 'fileName': self.file_name, 'folder': self.folder,
 			'downloading': [a[1] for a in state['asked'].values() if a[0] == 'file'],
 			'downloaded': self.Downloaded(), 'chosen': state['chosen'],
 			'network': network.path if network else '', 'release': None,

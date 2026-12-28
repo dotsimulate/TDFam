@@ -1,8 +1,8 @@
-# TDFam
+# TDXFam
 
-Create custom operator families for TouchDesigner. A TDFam family is a named group of custom operators that appear together in TD's OP Create dialog, the menu opened with TAB.
+Create custom operator families for TouchDesigner. A TDXFam family is a named group of custom operators that appear together in TD's OP Create dialog, the menu opened with TAB.
 
-Operators can live inside the TDFam component as COMPs, or outside it as `.tox` files in a folder. TDFam handles the connection between those operator sources, the TouchDesigner UI, and the lifecycle of placed operators.
+Operators can live inside the TDXFam component as COMPs, or outside it as `.tox` files in a folder. TDXFam handles the connection between those operator sources, the TouchDesigner UI, and the lifecycle of placed operators.
 
 ## Features
 
@@ -13,34 +13,37 @@ Operators can live inside the TDFam component as COMPs, or outside it as `.tox` 
 - **Updates** — upgrade operators in-place to a newer version while preserving parameters and state through ParRetain and StateRetain rules
 - **Callbacks** — lifecycle hooks at every stage: install, placement, stub, replace, update, and right-click (pop) menus
 - **Config tables** — bulk controls for operator grouping, label replacement, and OS compatibility
-- **Family registry** — a shared TDFamRegistry coordinates all installed families, handles UI injection into the OP Create dialog, and auto-promotes the highest compatible registry version across families
+- **Family registry** — a shared TDXFamRegistry coordinates all installed families, handles UI injection into the OP Create dialog, and auto-promotes the highest compatible registry version across families
 - **JSON config** — export and import family configuration as JSON for version control and portability
 - **Programmatic API** — place, find, stub, and update operators from Python without using the menu
 
 ## Download
 
-TDFam is distributed as `.tox` files. Get the latest from the [`modules/release/`](modules/release/) folder in this repository:
+TDXFam is distributed as `.tox` files. Get the latest from the [`modules/release/`](modules/release/) folder in this repository:
 
-- **`TDFam_create.tox`** — the TDFam family component; one per family you create
-- **`TDXFamRegistry.tox`** — the shared registry; bundled inside `TDFam_create`, no separate install needed
+- **`TDXFam_create.tox`** — the TDXFam family component; one per family you create
+- **`TDXFam_studio.tox`** — the Studio, for making, editing and releasing families from a page inside TouchDesigner; a tool for your own project that isn't shipped with a family
+- **`TDXFamRegistry.tox`** — the shared registry; bundled inside `TDXFam_create`, no separate install needed
+
+TDXFam was called TDFam up to version 1.0.1. To bring a family over, see [Migrating a TDFam family](docs/tdx-integration.md#migrating-a-tdfam-family).
 
 ## Contributors
 
 - [Lyell Hintz / dotsimulate](https://dotsimulate.com)
 - [Dan Molnar / function.str](https://www.functionstore.xyz/link-in-bio)
 
-## Families created with TDFam
+## Families created with TDXFam
 
 - [TDXDAW](https://github.com/function-store/TDXDAW), by Dan Molnar / function.str: a small DAW made of TouchDesigner operators, with an engine, notes, synths, VST hosts, tracks and a mixer. It began as the example family `examples/daw` of this repository and now has a repository of its own.
-- TODO: List families created with TDFam here, links, creators, etc
+- TODO: List families created with TDXFam here, links, creators, etc
 
-## TDFam Component
+## TDXFam Component
 
-The TDFam component (`TDFam_create`) defines one family. It is packaged inside each family by the developer — it stores the family name, color, operator sources, callbacks, and metadata. A family can use embedded operators (COMPs inside `Opcomp`), file-based operators (`.tox` files in `Opfolder`), or both. When both sources provide the same operator, TDFam picks the higher version.
+The TDXFam component (`TDXFam_create`) defines one family. It is packaged inside each family by the developer — it stores the family name, color, operator sources, callbacks, and metadata. A family can use embedded operators (COMPs inside `Opcomp`), file-based operators (`.tox` files in `Opfolder`), or both. When both sources provide the same operator, TDXFam picks the higher version.
 
 Multiple families are ordered in the OP Create menu by their `Index` parameter. The index is absolute — it refers to a position in the full family tab bar including built-in families, so a custom family can be inserted between built-ins. Multiple families at the same index are sorted alphabetically. Set `Index` to `-1` to auto-assign: wildcard families fill the remaining slots after all built-ins, in alphabetical order.
 
-Behind the scenes, a shared **TDFamRegistry** component coordinates all installed families — it handles UI injection into the OP Create menu, operator management, stubs, and updates.
+Behind the scenes, a shared **TDXFamRegistry** component coordinates all installed families — it handles UI injection into the OP Create menu, operator management, stubs, and updates.
 
 ## Operators and Manifests
 
@@ -66,7 +69,7 @@ See the [Manifest Reference](docs/manifest-reference.md) and [Config Reference](
 
 ## Placement, Stubs, and Updates
 
-When a family is installed, its operators appear in TD's OP Create dialog. The family tab bar resizes automatically as more families are installed. You can navigate between family tabs with `Tab` / `Shift+Tab`, and the arrow keys (`↑ ↓ ← →`). TDFam handles placement, manifest validation, color, shortcuts, and callbacks. Shortcuts can toggle or pulse a parameter, or dispatch a named callback through the family's callback DAT.
+When a family is installed, its operators appear in TD's OP Create dialog. The family tab bar resizes automatically as more families are installed. You can navigate between family tabs with `Tab` / `Shift+Tab`, and the arrow keys (`↑ ↓ ← →`). TDXFam handles placement, manifest validation, color, shortcuts, and callbacks. Shortcuts can toggle or pulse a parameter, or dispatch a named callback through the family's callback DAT.
 
 Placed operators can be converted to **stubs** — lightweight placeholders that preserve the network shape, wiring, and retained data without carrying the full implementation. This lets project files be shared between users without distributing private or paid `.tox` components. Replacing a stub loads the full operator back from the installed family.
 
@@ -76,7 +79,7 @@ See [Concepts](docs/concepts.md) and [Callbacks & API](docs/callbacks-and-api.md
 
 ## Quickest Start
 
-1. Add `TDFam_create.tox` to your project.
+1. Add `TDXFam_create.tox` to your project.
 2. Set the family name, color, and version.
 3. Point `Opcomp` or `Opfolder` at your operators.
 4. Hit `Ensure Manifests` to deploy default [manifests](docs/manifest-reference.md) for all operators.
@@ -88,11 +91,11 @@ To add callbacks, click `Createcallbacks` — it generates a callback DAT pre-po
 
 For manifests, stubs, and config — see [Concepts](docs/concepts.md).
 
-> **Developer note:** Keep the `Version` parameter (Family tab) updated with each release. TDFam inherits it into operator manifests as `fam_version` and as a fallback `op_version` for operators that don't define their own. When packaging your family component for distribution, consider promoting `Version` to the top level so users can see it without diving into the component.
+> **Developer note:** Keep the `Version` parameter (Family tab) updated with each release. TDXFam inherits it into operator manifests as `fam_version` and as a fallback `op_version` for operators that don't define their own. When packaging your family component for distribution, consider promoting `Version` to the top level so users can see it without diving into the component.
 
 ## Public API
 
-Key methods on the TDFam extension instance, callable from Python:
+Key methods on the TDXFam extension instance, callable from Python:
 
 | Method | What it does |
 |---|---|
@@ -110,9 +113,9 @@ See [Callbacks & API](docs/callbacks-and-api.md) for full signatures, callback h
 
 ## Updates
 
-TDFam checks for registry updates automatically. Users can see available updates via the FAM UI button (top right of the OP Create dialog), and on the About page — the indicator turns yellow when an update is ready.
+TDXFam checks for registry updates automatically. Users can see available updates via the FAM UI button (top right of the OP Create dialog), and on the About page — the indicator turns yellow when an update is ready.
 
-Family developers should keep the TDFamRegistry bundled inside their TDFam component up to date. If a user has a newer registry version already installed from another family, TDFam will load that instead of an older bundled one.
+Family developers should keep the TDXFamRegistry bundled inside their TDXFam component up to date. If a user has a newer registry version already installed from another family, TDXFam will load that instead of an older bundled one.
 
 ## Documentation
 
@@ -131,18 +134,18 @@ Example manifests live in [`install_scripts/OpFamRegistry/Manifest/`](install_sc
 
 ## License
 
-TDFam is licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE).
+TDXFam is licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE).
 
-If you distribute TDFam, a modified version of TDFam, or a TouchDesigner
-component or operator family that includes TDFam, preserve the Apache-2.0
+If you distribute TDXFam, a modified version of TDXFam, or a TouchDesigner
+component or operator family that includes TDXFam, preserve the Apache-2.0
 license notices and the [NOTICE](NOTICE) attribution file as required by the
 license.
 
 Operator families, `.tox` files, manifests, callbacks, artwork, and
-project-specific logic created with TDFam may use their own licenses.
+project-specific logic created with TDXFam may use their own licenses.
 
 Suggested attribution:
 
-> Built with TDFam, an open-source TouchDesigner operator-family framework
+> Built with TDXFam, an open-source TouchDesigner operator-family framework
 > created by [Lyell Hintz / dotsimulate](https://dotsimulate.com) and
 > [Dan Molnar / function.str](https://www.functionstore.xyz/link-in-bio).
