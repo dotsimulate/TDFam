@@ -137,8 +137,9 @@ PARAMETERS = (
 	('Createhooks', 'Pulse', 'Create Release Hooks', None,
 	 'Creates the DAT for Release Hooks beside the studio, with every hook explained. Does nothing '
 	 'if there is one.'),
-	('Repository', 'Str', 'Repository', 'dotsimulate/TDFam',
-	 'GitHub owner/name for Studio updates and New Family downloads. Use a repository you trust.'),
+	('Repository', 'Str', 'Repository', '1107317297',
+	 'GitHub repository for Studio updates and New Family downloads: its ID, which stays the same when it '
+	 'is renamed or moved, or owner/name. Use a repository you trust.'),
 	('Familyfile', 'Str', 'Family File', 'TDXFam_create.tox',
 	 'The TDXFam_create template in that release. It must bundle TDXFamRegistry.'),
 	('Downloadfolder', 'Folder', 'Download Folder', '',

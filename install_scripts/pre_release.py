@@ -32,6 +32,11 @@ if parent().par['Infocomp'] is not None:
     parent().par.Infocomp = ''
     for name in ('family_info', 'group_mapping', 'label_replacements', 'os_incompatible', 'settings'):
         parent().op(name).expose = True
+
+config = op('src/config_system').module
+for name in config.DATA:
+    config.write(parent().op(name), [config.HEADERS[name]] if name in config.HEADERS
+                 else config.json.dumps(config.DEFAULT_INFO, indent=4))
 parent().par.Compatibletypes = ''
 parent().par.Callbackdat = op('default_callbacks')
 parent().currentPage = 'Family'

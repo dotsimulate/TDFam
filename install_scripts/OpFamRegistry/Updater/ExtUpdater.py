@@ -67,6 +67,8 @@ class ExtUpdater:
 		_use_tdx_palette(ownerComp)
 		self.IsUpdatable = tdu.Dependency(False)
 		self.newTag = None
+		self.page = ''
+		self._opening = False
 		self.isMajorUpdateAllowed = True
 		self._set_status_message(self.IsUpdatable.val)
 		#
@@ -144,6 +146,15 @@ class ExtUpdater:
 		if self.ownerComp.par.Enabled.eval():
 			iop.TDAsyncIO.Run([self._doDaCheck()])
 
+	def CheckAtStart(self):
+		# GitHub allows 60 requests an hour per connection, and every family holds a registry
+		if self._is_live:
+			self.Check()
+
+	@property
+	def _is_live(self):
+		return parent.OpFamRegistry == getattr(op, 'FAMREGISTRY', None)
+
 	async def _doDaCheck(self):
 		"""
 		Async coroutine that triggers the GitHub tag poll.
@@ -153,7 +164,14 @@ class ExtUpdater:
 		"""
 		iop.GitHub.PollLatestTag()
 
-	def OnPolledLatestTag(self, new_tag):
+	def OpenPage(self):
+		if self.page:
+			ui.viewFile(self.page)
+		elif not self._opening:
+			iop.GitHub.PollLatestTag()
+			self._opening = True
+
+	def OnPolledLatestTag(self, new_tag, page=''):
 		"""
 		Callback invoked when GitHub returns the latest release tag.
 
@@ -175,8 +193,16 @@ class ExtUpdater:
 			- Sets self.newTag to the received tag
 			- Sets self.IsUpdatable.val to True/False
 		"""
+		self.page = page or self.page
+		if self._opening:
+			self._opening = False
+			if self.page:
+				ui.viewFile(self.page)
+			else:
+				ui.status = 'GitHub did not answer. Check the network and try again.'
 		if not new_tag:
 			self.IsUpdatable.val = False
+			self._show_result()
 			return
 
 		debug(f'ExtUpdater: Polled latest tag: {new_tag}')
@@ -187,7 +213,10 @@ class ExtUpdater:
 
 		self.IsUpdatable.val = _is_newer(self.current_version, new_tag_clean, self.isMajorUpdateAllowed)
 
-		if parent.OpFamRegistry == (op.FAMREGISTRY if hasattr(op, 'FAMREGISTRY') else None):
+		self._show_result()
+
+	def _show_result(self):
+		if self._is_live:
 			self._set_update_indicator(self.IsUpdatable.val)
 			self._set_status_message(self.IsUpdatable.val)
 
@@ -206,7 +235,7 @@ class ExtUpdater:
 				toggle_text.par.borderbalpha = alpha
 
 	def _set_status_message(self, has_update):
-		status = 'Update available!' if has_update else 'https://github.com/dotsimulate/TDFam'
+		status = 'Update available!' if has_update else self.page or '-'
 		label = 'UPDATE' if has_update else 'Repo'
 		global_registry = getattr(op, 'FAMREGISTRY', None)
 		if global_registry:
@@ -255,8 +284,12 @@ class ExtUpdater:
 		Args:
 			_: Unused parameter (allows binding to par callbacks).
 		"""
+		if not iop.GitHub.FileUrl:
+			debug('ExtUpdater: No release to download. Check for updates first.')
+			return
 		self._PreRemoteDownload()
 		#self.MockUpdate()
+		self.ownerComp.par.Url = iop.GitHub.FileUrl
 		iop.Downloader.par.Download.pulse()
 
 	def MockUpdate(self, source_path='/TDFamRegistry'):
@@ -430,7 +463,7 @@ class ExtUpdater:
 				docked_op.nodeX, docked_op.nodeY = info['pos']
 
 		# Notify user
-		self._post_update_notify()
+		self._post_update_notify(name)
 
 		# Update the embedded template inside TDFam_create so the project
 		# saves with the new version and won't re-prompt on next load.
@@ -453,7 +486,7 @@ class ExtUpdater:
 		newComp.destroy()
 
 
-	def _post_update_notify(self):
+	def _post_update_notify(self, name):
 		"""
 		Hook called after successful component replacement.
 
@@ -461,13 +494,12 @@ class ExtUpdater:
 		to view the changelog. Override to customize post-update behavior.
 
 		Example:
-			def _post_update_notify(self):
+			def _post_update_notify(self, name):
 				# Run migrations
 				self._run_migrations()
 				# Then call parent
-				super()._post_update_notify()
+				super()._post_update_notify(name)
 		"""
-		name = self.component_name
 		ret = ui.messageBox(
 			f'{name} updated',
 			f'Successfully updated to version {self.newTag}.\nWould you like to see the changelog?',
@@ -475,8 +507,5 @@ class ExtUpdater:
 		)
 		if ret:
 			# Open the releases page in browser
-			target = self.ownerComp
-			if target and hasattr(target.par, 'Repository'):
-				repo_url = target.par.Repository.eval()
-				if repo_url:
-					ui.viewFile(f'{repo_url}/releases/latest')
+			if self.page:
+				ui.viewFile(f'{self.page}/releases/latest')

@@ -5,11 +5,13 @@ Handles communication with the GitHub API to check for releases
 and download updates.
 """
 
+import json
 import re
 import requests
 
 
-REDIRECTS = 5
+API = 'https://api.github.com/'
+HEADERS = {'Accept': 'application/vnd.github+json', 'User-Agent': 'TDXFam-registry'}  # GitHub refuses requests without a User-Agent
 
 
 class githubRemote:
@@ -20,7 +22,9 @@ class githubRemote:
 	def __init__(self, ownerComp):
 		self.ownerComp = ownerComp
 		self._log = None
-		self._redirects = 0
+		self.Page = ''
+		self.FileUrl = ''
+		self._asked = None
 
 	@property
 	def log(self):
@@ -57,18 +61,16 @@ class githubRemote:
 
 		return responseData
 
-	def getRepoData(self):
-		"""
-		Extract owner and repo name from the Repository parameter.
-
-		Returns:
-			list: [owner, repo_name]
-		"""
-		repo_url = self.ownerComp.par.Repository.eval()
-		match = re.search(r"github\.com\/([\w,-]+)\/([\w,-]+).*", repo_url)
+	@property
+	def endpoint(self):
+		# The ID of a repository stays the same when it is renamed or moved
+		repository = str(self.ownerComp.par.Repository.eval()).strip()
+		if repository.isdigit():
+			return f"{API}repositories/{repository}"
+		match = re.search(r"github\.com/([\w.-]+)/([\w.-]+)", repository)
 		if not match:
-			raise ValueError(f"Invalid GitHub repository URL: {repo_url}")
-		return [str(value) for value in match.groups()]
+			raise ValueError(f"Invalid GitHub repository: {repository}")
+		return f"{API}repos/{match.group(1)}/{match.group(2)}"
 
 	@property
 	def fileRegex(self):
@@ -115,9 +117,7 @@ class githubRemote:
 		Returns:
 			str: Download URL for the latest release asset
 		"""
-		owner, repoName = self.getRepoData()[0:2]
-		apiEndpoint = f"https://api.github.com/repos/{owner}/{repoName}/releases/latest"
-		response = self.getAndRaise(apiEndpoint)
+		response = self.getAndRaise(f"{self.endpoint}/releases/latest")
 		return self.searchFile(self.checkResponse(response))
 
 	@property
@@ -135,10 +135,8 @@ class githubRemote:
 		Raises:
 			Exception: If no matching tag found
 		"""
-		owner, repoName = self.getRepoData()[0:2]
 		search_depth = self.ownerComp.par.Searchdepth.eval()
-		apiEndpoint = f"https://api.github.com/repos/{owner}/{repoName}/releases?per_page={search_depth}"
-		response = self.getAndRaise(apiEndpoint)
+		response = self.getAndRaise(f"{self.endpoint}/releases?per_page={search_depth}")
 
 		for releaseDict in self.checkResponse(response):
 			if re.match(self.tagRegex, releaseDict["name"]):
@@ -153,18 +151,15 @@ class githubRemote:
 		Returns:
 			str: Markdown release notes, or empty string if none
 		"""
-		owner, repoName = self.getRepoData()[0:2]
 		mode = self.ownerComp.par.Mode.eval()
 
 		if mode == "Latest":
-			apiEndpoint = f"https://api.github.com/repos/{owner}/{repoName}/releases/latest"
-			response = self.getAndRaise(apiEndpoint)
+			response = self.getAndRaise(f"{self.endpoint}/releases/latest")
 			return self.checkResponse(response).get("body", "") or ""
 
 		if mode == "Search Tag":
 			search_depth = self.ownerComp.par.Searchdepth.eval()
-			apiEndpoint = f"https://api.github.com/repos/{owner}/{repoName}/releases?per_page={search_depth}"
-			response = self.getAndRaise(apiEndpoint)
+			response = self.getAndRaise(f"{self.endpoint}/releases?per_page={search_depth}")
 			for releaseDict in self.checkResponse(response):
 				if re.match(self.tagRegex, releaseDict["name"]):
 					return releaseDict.get("body", "") or ""
@@ -188,43 +183,33 @@ class githubRemote:
 
 	def PollLatestTag(self):
 		"""Trigger an async check for the latest release tag."""
-		self._redirects = 0
 		webclient = self.ownerComp.op('webclient1')
 		if webclient:
-			webclient.par.request.pulse()
+			self._asked = webclient.request(f"{self.endpoint}/releases/latest", 'GET', header=HEADERS)
 
-	def OnCheckResponse(self, location):
-		"""
-		Callback when the tag check response is received.
-		Extracts the tag from the redirect location and notifies the updater.
-		A repository that was renamed answers with its new address first, without
-		a tag, so that address is asked again.
-
-		Args:
-			location: The redirect URL containing the tag
-		"""
-		tag = self._extract_github_tag(location)
-		if tag is None and self._redirects < REDIRECTS and re.fullmatch(
-				r'https://github\.com/[\w.-]+/[\w.-]+/releases/latest', location or ''):
-			self._redirects += 1
-			self.ownerComp.op('webclient1').request(location, 'GET')
+	def OnCheckResponse(self, status, data, connection):
+		code = int(status.get('code', 0))
+		# The Web Client DAT follows redirects by itself
+		if connection != self._asked or 300 < code < 400:
 			return
-		# Notify the parent Updater component
+		self._asked = None
+		tag = None
+		try:
+			if code != 200:
+				raise ValueError(f"GitHub answered {code}")
+			release = json.loads(bytes(data).decode('utf-8'))
+			self.Page = str(release['html_url']).split('/releases/')[0]
+			self.FileUrl = self.searchFile(release)
+			tag = str(release['tag_name'])
+		except Exception as e:
+			self.log("No update found:", e)
+		self._tell(tag)
+
+	def OnCheckEnded(self, connection):
+		if connection == self._asked:
+			self._asked = None
+			self._tell(None)
+
+	def _tell(self, tag):
 		if hasattr(parent, 'Updater') and hasattr(parent.Updater, 'OnPolledLatestTag'):
-			parent.Updater.OnPolledLatestTag(tag)
-
-	def _extract_github_tag(self, url):
-		"""
-		Extract the tag from a GitHub releases URL.
-
-		Args:
-			url: GitHub release URL (e.g., '.../releases/tag/v1.0.0')
-
-		Returns:
-			str or None: The tag if found, None otherwise
-		"""
-		if not url:
-			return None
-		pattern = r'/releases/tag/([^ ]+)$'
-		match = re.search(pattern, url)
-		return match.group(1) if match else None
+			parent.Updater.OnPolledLatestTag(tag, self.Page)

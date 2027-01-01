@@ -1449,10 +1449,14 @@ class StudioExt:
 	def _onCopyMessage(self, client, message):
 		ui.clipboard = message['text']
 
-	def _openWebsite(self, path):
+	def _openWebsite(self, path=None):
 		if self._website is None:
-			self._website = self.ownerComp.op('FamilySource').module.Website(self.ownerComp)
+			self._website = self.ownerComp.op('FamilySource').module.Website(self.ownerComp, self._linkFailed)
 		self._website.Open(path)
+
+	def _linkFailed(self, text):
+		ui.status = text
+		self._broadcast({'type': 'result', 'ok': False, 'text': text})
 
 	def _onListMessage(self, client, message):
 		"""The form of the website that reads what Copy listing put on the clipboard."""
@@ -1466,7 +1470,7 @@ class StudioExt:
 		elif to == 'docs':
 			self._openWebsite('/docs/')
 		elif to == 'github':
-			ui.viewFile(update.PROJECT_URL)
+			self._openWebsite()
 		elif to in range(len(update.CREATORS)):
 			ui.viewFile(update.CREATORS[to][1])
 		else:

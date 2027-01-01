@@ -3,6 +3,7 @@
 import hashlib
 import json
 from pathlib import Path
+import re
 import runpy
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace as NS
@@ -15,6 +16,8 @@ SOURCE = NS(**runpy.run_path('studio/FamilySource.py', init_globals={'app': NS(u
 ASSET = 'TDXFam_studio.tox'
 PAYLOAD = b'fixture studio'
 REPO = 'dotsimulate/TDFam'
+ID = '1107317297'
+PAGE = 'https://github.com/' + REPO
 
 
 def release(tag='v1.1.0', asset=ASSET, **overrides):
@@ -24,15 +27,19 @@ def release(tag='v1.1.0', asset=ASSET, **overrides):
     return json.dumps(dict(tag_name=tag, assets=[dict(name='TDXFamRegistry.tox'), metadata])).encode()
 
 
-def setup():
-    ui = NS(messageBox=Mock(return_value=1), viewFile=Mock())
+def found(site='', page=PAGE):
+    return 200, {}, json.dumps({'html_url': page, 'homepage': site}).encode()
+
+
+def setup(repository=REPO):
+    ui = NS(messageBox=Mock(return_value=1), viewFile=Mock(), status='')
     SOURCE.Website.Open.__globals__['ui'] = ui
     request = Mock(side_effect=range(100, 150))
     deferred = []
     module = runpy.run_path('studio/StudioUpdate.py', init_globals=dict(
         tdu=NS(Dependency=lambda v: NS(val=v)), ui=ui, op=NS(TDResources=object()),
         run=lambda *a, **kw: deferred.append((a, kw))))
-    studio = NS(path='/Studio', valid=True, par=Pars(Repository=par(REPO), Version=par('1.0.1'),
+    studio = NS(path='/Studio', valid=True, par=Pars(Repository=par(repository), Version=par('1.0.1'),
                 Familyfile=par('TDXFam_create.tox'), externaltox=par('')))
     dats = {'FamilySource': NS(module=SOURCE), 'webclient': NS(request=request),
             'StudioUpdate': NS(module=NS(**module), par=Pars(file=par(''))),
@@ -42,6 +49,7 @@ def setup():
     ext_cls = runpy.run_path('studio/StudioExt.py', init_globals={'ui': ui})['StudioExt']
     ext = ext_cls.__new__(ext_cls)
     ext.ownerComp, ext._sourceState, ext._studioUpdate, ext._website, ext._portCheck = studio, None, None, None, None
+    ext._broadcast = Mock()
     studio.ext = NS(StudioExt=ext)
     return studio, ui, request, deferred
 
@@ -56,8 +64,9 @@ def test_credits():
     studio.op('LICENSE').openViewer.assert_called_once()
     request.assert_not_called()
     callbacks['onPulse'](NS(name='About'))
-    studio.ext.StudioExt.endRequest(100, 'offline')
-    assert ui.viewFile.call_args.args[0] == 'https://tdxfam.dev/'
+    code, headers, data = found()
+    studio.ext.StudioExt.receiveResponse({'code': code}, headers, data, 100)
+    assert ui.viewFile.call_args.args[0] == PAGE
 
 
 def test_about_page():
@@ -65,14 +74,16 @@ def test_about_page():
     studio, ui, request, _ = setup()
     ext = studio.ext.StudioExt
     assert ext._about() == {'version': '1.0.1', 'creators': ['Lyell Hintz / dotsimulate', 'Dan Molnar / Function Store']}
-    for to in ('github', 0, 1):
+    for to in (0, 1):
         ext._onVisitMessage('page', {'to': to})
     assert not request.called
     ext._onVisitMessage('page', {'to': 'website'})
-    ext.receiveResponse({'code': 200}, {}, b'{}', 100)
-    ext._onVisitMessage('page', {'to': 'docs'})
-    links = ['https://github.com/dotsimulate/TDFam', 'https://dotsimulate.com', 'https://www.functionstore.xyz/link-in-bio',
-             'https://tdxfam.dev/', 'https://tdxfam.dev/docs/']
+    code, headers, data = found('https://example.org/')
+    ext.receiveResponse({'code': code}, headers, data, 100)
+    for to in ('docs', 'github'):
+        ext._onVisitMessage('page', {'to': to})
+    links = ['https://dotsimulate.com', 'https://www.functionstore.xyz/link-in-bio',
+             'https://example.org/', 'https://example.org/docs/', PAGE]
     assert [c.args[0] for c in ui.viewFile.call_args_list] == links and request.call_count == 1
     for to in ('C:/Windows/notepad.exe', 'https://example.org', 2, -1, None, [], ''):
         refused(lambda: ext._onVisitMessage('page', {'to': to}), 'no link')
@@ -80,35 +91,39 @@ def test_about_page():
 
 
 def test_website():
-    """The form opens at the address GitHub names, also after a rename, and at the usual one if there is none."""
-    def opened(*answers, problem=None):
-        studio, ui, request, _ = setup()
+    def opened(*answers, problem=None, repository=ID):
+        studio, ui, request, _ = setup(repository)
         ext = studio.ext.StudioExt
         ext._onListMessage('page', {})
         ext._onListMessage('page', {})
         assert request.call_count == 1 and not ui.viewFile.called
-        assert request.call_args.args[0] == 'https://api.github.com/repos/' + REPO
+        assert request.call_args.args[0] == 'https://api.github.com/' + ('repositories/' + ID if repository == ID else 'repos/' + REPO)
         for i, (code, headers, data) in enumerate(answers):
             ext.receiveResponse({'code': code}, headers, data, 100 + i)
             ext.endRequest(100 + i)
         if problem:
             ext.endRequest(100, problem)
-        ui.viewFile.assert_called_once()
-        return ui.viewFile.call_args.args[0], ext, ui, request
+        assert ui.viewFile.call_count <= 1
+        return ui.viewFile.call_args and ui.viewFile.call_args.args[0], ext, ui, request
 
-    found = lambda site: (200, {}, json.dumps({'homepage': site}).encode())
-    usual, form = 'https://tdxfam.dev', '/get-listed/studio/'
+    form = '/get-listed/studio/'
     url, ext, ui, request = opened(found('https://example.org/tdxfam/'))
     assert url == 'https://example.org/tdxfam' + form
     ext._onListMessage('page', {})
     assert request.call_count == 1 and ui.viewFile.call_count == 2      # asked once
     moved = (301, {'Location': 'https://api.github.com/repositories/1'}, b'')
-    url, _, _, request = opened(moved, found('https://example.org'))
+    url, _, _, request = opened(moved, found('https://example.org'), repository=REPO)
     assert url == 'https://example.org' + form and request.call_args.args[0].endswith('/repositories/1')
-    for answer in (found(''), found(None), found('C:/Windows/notepad.exe'), found('http://plain.example'), found('https://a b'),
-                   (200, {}, b'[]'), (200, {}, b'not json'), (403, {}, b''), (404, {}, b'')):
-        assert opened(answer)[0] == usual + form, answer
-    assert opened(problem='offline')[0] == usual + form
+    for site in ('', None, 'C:/Windows/notepad.exe', 'http://plain.example', 'https://a b'):
+        assert opened(found(site))[0] == PAGE, site
+    for answer in ((200, {}, b'[]'), (200, {}, b'not json'), (200, {}, b'{}'), found('https://example.org', 'https://example.org/a/b'),
+                   (403, {}, b''), (404, {}, b''), None):
+        url, ext, ui, request = opened(answer) if answer else opened(problem='offline')
+        assert url is None and 'could not be opened' in ui.status, answer
+        message = ext._broadcast.call_args.args[0]
+        assert message == {'type': 'result', 'ok': False, 'text': ui.status} and 'file you already have' not in ui.status
+        ext._onListMessage('page', {})
+        assert request.call_count == 2
 
 
 def test_latest_follows_rename():
@@ -120,6 +135,43 @@ def test_latest_follows_rename():
     assert state['asked'] == {101: ('latest', '', 1)} and not state['problem']
     client.Received({'code': 200}, {}, release(asset='TDXFam_create.tox'), 101)
     assert state['known'] == 'yes' and state['release']['version'] == 'v1.1.0'
+
+
+def test_repository_by_id():
+    renamed = 'dotsimulate/Renamed'
+    def answer(name, asset=None):
+        url = f'https://github.com/{asset or name}/releases/download/v2.1.0/{ASSET}'
+        return json.dumps(dict(json.loads(release('v2.1.0', browser_download_url=url)),
+                               html_url=f'https://github.com/{name}/releases/tag/v2.1.0')).encode()
+    studio, ui, request, deferred = setup(ID)
+    updater = studio.ext.StudioExt.studioUpdate
+    assert updater.client.title == 'Repository ' + ID
+    updater.check()
+    assert request.call_args.args[0] == f'https://api.github.com/repositories/{ID}/releases/latest'
+    updater.received({'code': 200}, {}, answer(renamed), 100)
+    assert updater.available.val and updater.client.title == renamed, updater.status.val
+    updater.update()
+    assert renamed in ui.messageBox.call_args.args[1] and ID not in ui.messageBox.call_args.args[1]
+    updater.received({'code': 200}, {}, PAYLOAD, 101)
+    assert len(deferred) == 1
+    studio, ui, request, deferred = setup(ID)
+    updater = studio.ext.StudioExt.studioUpdate
+    updater.check()
+    updater.received({'code': 200}, {}, answer(renamed, 'dotsimulate/Other'), 100)
+    assert 'GitHub release' in updater.status.val and not updater.available.val
+    for repository in ('', 'TDXFam', 'a/b/c', '12 34', 'https://github.com/a/b'):
+        studio, _, request, _ = setup(repository)
+        client = SOURCE.ReleaseClient(studio, SOURCE.empty_state(), ValueError, ASSET)
+        refused(client.AskLatest, 'not a repository')
+        assert not request.called
+
+
+def test_no_typed_address():
+    for folder in ('install_scripts', 'studio'):
+        for file in Path(folder).rglob('*.py'):
+            text = file.read_text(encoding='utf-8-sig').lower()
+            found = re.search(r'github\.com/dotsimulate|dotsimulate/td|https?://(www\.)?tdxfam', text)
+            assert not found, '%s holds %s' % (file, found.group())
 
 
 def test_manual_update():
@@ -278,6 +330,8 @@ if __name__ == '__main__':
     test_about_page()
     test_website()
     test_latest_follows_rename()
+    test_repository_by_id()
+    test_no_typed_address()
     test_manual_update()
     test_update_after_rename()
     test_refusals()

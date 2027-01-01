@@ -1,5 +1,6 @@
 """Release scripts of the template and the registry: no file links are left, and Studio knows both scripts."""
 
+import json
 from pathlib import Path
 import runpy
 from types import SimpleNamespace as NS
@@ -39,6 +40,20 @@ def test_family_uses_the_same_step():
     assert step(FAMILY) == step(REGISTRY)
 
 
+def test_family_data_is_cleared():
+    config = NS(**runpy.run_path('install_scripts/src/config_system.py',
+                                 init_globals=dict.fromkeys(('COMP', 'DAT'), object)))
+    written = {}
+    config.write = lambda dat, data: written.__setitem__(dat, data)
+    text = FAMILY.read_text(encoding='utf-8-sig')
+    step = text[text.index("config = op('src/config_system').module"):text.index("parent().par.Compatibletypes = ''")]
+    exec(step, dict(op=lambda path: NS(module=config), parent=lambda: NS(op=lambda name: name)))
+    assert set(written) == set(config.INFO_POSITIONS)
+    info = json.loads(written.pop('family_info'))
+    assert info == config.DEFAULT_INFO and not any(info.values())
+    assert written == {name: [header] for name, header in config.HEADERS.items()}
+
+
 def test_studio_knows_the_scripts():
     """A stock script Studio does not know would be carried into families as if a developer wrote it."""
     assert LAYOUT['factory_reset'](NS(text=FAMILY.read_text(encoding='utf-8-sig')))
@@ -54,5 +69,6 @@ def test_studio_knows_the_scripts():
 if __name__ == '__main__':
     test_links_are_dropped()
     test_family_uses_the_same_step()
+    test_family_data_is_cleared()
     test_studio_knows_the_scripts()
-    print('Passed the release scripts: file links dropped, and both scripts known to Studio')
+    print('Passed the release scripts: file links dropped, family data cleared, and both scripts known to Studio')
