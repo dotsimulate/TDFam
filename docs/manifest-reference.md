@@ -1,6 +1,6 @@
 # Manifest Reference
 
-Every placed COMP operator gets a `FamManifest` child COMP. The manifest contains DATs — `OpInfo`, `ParRetain`, `StateRetain`, and `Shortcuts` — that define the operator's identity, menu behavior, and what data survives stubs and updates.
+Every placed COMP operator gets a `FamManifest` child COMP. The manifest contains four DATs (`OpInfo`, `ParRetain`, `StateRetain`, and `Shortcuts`) that define the operator's identity, menu behavior, and what data survives stubs and updates.
 
 Manifests are per-operator. Family metadata lives in a separate
 [`family_info` DAT](#family-info).
@@ -26,7 +26,7 @@ fallback in JSON so it cannot reappear on placement.
 
 `OpInfo` is the operator identity block. It controls how the operator appears in the TAB menu, how TDFam finds it during placement and updates, and what metadata is attached to it.
 
-`op_type` is the primary key for the entire system. It identifies what an operator _is_ — lookup, placement, stubs, updates, cache keying, and tag matching all use `op_type`. It stays stable even if the node name, file name, or label changes.
+`op_type` is the primary key for the entire system. It identifies what an operator _is_: lookup, placement, stubs, updates, cache keying, and tag matching all use `op_type`. It stays stable even if the node name, file name, or label changes.
 
 ```json
 {
@@ -76,7 +76,7 @@ fallback in JSON so it cannot reappear on placement.
 
 When manifests are validated (during placement or `Ensuremanifests`), TDFam:
 
-- Preserves existing custom fields — manifest data is the source of truth.
+- Preserves existing custom fields: manifest data is the source of truth.
 - Always rewrites `fam_version` and `op_fam` from the family owner.
 - Fills missing identity fields (`op_name`, `op_type`, `op_label`) from the operator's display name.
 - Fills `op_version` from `par.Version` or the file version if missing, else with `0.0.0`.
@@ -192,7 +192,7 @@ Disk deployment is intentionally conservative:
 
 - Existing sidecar JSON files are updated in place.
 - Existing folder `manifest.json` entries are updated in place.
-- **Missing sidecars or missing folder-manifest entries are not created automatically.** To use external manifests for a file-based operator, create the sidecar or folder `manifest.json` entry first — then `Ensuremanifests` will keep it in sync.
+- **Missing sidecars or missing folder-manifest entries are not created automatically.** To use external manifests for a file-based operator, create the sidecar or folder `manifest.json` entry first. Then `Ensuremanifests` will keep it in sync.
 - Non-`OpInfo` sections (`ParRetain`, `StateRetain`, `Shortcuts`, and any custom top-level data) are preserved.
 
 After deployment, the folder cache, search-word cache, OP menu table, and injected UI data are refreshed.
@@ -231,8 +231,8 @@ the [family config](config-reference.md#json-importexport).
 
 Right-click menu entries can be defined at two scopes:
 
-- **Family-level**: `family_info.PopMenu` — appears on every operator in the family.
-- **Per-operator**: `OpInfo.pop_menu` — appears only on that operator (embedded operators only; file-based `pop_menu` data is preserved but not yet used in the right-click menu).
+- **Family-level**: `family_info.PopMenu` appears on every operator in the family.
+- **Per-operator**: `OpInfo.pop_menu` appears only on that operator (embedded operators only; file-based `pop_menu` data is preserved but not yet used in the right-click menu).
 
 ```json
 {

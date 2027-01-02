@@ -6,24 +6,24 @@ Operators can live inside the TDXFam component as COMPs, or outside it as `.tox`
 
 ## Features
 
-- **TAB menu integration** — custom families appear in TD's OP Create dialog with their own tab, color, and search words; the tab bar resizes automatically as families are added
-- **Dual operator sources** — embed operators as COMPs, point to a folder of `.tox` files, or use both; when both sources carry the same operator, the higher version wins
-- **Manifests** — per-operator metadata covering display name, version, color, grouping, documentation links, and right-click menu entries
-- **Stubs** — convert placed operators to lightweight placeholders that preserve network shape, wiring, and retained state without distributing source files; a stub can be replaced with the full operator at any time
-- **Updates** — upgrade operators in-place to a newer version while preserving parameters and state through ParRetain and StateRetain rules
-- **Callbacks** — lifecycle hooks at every stage: install, placement, stub, replace, update, and right-click (pop) menus
-- **Config tables** — bulk controls for operator grouping, label replacement, and OS compatibility
-- **Family registry** — a shared TDXFamRegistry coordinates all installed families, handles UI injection into the OP Create dialog, and auto-promotes the highest compatible registry version across families
-- **JSON config** — export and import family configuration as JSON for version control and portability
-- **Programmatic API** — place, find, stub, and update operators from Python without using the menu
+- **TAB menu integration**: custom families appear in TD's OP Create dialog with their own tab, color, and search words; the tab bar resizes automatically as families are added
+- **Dual operator sources**: embed operators as COMPs, point to a folder of `.tox` files, or use both; when both sources carry the same operator, the higher version wins
+- **Manifests**: per-operator metadata covering display name, version, color, grouping, documentation links, and right-click menu entries
+- **Stubs**: convert placed operators to lightweight placeholders that preserve network shape, wiring, and retained state without distributing source files; a stub can be replaced with the full operator at any time
+- **Updates**: upgrade operators in-place to a newer version while preserving parameters and state through ParRetain and StateRetain rules
+- **Callbacks**: lifecycle hooks for install, placement, stub, replace, update, and right-click (pop) menus
+- **Config tables**: bulk controls for operator grouping, label replacement, and OS compatibility
+- **Family registry**: a shared TDXFamRegistry coordinates all installed families, handles UI injection into the OP Create dialog, and auto-promotes the highest compatible registry version across families
+- **JSON config**: export and import family configuration as JSON for version control and portability
+- **Programmatic API**: place, find, stub, and update operators from Python without using the menu
 
 ## Download
 
 TDXFam is distributed as `.tox` files. Get the latest from the [`modules/release/`](modules/release/) folder in this repository:
 
-- **`TDXFam_create.tox`** — the TDXFam family component; one per family you create
-- **`TDXFam_studio.tox`** — the Studio, for making, editing and releasing families from a page inside TouchDesigner; a tool for your own project that isn't shipped with a family
-- **`TDXFamRegistry.tox`** — the shared registry; bundled inside `TDXFam_create`, no separate install needed
+- **`TDXFam_create.tox`**: the TDXFam family component; one per family you create
+- **`TDXFam_studio.tox`**: the Studio, for making, editing and releasing families from a page inside TouchDesigner; a tool for your own project that isn't shipped with a family
+- **`TDXFamRegistry.tox`**: the shared registry; bundled inside `TDXFam_create`, no separate install needed
 
 TDXFam was called TDFam up to version 1.0.1. To bring a family over, see [Migrating a TDFam family](docs/tdx-integration.md#migrating-a-tdfam-family).
 
@@ -38,11 +38,11 @@ TDXFam was called TDFam up to version 1.0.1. To bring a family over, see [Migrat
 
 ## TDXFam Component
 
-The TDXFam component (`TDXFam_create`) defines one family. It is packaged inside each family by the developer — it stores the family name, color, operator sources, callbacks, and metadata. A family can use embedded operators (COMPs inside `Opcomp`), file-based operators (`.tox` files in `Opfolder`), or both. When both sources provide the same operator, TDXFam picks the higher version.
+The TDXFam component (`TDXFam_create`) defines one family. It is packaged inside each family by the developer and stores the family name, color, operator sources, callbacks, and metadata. A family can use embedded operators (COMPs inside `Opcomp`), file-based operators (`.tox` files in `Opfolder`), or both. When both sources provide the same operator, TDXFam picks the higher version.
 
-Multiple families are ordered in the OP Create menu by their `Index` parameter. The index is absolute — it refers to a position in the full family tab bar including built-in families, so a custom family can be inserted between built-ins. Multiple families at the same index are sorted alphabetically. Set `Index` to `-1` to auto-assign: wildcard families fill the remaining slots after all built-ins, in alphabetical order.
+Multiple families are ordered in the OP Create menu by their `Index` parameter. The index is absolute: it refers to a position in the full family tab bar including built-in families, so a custom family can be inserted between built-ins. Multiple families at the same index are sorted alphabetically. Set `Index` to `-1` to auto-assign: wildcard families fill the remaining slots after all built-ins, in alphabetical order.
 
-Behind the scenes, a shared **TDXFamRegistry** component coordinates all installed families — it handles UI injection into the OP Create menu, operator management, stubs, and updates.
+Behind the scenes, a shared **TDXFamRegistry** component coordinates all installed families. It handles UI injection into the OP Create menu, operator management, stubs, and updates.
 
 ## Operators and Manifests
 
@@ -62,7 +62,7 @@ Each operator can carry a manifest that defines how it appears in the menu and h
 | `search_words` | Additional terms for menu search |
 | `pop_menu` | Right-click menu entries and actions |
 
-File-based operators can use external JSON manifests (sidecar or folder-based). Family-level metadata — summary, documentation, support URL, and pop-menu entries — lives in an optional `family_info` DAT. Config tables provide bulk controls for grouping, label replacement, and OS compatibility.
+File-based operators can use external JSON manifests (sidecar or folder-based). Family-level metadata (summary, documentation, support URL, and pop-menu entries) lives in an optional `family_info` DAT. Config tables provide bulk controls for grouping, label replacement, and OS compatibility.
 
 See the [Manifest Reference](docs/manifest-reference.md) and [Config Reference](docs/config-reference.md) for the full field list and formats.
 
@@ -70,7 +70,7 @@ See the [Manifest Reference](docs/manifest-reference.md) and [Config Reference](
 
 When a family is installed, its operators appear in TD's OP Create dialog. The family tab bar resizes automatically as more families are installed. You can navigate between family tabs with `Tab` / `Shift+Tab`, and the arrow keys (`↑ ↓ ← →`). TDXFam handles placement, manifest validation, color, shortcuts, and callbacks. Shortcuts can toggle or pulse a parameter, or dispatch a named callback through the family's callback DAT.
 
-Placed operators can be converted to **stubs** — lightweight placeholders that preserve the network shape, wiring, and retained data without carrying the full implementation. This lets project files be shared between users without distributing private or paid `.tox` components. Replacing a stub loads the full operator back from the installed family.
+Placed operators can be converted to **stubs**, lightweight placeholders that preserve the network shape, wiring, and retained data without carrying the full implementation. This lets project files be shared between users without distributing private or paid `.tox` components. Replacing a stub loads the full operator back from the installed family.
 
 **Updates** load a newer version of an operator while preserving retained parameters and state, so users don't lose their work when a family ships a new release.
 
@@ -86,9 +86,9 @@ See [Concepts](docs/concepts.md) and [Callbacks & API](docs/callbacks-and-api.md
 
 Your operators are now in the TAB menu.
 
-To add callbacks, click `Createcallbacks` — it generates a callback DAT pre-populated with all available hooks. Reference it with the `Callbackdat` parameter. 
+To add callbacks, click `Createcallbacks`. It generates a callback DAT pre-populated with all available hooks. Reference it with the `Callbackdat` parameter. 
 
-For manifests, stubs, and config — see [Concepts](docs/concepts.md).
+For manifests, stubs, and config, see [Concepts](docs/concepts.md).
 
 > **Developer note:** Keep the `Version` parameter (Family tab) updated with each release. TDXFam inherits it into operator manifests as `fam_version` and as a fallback `op_version` for operators that don't define their own. When packaging your family component for distribution, consider promoting `Version` to the top level so users can see it without diving into the component.
 
@@ -112,7 +112,7 @@ See [Callbacks & API](docs/callbacks-and-api.md) for full signatures, callback h
 
 ## Updates
 
-TDXFam checks for registry updates automatically. Users can see available updates via the FAM UI button (top right of the OP Create dialog), and on the About page — the indicator turns yellow when an update is ready.
+TDXFam checks for registry updates automatically. Users can see available updates via the FAM UI button (top right of the OP Create dialog), and on the About page. The indicator turns yellow when an update is ready.
 
 Family developers should keep the TDXFamRegistry bundled inside their TDXFam component up to date. If a user has a newer registry version already installed from another family, TDXFam will load that instead of an older bundled one.
 
