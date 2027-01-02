@@ -5,7 +5,7 @@ import { renameProduct, rewriteDocLinks, slugify, createMarkdown } from './markd
 import { draftFamily, fromStudio, parseOps, listingIssue, issueLink, tagsOf, LINK_LIMIT } from '../static/js/listing-data.js';
 import { glow, rgb, parseColor, vivid } from '../static/js/color.js';
 import { canDraw, letter, pathData } from '../static/js/glyphs.js';
-import { linkProblems, loadLinks, redirectsFile, vercelRedirects } from './links.mjs';
+import { linkProblems, loadLinks, redirectsFile } from './links.mjs';
 
 test('rename covers component names and leaves URLs alone', () => {
   assert.equal(renameProduct('TDFam uses TDFam_create and TDFamRegistry'), 'TDXFam uses TDXFam_create and TDXFamRegistry');
@@ -123,13 +123,12 @@ test('the Studio address is the same form, and stays out of search', () => {
   assert.match(plain, /href="\/get-listed\/studio\/"[^>]*>Paste from Studio</);
 });
 
-test('links that never change follow the repo and reach both hosts', () => {
+test('links that never change follow the repo', () => {
   const links = loadLinks(process.cwd(), { repo: 'https://github.com/example/new-name' });
   const studio = links.find((l) => l.from === '/download/studio');
   assert.equal(studio.to, 'https://github.com/example/new-name/releases/latest/download/TDXFam_studio.tox');
   assert.ok(redirectsFile(links).includes(`/download/studio ${studio.to} 302\n`));
   assert.doesNotMatch(redirectsFile(links), /get-listed/);
-  assert.deepEqual(vercelRedirects([studio]).map((r) => r.source), ['/download/studio', '/download/studio/']);
 });
 
 test('a link that is doubled, hides a page or leads nowhere stops the build', () => {

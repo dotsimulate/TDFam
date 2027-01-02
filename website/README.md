@@ -64,7 +64,7 @@ Videos need a still `poster`, which is what the node shows. A `youtube` item tak
 
 `content/links.json` lists the addresses that the Studio, the registry, posts and other READMEs can rely on: `/get-listed/studio/`, `/download/studio`, `/issues` and so on. Components stay in people's projects for years, so they should link to one of these and never to GitHub directly. When something moves, change `to` here. The site's own address is `url` in `site.json`. The Studio reads it from the **Website** field of the GitHub repo, and opens the repo itself while that is empty, so change both when the site moves.
 
-The build turns the list into `dist/_redirects` (Netlify, Cloudflare Pages and the local preview) and into `redirects` in `vercel.json`, which you commit. It fails when an address hides a page or leads to a page that doesn't exist. `{repo}` is the repo in `site.json`, so renaming the repo is one change. The `/download/` links work from the first TDXFam release on, because the files have new names.
+The build turns the list into `dist/_redirects`, which Netlify and the local preview read. It fails when an address hides a page or leads to a page that doesn't exist. `{repo}` is the repo in `site.json`, so renaming the repo is one change. The `/download/` links work from the first TDXFam release on, because the files have new names.
 
 ## The TDXFam rename
 
@@ -86,6 +86,6 @@ The greys are TouchDesigner's. The one accent, `--a`, is always a family's tab c
 
 ## Before launch
 
-- Vercel: set the project root to `website` and allow files outside it, because the build reads `../docs`.
+- Netlify: connect the GitHub repo. The settings are in `netlify.toml` at the top of the repo. A change to `website/` or `docs/` publishes the site again.
 - Ask the authors for their tab color (AML, MOPs, SARV), images they are happy to see here, and a check of their text. The list came from functionstore.tools/community; TDXGTB and SARV were added to it.
 - FNS lists the 26 operators the FNSTools site counts. The preview channel is left out.
