@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createMarkdown, renameProduct, parseFrontmatter, rewriteDocLinks } from './markdown.mjs';
 import * as pages from './pages.mjs';
-import { linkProblems, loadLinks, redirectsFile, vercelRedirects } from './links.mjs';
+import { linkProblems, loadLinks, redirectsFile } from './links.mjs';
 import { glow } from '../static/js/color.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -101,11 +101,6 @@ fs.writeFileSync(path.join(DIST, 'find.json'), JSON.stringify(pages.findIndex(ct
 // ---- the addresses that never change
 problems.push(...linkProblems(links, (url) => written.has(url)));
 fs.writeFileSync(path.join(DIST, '_redirects'), redirectsFile(links));
-const vercelFile = path.join(ROOT, 'vercel.json'), vercel = JSON.parse(read(vercelFile));
-if (JSON.stringify(vercel.redirects) !== JSON.stringify(vercelRedirects(links))) {
-  fs.writeFileSync(vercelFile, `${JSON.stringify({ ...vercel, redirects: vercelRedirects(links) }, null, 2)}\n`);
-  console.log('Updated vercel.json from content/links.json. Commit both.');
-}
 
 // ---- check internal links, anchors, and leftovers of the old name
 for (const [url, html] of written) {
