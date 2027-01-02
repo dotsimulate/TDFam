@@ -68,7 +68,7 @@ The build turns the list into `dist/_redirects`, which Netlify and the local pre
 
 ## The TDXFam rename
 
-The site says TDXFam everywhere. The repo docs still say TDFam, so the build renames them as it reads them (`renameProduct` in `tools/markdown.mjs`). Once the repo is renamed that step does nothing. Links go to `github.com/dotsimulate/TDFam`, which works now and redirects after the rename.
+The site says TDXFam everywhere. The repo docs still say TDFam, so the build renames them as it reads them (`renameProduct` in `tools/markdown.mjs`). Links go to `github.com/dotsimulate/TDXFam`.
 
 Publish the site only after the first TDXFam release. Until then the guides name a file, `TDXFam_create.tox`, that nobody can download.
 
