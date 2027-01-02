@@ -35,7 +35,6 @@ TDXFam was called TDFam up to version 1.0.1. To bring a family over, see [Migrat
 ## Families created with TDXFam
 
 - [TDXDAW](https://github.com/function-store/TDXDAW), by Dan Molnar / function.str: a small DAW made of TouchDesigner operators, with an engine, notes, synths, VST hosts, tracks and a mixer. It began as the example family `examples/daw` of this repository and now has a repository of its own.
-- TODO: List families created with TDXFam here, links, creators, etc
 
 ## TDXFam Component
 
