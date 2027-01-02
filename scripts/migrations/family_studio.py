@@ -495,6 +495,8 @@ def _connect(studio):
 		# Studio owns Address. The palette's manual address handler reads info1
 		# before the renderer has a URL on cold start. Keep its pulse handlers.
 		_set(browser, 'Changeaddress', 0)
+		# Left on, it sends every key pressed in TouchDesigner to the page
+		browser.op('keyboardin1').par.active.expr = 'parent.WebBrowser.panel.inside'
 		manual = browser.op('parexec1')
 		if manual and "par.name == 'Address'" in manual.text:
 			watched = manual.par.pars.eval().split()
