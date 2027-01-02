@@ -7,7 +7,8 @@ from UpdateManager import UpdateManager
 from FileManager import FileManager
 from OpManager import OpManager
 from ShortcutManager import ShortcutManager
-from RegistryHelpers import get_op_type_from_manifest, resolve_op_type
+from RegistryHelpers import (REGISTRY_NAME, LEGACY_REGISTRY_NAME, STAND_IN_TAG, claim_shortcut, build_stand_in, platform_flags,
+	get_op_type_from_manifest, resolve_op_type)
 
 class OpFamRegistryExt:
 	def __init__(self, ownerComp):
@@ -15,6 +16,9 @@ class OpFamRegistryExt:
 		self._clear_fam_flags()
 		self.RegisteredFams = DependDict({})
 		self.InstalledFams = DependDict({})
+		self._read_stored_families = True
+		if ownerComp.storage.get('RegisteredFams') or ownerComp.storage.get('InstalledFams'):
+			self._stageStoredFamilies()
 		self.EventEmitter = self.ownerComp.op('eventEmitter')
 		self.global_ui_injector = GlobalUIInjector(self.ownerComp, self)
 		
@@ -39,188 +43,139 @@ class OpFamRegistryExt:
 			for _par in tdfam_internalpars.customPars:
 				_par.val = 0
 
+	def _stageStoredFamilies(self):
+		# Older updaters write storage after the extension is initialized.
+		if not self._read_stored_families:
+			return
+		storage = self.ownerComp.storage
+		registered, installed = storage.get('PendingFamilyRestore', ({}, {}))
+		registered = {**registered, **storage.get('RegisteredFams', {})}
+		installed = {**installed, **storage.get('InstalledFams', {})}
+		if registered or installed:
+			self.ownerComp.store('PendingFamilyRestore', (registered, installed))
+		self._read_stored_families = False
+
+	def GetFamilySnapshot(self):
+		"""Include owners awaiting postInit in a second replacement."""
+		self._stageStoredFamilies()
+		registered, installed = self.ownerComp.storage.get('PendingFamilyRestore', ({}, {}))
+		return ({**registered, **self.RegisteredFams}, {**installed, **self.InstalledFams})
+
+	def RestoreFamilies(self, snapshot=None):
+		self._stageStoredFamilies()
+		registered, installed = self.ownerComp.storage.get('PendingFamilyRestore', ({}, {}))
+		if snapshot is not None:
+			registered = {**registered, **snapshot[0]}
+			installed = {**installed, **snapshot[1]}
+			self.ownerComp.store('PendingFamilyRestore', (registered, installed))
+		elif 'PendingFamilyRestore' not in self.ownerComp.storage:
+			return
+		for name, owner in registered.items():
+			if not owner or not owner.valid or owner.Properties['family_name'] != name:
+				continue
+			if name in self.RegisteredFams and not self.ValidateFamilyOwner(name, owner):
+				debug(f'Skipping restore of {name}: already registered to another owner')
+				continue
+			if owner.ext.OpFamExt.fam_registry != self.ownerComp:
+				owner.ext.OpFamExt.fam_registry = self.ownerComp
+			if name not in self.RegisteredFams:
+				self.RegisterFamily(owner)
+		for name, owner in installed.items():
+			if owner and owner.valid and self.ValidateFamilyOwner(name, owner) and name not in self.InstalledFams:
+				self.InstallFamily(owner)
+		self.ownerComp.unstore('PendingFamilyRestore')
+
 	def postInit(self):
-		# Skip if we're a staging copy (used by MockUpdate)
-		if self.ownerComp.path == '/sys/quiet':
+		if not self.ownerComp.valid or self.ownerComp.path == '/sys/quiet':
+			return
+		# Two reinits in one frame queue this twice. The superseded instance would
+		# restore into its own dicts and use up PendingFamilyRestore.
+		if self.ownerComp.ext.OpFamRegistryExt is not self:
 			return
 
-		if hasattr(op, 'FAMREGISTRY') and self.ownerComp == op.FAMREGISTRY:
-			# we just update the global registry in place, so we can restore families
-			# Restore Registered and Installed families
-			restored_registered = self.ownerComp.fetch('RegisteredFams', {})
-			restored_installed = self.ownerComp.fetch('InstalledFams', {})
+		if self.ownerComp == getattr(op, 'FAMREGISTRY', None):
+			self._restoreGlobalState()
+		elif self.ownerComp.storage.get('post_update'):
+			self._reconcile_global_registry()
+			self.ownerComp.unstore('post_update')
 
-			for _reg_fam in restored_registered:
-				self.RegisterFamily(restored_registered[_reg_fam])
-			for _inst_fam in restored_installed:
-				self.InstallFamily(restored_installed[_inst_fam])
-
-			self.ShortcutManager.restore()
-			self.ShortcutManager.enableShortcutDat()
-		else:
-			# Check if we're post-update
-			is_post_update = self.ownerComp.fetch('post_update', False)
-			if is_post_update:
-				# we update a local registry, we need to reconcile with global
-				self._reconcile_global_registry()
-				self.ownerComp.unstore('post_update')
-
-			
+	def _restoreGlobalState(self):
+		self.RestoreFamilies()
+		self.ShortcutManager.restore()
+		self.ShortcutManager.enableShortcutDat()
 
 	def _reconcile_global_registry(self):
-		"""
-		Check for existing global registry and handle version reconciliation.
-
-		If we ARE the global registry (op.FAMREGISTRY), do nothing.
-		If another registry exists:
-			- Compare versions
-			- Replace it if we're newer
-			- Destroy ourselves if it's newer or equal
-		If no global registry exists, become the global registry.
-		"""
-		# Migration: older versions installed the registry at /sys/OpFamRegistry.
-		# Destroy it before checking FAMREGISTRY — the old shortcut may point there.
-		legacy = op('/sys/OpFamRegistry')
-		if legacy:
-			debug('TDFamRegistry: removing legacy /sys/OpFamRegistry.')
-			legacy.destroy()
-
-		global_registry = op.FAMREGISTRY if hasattr(op, 'FAMREGISTRY') else None
-		if not global_registry:
+		global_registry = self._find_global_registry()
+		if not global_registry or global_registry == self.ownerComp:
 			self._become_global_registry()
-			return
-
-		# Another registry exists - compare versions
-		should_keep_existing = self._check_version_against(global_registry)
-
-		if should_keep_existing:
-			pass
-		else:
+		elif global_registry.path == '/sys/OpFamRegistry' or not self._check_version_against(global_registry):
 			self._replace_global_registry(global_registry)
 
-	def _become_global_registry(self):
-		"""
-		Become the global registry at /sys/TDFamRegistry.
-
-		If already at /sys/TDFamRegistry, just sets the shortcut.
-		Otherwise, copies ourselves to /sys, positions relative to TDDialogs,
-		transfers families, and destroys the original.
-
-		Follows installer.py's _get_or_create_fam_registry pattern.
-		"""
-		# Migration: older versions installed the registry at /sys/OpFamRegistry.
-		# Destroy it unconditionally — it predates version tracking so we always win.
-		legacy = op('/sys/OpFamRegistry')
-		if legacy:
-			debug('TDFamRegistry: removing legacy /sys/OpFamRegistry.')
-			legacy.destroy()
-
-		sys_registry_path = '/sys/TDFamRegistry'
-
-		# If we're already at /sys/TDFamRegistry, just set the shortcut
-		if self.ownerComp.path == sys_registry_path:
-			# Also destroy any remaining op.FAMREGISTRY
-			security_counter = 10
-			while hasattr(op, 'FAMREGISTRY') and security_counter:
-				_stale_famreg = getattr(op, 'FAMREGISTRY', None)
-				if _stale_famreg == self.ownerComp:
-					break
-				if _stale_famreg:
-					_stale_famreg.destroy()
-				security_counter -= 1
-
-			# now we can become the global registry
-			self.ownerComp.par.opshortcut = 'FAMREGISTRY'
-			return
-
-		# This will literally never happen, but why not check
+	def _find_global_registry(self):
 		sys_comp = op('/sys')
-		if not sys_comp:
-			debug('TDFamRegistry: /sys not found, cannot become global registry.')
-			return
+		by_name = [sys_comp.op(name) for name in (REGISTRY_NAME, LEGACY_REGISTRY_NAME, 'OpFamRegistry')]
+		for comp in [getattr(op, 'FAMREGISTRY', None)] + by_name:
+			if comp and STAND_IN_TAG not in comp.tags:
+				return comp
+		return None
 
-		# Clear whatever is squatting at /sys/TDFamRegistry so the copy lands
-		# at the right name — old comp may still be alive if replaceOp was
-		# called from inside its own subtree and couldn't destroy itself
-		existing_at_path = op(sys_registry_path)
-		if existing_at_path and existing_at_path != self.ownerComp:
-			existing_at_path.destroy()
+	def _become_global_registry(self, snapshot=None, shortcuts=None, old_registry=None):
+		"""Transfer state to the global copy before publishing its shortcut."""
+		sys_comp = op('/sys')
+		existing = sys_comp.op(REGISTRY_NAME)
+		if existing and existing not in (self.ownerComp, old_registry):
+			raise RuntimeError(f'Another registry occupies {existing.path}')
+		if snapshot is None:
+			snapshot = self.GetFamilySnapshot()
+		if shortcuts is None:
+			shortcuts = self.ownerComp.storage.get('ShortcutDict', {})
 
-		# Also destroy any remaining op.FAMREGISTRY
-		security_counter = 10
-		while hasattr(op, 'FAMREGISTRY') and security_counter:
-			security_counter -= 1
-			_stale_famreg = getattr(op, 'FAMREGISTRY', None)
-			if _stale_famreg:
-				_stale_famreg.destroy()
+		legacy = sys_comp.op(LEGACY_REGISTRY_NAME)
+		stand_in = None
+		if not (legacy and STAND_IN_TAG in legacy.tags):
+			if legacy and legacy not in (old_registry, self.ownerComp):
+				raise RuntimeError(f'Another registry occupies {legacy.path}')
+			stand_in = build_stand_in(self.ownerComp)
 
-		# Copy ourselves to /sys
-		new_registry = sys_comp.copy(self.ownerComp, name='TDFamRegistry')
-		new_registry.allowCooking = True
-		new_registry.op('internal_pars').par.Dev = False
-		new_registry.op('internal_pars').par.Force = False
+		if existing == self.ownerComp:
+			new_registry = self.ownerComp
+		else:
+			new_registry = sys_comp.copy(self.ownerComp, name=REGISTRY_NAME + '_new')
+			new_registry.allowCooking = True
+			new_registry.op('internal_pars').par.Dev = False
+			new_registry.op('internal_pars').par.Force = False
+			td_dialogs = sys_comp.op('TDDialogs')
+			if td_dialogs:
+				new_registry.nodeX = td_dialogs.nodeX
+				new_registry.nodeY = td_dialogs.nodeY - 200
 
-		# Position relative to TDDialogs (same as installer.py)
-		td_dialogs = sys_comp.op('TDDialogs')
-		if td_dialogs:
-			new_registry.nodeX = td_dialogs.nodeX
-			new_registry.nodeY = td_dialogs.nodeY - 200
+			for key in ('post_update', 'RegisteredFams', 'InstalledFams'):
+				new_registry.unstore(key)
+		new_registry.store('PendingFamilyRestore', snapshot)
+		new_registry.store('ShortcutDict', shortcuts)
+		if old_registry:
+			old_registry.destroy()
+		if stand_in:
+			if legacy == self.ownerComp:
+				self.ownerComp.name = LEGACY_REGISTRY_NAME + '_old'
+			stand_in.name = LEGACY_REGISTRY_NAME
+		if new_registry != self.ownerComp:
+			new_registry.name = REGISTRY_NAME
+		claim_shortcut(new_registry)
 
-		# Set the shortcut
-		new_registry.par.opshortcut = 'FAMREGISTRY'
-
-		# Store families for new registry to restore in postInit
-		new_registry.store('post_update', True)
-		new_registry.store('RegisteredFams', dict(self.ownerComp.fetch('RegisteredFams', {})))
-		new_registry.store('InstalledFams', dict(self.ownerComp.fetch('InstalledFams', {})))
-		new_registry.store('ShortcutDict', self.ownerComp.fetch('ShortcutDict', {}))
-
-		# Destroy the temp copy we came from (e.g. /sys/quiet/TDFamRegistryN)
-		run(lambda: self.ownerComp.destroy(), delayFrames=1, delayRef=op.TDResources)
+		if new_registry == self.ownerComp:
+			self._restoreGlobalState()
+		else:
+			run(lambda: self.ownerComp.destroy(), delayFrames=1, delayRef=op.TDResources)
 		return new_registry
 
-	def _transfer_families_to(self, target_registry):
-		"""
-		Transfer our registered/installed families to another registry.
-
-		Args:
-			target_registry: The registry to transfer families to.
-		"""
-		if not target_registry or not hasattr(target_registry, 'RegisterFamily'):
-			return
-
-		for fam_name, fam_owner in self.RegisteredFams.items():
-			if fam_name not in target_registry.RegisteredFams:
-				target_registry.RegisterFamily(fam_owner)
-
-		for fam_name, fam_owner in self.InstalledFams.items():
-			if fam_name not in target_registry.InstalledFams:
-				target_registry.InstallFamily(fam_owner)
-
 	def _replace_global_registry(self, old_registry):
-		"""
-		Replace the existing global registry with ourselves.
-
-		Follows installer.py's _get_or_create_fam_registry pattern:
-		1. Capture families from old registry
-		2. Destroy old registry
-		3. Set ourselves as global registry
-		4. Re-register all families
-
-		Args:
-			old_registry: The existing registry to replace.
-		"""
-		# Capture families from old registry
-		previous_registered_fams = old_registry.RegisteredFams if hasattr(old_registry, 'RegisteredFams') else {}
-		previous_installed_fams = old_registry.InstalledFams if hasattr(old_registry, 'InstalledFams') else {}
-
-		# Destroy the old registry
-		old_registry.destroy()
-
-		# Become the global registry
-		new_global = self._become_global_registry()
-
-		
+		if hasattr(old_registry, 'GetFamilySnapshot'):
+			snapshot = old_registry.GetFamilySnapshot()
+		else:
+			snapshot = (dict(old_registry.RegisteredFams), dict(old_registry.InstalledFams))
+		shortcuts = old_registry.storage.get('ShortcutDict', {})
+		return self._become_global_registry(snapshot, shortcuts, old_registry)
 
 	def _check_version_against(self, other_registry):
 		"""
@@ -242,7 +197,11 @@ class OpFamRegistryExt:
 		if their_version is None:
 			return False  # We have a version, they don't - replace them
 
-		# Check for major version difference
+		# An older registry never replaces a newer one, so there is nothing to ask.
+		if their_version[0] > our_version[0]:
+			return True
+
+		# A newer major version replaces the other registry only after the user agrees.
 		if our_version[0] != their_version[0]:
 			our_str = '.'.join(str(x) for x in our_version)
 			their_str = '.'.join(str(x) for x in their_version)
@@ -278,7 +237,7 @@ class OpFamRegistryExt:
 		if not ver_string:
 			return None
 		try:
-			ver_string = ver_string.lstrip('vV')
+			ver_string = ver_string.lstrip('vV').removesuffix('f')
 			return tuple(int(x) for x in ver_string.split('.'))
 		except:
 			return None
@@ -304,6 +263,12 @@ class OpFamRegistryExt:
 	def IsFamilyUIInstalled(self, fam_name):
 		"""Public API to check if a family's UI is installed."""
 		return self.global_ui_injector.is_family_installed(fam_name)
+
+	def RefreshLegacyCOMPCollection(self, family_owner: COMP) -> None:
+		"""Notify a supporting TD build after a family edit, or retry a failed handoff."""
+		name = self.GetFamilyName(family_owner)
+		if self.InstalledFams.get(name) == family_owner:
+			self.global_ui_injector.refresh_collection(name)
 
 	def GetFamilyName(self, family_owner):
 		"""
@@ -354,13 +319,26 @@ class OpFamRegistryExt:
 # region Family Management
 
 	def RegisterFamily(self, family_owner : OpFamCreateExt):
+		return self._registerFamily(family_owner)
+
+	def _registerFamily(self, family_owner, previous_name=None):
+		self._stageStoredFamilies()
 		fam_name = family_owner.Properties['family_name']
 		if fam_name in self.RegisteredFams and not self._is_overwrite(fam_name, family_owner):
 			debug(f'Family {fam_name} already registered. Skipping registration.')
 			return False
+		# Owners waiting for postInit keep their names against duplicates.
+		pending = self.ownerComp.storage.get('PendingFamilyRestore', ({}, {}))[0].get(fam_name)
+		if (pending is not None and pending.valid and pending != family_owner
+				and pending.Properties['family_name'] == fam_name):
+			debug(f'Family {fam_name} is reserved for {pending.path} until the registry restores it.')
+			return False
 		self._add_fam_tag(family_owner)
 		self._setFamilyDict(self.RegisteredFams, fam_name, family_owner)
-		self._refreshFamilyReferences(family_owner, fam_name, fam_name)
+		if previous_name is None:
+			self._refreshFamilyReferences(family_owner, fam_name, fam_name)
+		else:
+			self._refreshFamilyReferences(family_owner, previous_name, fam_name, masters_only=True)
 		debug(f'Registered family: {fam_name}')
 		self.EventEmitter.Emit('FamilyRegistered', fam_name, family_owner)
 		return True
@@ -435,78 +413,85 @@ class OpFamRegistryExt:
 		if old_name == new_name:
 			return True
 
-		# Is THIS owner the registered holder of old_name? (not just "is old_name in the dict")
-		is_registered = (old_name in self.RegisteredFams and self.RegisteredFams[old_name] == family_owner)
-
-		# Target name must be free (or already held by this same owner)
-		if new_name and new_name in self.RegisteredFams and self.RegisteredFams[new_name] != family_owner:
+		is_registered = self.ValidateFamilyOwner(old_name, family_owner)
+		if new_name and new_name in self.RegisteredFams and not self.ValidateFamilyOwner(new_name, family_owner):
 			debug(f'UpdateFamilyName ignored: {new_name} already registered to another owner')
 			return False
 
-		was_installed = is_registered and old_name in self.InstalledFams
-
-		# Move entries in registry dicts only if currently registered
-		if is_registered:
-			for fam_dict in (self.RegisteredFams, self.InstalledFams):
-				if old_name not in fam_dict:
-					continue
-				self._deleteItemFromFamilyDict(fam_dict, old_name)
-				if new_name:
-					self._setFamilyDict(fam_dict, new_name, family_owner)
+		if is_registered and not self.ShortcutManager.shortcutDict:
+			self.ShortcutManager.restore()
 
 		if not new_name:
 			if is_registered:
-				debug(f'Family unregistered: {old_name}')
+				if old_name not in self.InstalledFams:
+					self.ShortcutManager.unregisterOpShortcutsForFamily(old_name)
+				self._unregisterByName(old_name)
+			family_owner.Properties['family_name'] = new_name
 			return True
 
 		family_owner.Properties['family_name'] = new_name
+		if not is_registered:
+			return self._registerFamily(family_owner, previous_name=old_name)
 
-		# Refresh manifests + legacy tags on masters and placed instances so they
-		# reference the new family name.
+		was_installed = old_name in self.InstalledFams
+		for fam_dict in (self.RegisteredFams, self.InstalledFams):
+			if old_name in fam_dict:
+				self._deleteItemFromFamilyDict(fam_dict, old_name)
+				self._setFamilyDict(fam_dict, new_name, family_owner)
+
+		self._renameFamilyShortcuts(old_name, new_name)
 		self._refreshFamilyReferences(family_owner, old_name, new_name)
-
 		if was_installed:
 			self.global_ui_injector.update_family_name(old_name, new_name)
 
-		if is_registered:
-			self.EventEmitter.Emit('FamilyRenamed', old_name, new_name, family_owner)
-			debug(f'Family renamed: {old_name} -> {new_name}')
-		else:
-			# Previously unregistered owner — now that it has a free name, try to register it.
-			if self.RegisterFamily(family_owner):
-				debug(f'Family registered after rename: {new_name}')
-
+		self.EventEmitter.Emit('FamilyRenamed', old_name, new_name, family_owner)
+		debug(f'Family renamed: {old_name} -> {new_name}')
 		return True
 
-	def _refreshFamilyReferences(self, family_owner, old_name, new_name):
-		"""After a rename, rewrite manifests + legacy tags on every op that referenced old_name."""
-		to_update = set()
+	def _renameFamilyShortcuts(self, old_name, new_name):
+		manager = self.ShortcutManager
+		shortcuts = manager.shortcutDict.getRaw()
+		for mappings in shortcuts.values():
+			for family, op_type in list(mappings):
+				if family == old_name:
+					mappings[new_name, op_type] = mappings.pop((family, op_type))
+		manager.shortcutDict = DependDict(shortcuts)
+		manager._persist()
 
-		# Masters in operators_comp
+	def _refreshFamilyReferences(self, family_owner, old_name, new_name, masters_only=False):
+		to_update = set()
 		opcomp = family_owner.par.Opcomp.eval() if hasattr(family_owner.par, 'Opcomp') else None
 		if opcomp:
-			for child in opcomp.findChildren(type=COMP, maxDepth=1):
-				to_update.add(child)
+			shared = any(
+				owner.Properties.get('operators_comp') == opcomp
+				for owner in self.RegisteredFams.values() if owner and owner.valid and owner != family_owner
+			)
+			if not shared:
+				to_update.update(opcomp.findChildren(type=COMP, maxDepth=1))
 
+		if old_name and not masters_only:
+			to_update.update(self._placedFamilyReferences(family_owner, old_name))
+
+		for o in to_update:
+			self._rewriteOpFamilyRef(family_owner, o, old_name, new_name)
+
+		if not masters_only:
+			self.OpManager.deployManifestsToDisk(family_owner)
+
+	def _placedFamilyReferences(self, family_owner, old_name):
 		# Placed instances with manifests tagged for the old name
 		root = op('/')
 		for manifest in root.findChildren(type=COMP, tags=[f'<FAM:{old_name}>', '<MANIFEST>'], allTags=True):
 			parent = manifest.parent()
 			if parent and parent != family_owner:
-				to_update.add(parent)
+				yield parent
 
 		# Placed legacy-tagged instances (plain old_name + {type}{old_name})
 		for o in root.findChildren(type=COMP, tags=[old_name]):
 			if o == family_owner:
 				continue
 			if any(t.endswith(old_name) and t != old_name for t in o.tags):
-				to_update.add(o)
-
-		for o in to_update:
-			self._rewriteOpFamilyRef(family_owner, o, old_name, new_name)
-
-		# Validate on-disk sidecar JSON manifests for file-based ops
-		self.OpManager.deployManifestsToDisk(family_owner)
+				yield o
 
 	def _rewriteOpFamilyRef(self, family_owner, _op, old_name, new_name):
 		"""Update a single op's manifest (if any) + legacy tags to use new_name."""
@@ -517,19 +502,13 @@ class OpFamRegistryExt:
 			OpInfo, _, _ = self.OpManager._validate_manifest(family_owner, _op, display_name=_op.name)
 			self.OpManager._tag_op(family_owner, _op, OpInfo)
 
-		# Swap plain family-name tag
-		if old_name in _op.tags:
-			_op.tags.remove(old_name)
-			_op.tags.add(new_name)
-
-		# Swap legacy {type}{old_name} tags -> {type}{new_name}
+		if not old_name or old_name == new_name:
+			return
 		for tag in list(_op.tags):
-			if tag.endswith(old_name) and tag != old_name:
-				new_tag = tag.removesuffix(old_name) + new_name
-				if new_tag != tag:
-					_op.tags.remove(tag)
-					_op.tags.add(new_tag)
-	
+			if tag.endswith(old_name):
+				_op.tags.remove(tag)
+				_op.tags.add(tag.removesuffix(old_name) + new_name)
+
 	def UpdateFamilyColor(self, family_owner, new_color, old_color=None):
 		"""Update family color in UI elements."""
 		fam_name = family_owner.Properties['family_name']
@@ -546,7 +525,7 @@ class OpFamRegistryExt:
 		if not self.ValidateFamilyOwner(family_name, family_owner):
 			debug(f'UpdateFamilyIndexOrder ignored: owner mismatch for {family_name}')
 			return False
-		self.global_ui_injector.update_family_evals()
+		self.global_ui_injector.update_family_evals(family_name)
 		return True
 	
 	def UpdateFamilyOpComp(self, family_name, family_owner):
@@ -585,6 +564,7 @@ class OpFamRegistryExt:
 		Modify the placed operator before it is added to the scene.
 		"""
 		family_owner = self.GetFamilyOwner(fam_name)
+		self.FileManager.check_folder(fam_name)	# not in OpManager: Studio puts that one into older registries
 		clone = self.OpManager.manageOpClone(family_owner, opType, display_name)
 		return clone
 
@@ -745,6 +725,10 @@ class OpFamRegistryExt:
 			dict: Keyed by op_type. Each value contains:
 				op_type, op_name, op_label, op_version, fam_version,
 				op_fam, group, source, os_compatible
+
+			os_compatible is {'windows', 'mac', 'exclude'}. A platform is 0 when the
+			family (family_info.os_compatible), the operator (OpInfo.os_compatible)
+			or its row in os_incompatible turns it off.
 		"""
 		# Manifest index is scoped to this call: rebuilt once here, reused by every
 		# get_operator_source() lookup below, dropped on exit. No staleness surface.
@@ -774,6 +758,12 @@ class OpFamRegistryExt:
 				'exclude': os_data.get('exclude', 0),
 			}
 
+		family_os = self._familyInfoOf(installer.ownerComp).get('os_compatible')
+
+		def os_compatible(normalized, own):
+			rule = os_index.get(normalized, {})
+			return dict(platform_flags(family_os, own, rule), exclude=rule.get('exclude', 0))
+
 		# fam_version for file-based ops (no TD operator to read from)
 		fam_version = None
 		if hasattr(installer.ownerComp.par, 'Version'):
@@ -785,7 +775,6 @@ class OpFamRegistryExt:
 		# tries (in order): manifest OpInfo JSON -> manifest <TYPE:> tag ->
 		# comp's own <TYPE:> tag -> legacy {name}{family_name} suffix tag -> comp.name.
 		all_op_names = set()
-		embedded_ops = {}
 		custom_ops = installer.operators_comp
 		if custom_ops:
 			for _op in custom_ops.findChildren(maxDepth=1):
@@ -796,7 +785,6 @@ class OpFamRegistryExt:
 				if resolved_type:
 					all_op_names.add(resolved_type.lower())
 				# Fallback: op instance name
-				embedded_ops[_op.name.lower()] = _op
 				all_op_names.add(_op.name.lower())
 
 
@@ -810,9 +798,10 @@ class OpFamRegistryExt:
 				# Fallback: folder_cache key (parsed from tox filename)
 				all_op_names.add(name.lower())
 
-		# Resolve each operator once via get_operator_source
-		for lookup_name in all_op_names:
-			source = self.FileManager.get_operator_source(family_name, lookup_name)
+		# Resolve once per key. A fallback instance name (tone1) must not
+		# overwrite the winner for its canonical type (tone) in arbitrary set order.
+		sources = {name: self.FileManager.get_operator_source(family_name, name) for name in all_op_names}
+		for lookup_name, source in sources.items():
 			if not source:
 				continue
 
@@ -821,12 +810,14 @@ class OpFamRegistryExt:
 			if source[0] == 'embedded':
 				_op = source[1]
 				op_info = self.OpManager.GetOpInfo(_op, installer.ownerComp)
+				op_type = op_info.get('op_type', lookup_name)
+				if op_type.lower() != lookup_name and sources.get(op_type.lower()):
+					continue
 
 				op_label = op_info.get('op_label', _op.name)
 				for old, new in label_replacements.items():
 					op_label = op_label.replace(old, new)
 
-				op_type = op_info.get('op_type', lookup_name)
 				result[op_type] = {
 					'op_type': op_type,
 					'op_name': op_info.get('op_name', _op.name),
@@ -836,7 +827,7 @@ class OpFamRegistryExt:
 					'op_fam': op_info.get('op_fam', family_name),
 					'group': op_info.get('op_group') or group_index.get(normalized) or None,
 					'source': source,
-					'os_compatible': os_index.get(normalized, {'windows': 1, 'mac': 1, 'exclude': 0}),
+					'os_compatible': os_compatible(normalized, op_info.get('os_compatible')),
 					'isFilter': op_info.get('isFilter'),
 				}
 
@@ -863,7 +854,7 @@ class OpFamRegistryExt:
 					'op_fam': family_name,
 					'group': group,
 					'source': source,
-					'os_compatible': os_index.get(normalized, {'windows': 1, 'mac': 1, 'exclude': 0}),
+					'os_compatible': os_compatible(normalized, ext_opinfo.get('os_compatible')),
 					'compatible_types': ext_opinfo.get('compatible_types', []),
 					'isFilter': ext_opinfo.get('isFilter'),
 				}
@@ -902,7 +893,10 @@ class OpFamRegistryExt:
 		result = self._PlaceOp(family_name, None, lookup_name)
 		if isinstance(result, dict):
 			should_place = result.get('returnValue', True)
-			lookup_name = result.get('lookupName', lookup_name)
+			swapped = result.get('lookupName', lookup_name)
+			if swapped != lookup_name:
+				# onPlaceOp chose another operator. Its name is also what a master without a manifest is stamped with
+				lookup_name = display_name = swapped
 		else:
 			should_place = True
 
@@ -1021,6 +1015,18 @@ class OpFamRegistryExt:
 		info = {'about': 'Called after uninstallation'}
 		return self._dispatch_hook(fam_name, 'onPostUninstall', info)
 
+	def _FilterMenu(self, fam_name, source, connect_to, dragged, op_types):
+		"""What onFilterMenu returns for the wire being dragged. None lets every operator through."""
+		info = {
+			'source': source,
+			'connectTo': connect_to,
+			'op': dragged,
+			'opTypes': op_types,
+			'about': 'Return the operator types that fit the wire, or None for all'
+		}
+		result = self._dispatch_hook(fam_name, 'onFilterMenu', info)
+		return result.get('returnValue') if result else None
+
 	def _PlaceOp(self, fam_name, panelValue, lookup_name):
 		info = {
 			'panelValue': panelValue,
@@ -1097,13 +1103,18 @@ class OpFamRegistryExt:
 					summ_dat.appendRow([f"{fam_name} {op_label}", summary])
 
 	def getFamilyInfo(self, fam_name):
+		"""Read the optional family_info DAT of an installed family."""
+		return self._familyInfoOf(self.InstalledFams.get(fam_name))
+
+	def _familyInfoOf(self, installer):
 		"""Read the optional family_info DAT from a family owner."""
 		import json
-		installer = self.InstalledFams.get(fam_name)
 		if not installer:
 			return {}
 
-		info_dat = installer.op('family_info')
+		info = installer.par['Infocomp']
+		owner = info.eval() if info is not None and info.style == 'COMP' and installer.op('TDXFamRegistry') else None
+		info_dat = (owner.op('family_info') if owner else None) or installer.op('family_info')
 		if not info_dat:
 			return {}
 

@@ -2,6 +2,29 @@
 import TDFunctions as TDF
 
 
+def _use_tdx_palette(updater):
+	"""A linked suspect can restore the old stock Location on project open."""
+	location = updater.par['Location']
+	filename = updater.par['Filename']
+	if (location is not None and location.mode == ParMode.EXPRESSION
+			and location.expr == "f'{app.userPaletteFolder}/TDFam/'"
+			and filename is not None and filename.eval() == 'TDXFamRegistry.tox'):
+		location.expr = "f'{app.userPaletteFolder}/TDXFam/'"
+
+
+def _is_newer(current, remote, allow_major):
+	current = current.lstrip('vV')
+	remote = remote.lstrip('vV')
+	try:
+		local_parts = current.removesuffix('f').split('.')
+		remote_parts = remote.removesuffix('f').split('.')
+		if not allow_major and not remote.endswith('f') and int(remote_parts[0]) > int(local_parts[0]):
+			return False
+		return tuple(map(int, remote_parts)) > tuple(map(int, local_parts))
+	except ValueError:
+		return current != remote
+
+
 class ExtUpdater:
 	"""
 	Generic updater extension for TouchDesigner components.
@@ -14,7 +37,7 @@ class ExtUpdater:
 		2. GitHub extension calls OnPolledLatestTag() with the latest tag
 		3. Version comparison sets IsUpdatable dependency
 		4. UI can bind to IsUpdatable to show update button
-		5. PromptUpdate() or Update() initiates download via iop.Downloader
+		5. Update() initiates download via iop.Downloader
 		6. OnFileDownloaded() handles component replacement
 
 	Required Parameters on ownerComp:
@@ -41,8 +64,11 @@ class ExtUpdater:
 			ownerComp: The component this extension is attached to.
 		"""
 		self.ownerComp = ownerComp
+		_use_tdx_palette(ownerComp)
 		self.IsUpdatable = tdu.Dependency(False)
 		self.newTag = None
+		self.page = ''
+		self._opening = False
 		self.isMajorUpdateAllowed = True
 		self._set_status_message(self.IsUpdatable.val)
 		#
@@ -120,6 +146,15 @@ class ExtUpdater:
 		if self.ownerComp.par.Enabled.eval():
 			iop.TDAsyncIO.Run([self._doDaCheck()])
 
+	def CheckAtStart(self):
+		# GitHub allows 60 requests an hour per connection, and every family holds a registry
+		if self._is_live:
+			self.Check()
+
+	@property
+	def _is_live(self):
+		return parent.OpFamRegistry == getattr(op, 'FAMREGISTRY', None)
+
 	async def _doDaCheck(self):
 		"""
 		Async coroutine that triggers the GitHub tag poll.
@@ -129,7 +164,14 @@ class ExtUpdater:
 		"""
 		iop.GitHub.PollLatestTag()
 
-	def OnPolledLatestTag(self, new_tag):
+	def OpenPage(self):
+		if self.page:
+			ui.viewFile(self.page)
+		elif not self._opening:
+			iop.GitHub.PollLatestTag()
+			self._opening = True
+
+	def OnPolledLatestTag(self, new_tag, page=''):
 		"""
 		Callback invoked when GitHub returns the latest release tag.
 
@@ -151,8 +193,16 @@ class ExtUpdater:
 			- Sets self.newTag to the received tag
 			- Sets self.IsUpdatable.val to True/False
 		"""
+		self.page = page or self.page
+		if self._opening:
+			self._opening = False
+			if self.page:
+				ui.viewFile(self.page)
+			else:
+				ui.status = 'GitHub did not answer. Check the network and try again.'
 		if not new_tag:
 			self.IsUpdatable.val = False
+			self._show_result()
 			return
 
 		debug(f'ExtUpdater: Polled latest tag: {new_tag}')
@@ -161,38 +211,14 @@ class ExtUpdater:
 
 		parent.OpFamRegistry.parent().store('new_tdfamregistry_version', new_tag_clean)
 
-		current = self.current_version
+		self.IsUpdatable.val = _is_newer(self.current_version, new_tag_clean, self.isMajorUpdateAllowed)
 
-		try:
-			new_parts = new_tag_clean.split('.')
-			current_parts = current.split('.')
+		self._show_result()
 
-			new_major = int(new_parts[0]) if new_parts else 0
-			current_major = int(current_parts[0]) if current_parts else 0
-
-			# Check for flag suffix (e.g., 'f' for force update)
-			tag_flag = new_tag_clean[-1] if new_tag_clean else ''
-
-			# Skip major version jumps unless flagged
-			if not self.isMajorUpdateAllowed and new_major > current_major and tag_flag != 'f':
-				self.IsUpdatable.val = False
-			else:
-				self.IsUpdatable.val = (current != new_tag_clean)
-		except (ValueError, IndexError):
-			# If version parsing fails, compare as strings
-			self.IsUpdatable.val = (current != new_tag_clean)
-
-		if parent.OpFamRegistry == (op.FAMREGISTRY if hasattr(op, 'FAMREGISTRY') else None):
+	def _show_result(self):
+		if self._is_live:
 			self._set_update_indicator(self.IsUpdatable.val)
 			self._set_status_message(self.IsUpdatable.val)
-
-		if hasattr(parent.OpFamRegistry.parent().par, 'Devmode'):
-			if parent.OpFamRegistry.parent().par.Devmode.eval() and self.IsUpdatable.val:
-				# Auto-fetch in dev mode for testing
-				#release_notes = iop.GitHub.FetchReleaseNotes()
-				#debug(f'Latest release notes:\n{release_notes}')
-				self.PromptUpdate()
-
 
 	def _get_ui_manager(self):
 		global_registry = getattr(op, 'FAMREGISTRY', None)
@@ -209,7 +235,7 @@ class ExtUpdater:
 				toggle_text.par.borderbalpha = alpha
 
 	def _set_status_message(self, has_update):
-		status = 'Update available!' if has_update else 'https://github.com/dotsimulate/TDFam'
+		status = 'Update available!' if has_update else self.page or '-'
 		label = 'UPDATE' if has_update else 'Repo'
 		global_registry = getattr(op, 'FAMREGISTRY', None)
 		if global_registry:
@@ -247,26 +273,6 @@ class ExtUpdater:
 				off_comp.par.text.expr = "op('../menuOptions')[parent().digits + 1, 'label']"
 			break
 
-	def PromptUpdate(self):
-		"""
-		Display a confirmation dialog before updating.
-
-		Shows a message box with the new version number and asks user
-		to confirm. If confirmed, calls Update() to begin download.
-		"""
-		name = self.component_name
-		ret = ui.messageBox(
-			f'Hello TDFam Developer!',
-			f'This TDFam has an outdated internal registry component.\n'
-			f'We want to update it for you to ensure you and your users have the latest features and fixes.\n\n'
-			f'It will not overwrite any existing data of yours. Thanks.',
-			buttons=['Yes']
-		)
-		if ret == 0:
-			self.Update()
-		else:
-			return
-
 	def Update(self, _=None):
 		"""
 		Begin the update download process.
@@ -278,8 +284,12 @@ class ExtUpdater:
 		Args:
 			_: Unused parameter (allows binding to par callbacks).
 		"""
+		if not iop.GitHub.FileUrl:
+			debug('ExtUpdater: No release to download. Check for updates first.')
+			return
 		self._PreRemoteDownload()
 		#self.MockUpdate()
+		self.ownerComp.par.Url = iop.GitHub.FileUrl
 		iop.Downloader.par.Download.pulse()
 
 	def MockUpdate(self, source_path='/TDFamRegistry'):
@@ -306,10 +316,11 @@ class ExtUpdater:
 			return
 
 		# Clean up any existing mock comp
-		existing = sys_comp.op('TDFamRegistry')
+		name = parent.OpFamRegistry.op('RegistryHelpers').module.REGISTRY_NAME
+		existing = sys_comp.op(name)
 		if existing:
 			existing.destroy()
-		newComp = sys_comp.copy(source_comp, name='TDFamRegistry')
+		newComp = sys_comp.copy(source_comp, name=name)
 		if not newComp:
 			debug(f'MockUpdate: Failed to copy source component to /sys/quiet')
 			return
@@ -385,7 +396,8 @@ class ExtUpdater:
 
 		# Find the actual global registry â€” target_comp may be an embedded
 		# template inside TDFam_create, not the live /sys registry.
-		global_reg = getattr(op, 'FAMREGISTRY', None) or op('/sys/TDFamRegistry')
+		helpers = parent.OpFamRegistry.op('RegistryHelpers').module
+		global_reg = getattr(op, 'FAMREGISTRY', None) or op('/sys').op(helpers.REGISTRY_NAME)
 		oldComp = global_reg if global_reg else self.target_comp
 
 		if not oldComp:
@@ -396,9 +408,22 @@ class ExtUpdater:
 		# Call post-download callbacks
 		self._PostRemoteDownload( oldComp, newComp )
 
+		# Grab version and families from the global registry before destruction
+		self.newTag = parent.OpFamRegistry.parent().fetch('new_tdfamregistry_version', '0.0.0')
+
+		if hasattr(oldComp, 'GetFamilySnapshot'):
+			prev_reg, prev_inst = oldComp.GetFamilySnapshot()
+		else:
+			prev_reg = dict(oldComp.RegisteredFams)
+			prev_inst = dict(oldComp.InstalledFams)
+		prev_shortcuts = oldComp.storage.get('ShortcutDict', {})
+		if not prev_shortcuts and (_sm := getattr(oldComp, 'ShortcutManager', None)):
+			prev_shortcuts = _sm.shortcutDict.getRaw()
+		node_x, node_y = oldComp.nodeX, oldComp.nodeY
+
 		# Store docked operators information before replacement
 		docked_ops = []
-		for docked_op in oldComp.docked:
+		for docked_op in list(oldComp.docked):
 			docked_info = {
 				'op': docked_op,
 				'pos': (docked_op.nodeX, docked_op.nodeY),
@@ -407,57 +432,43 @@ class ExtUpdater:
 			# Undock the operator before replacement
 			docked_op.dock = None
 
-		# Grab version and families from the global registry before destruction
-		self.newTag = parent.OpFamRegistry.parent().fetch('new_tdfamregistry_version', '0.0.0')
-
-		prev_reg = dict(getattr(oldComp, 'RegisteredFams', {}))
-		prev_inst = dict(getattr(oldComp, 'InstalledFams', {}))
-		prev_shortcuts = {}
-		if (_sm := getattr(oldComp, 'ShortcutManager', None)):
-			prev_shortcuts = _sm.shortcutDict.getRaw()
-		node_x, node_y = oldComp.nodeX, oldComp.nodeY
-
-		# Rename old comp out of the way so /sys/TDFamRegistry is free
+		# Rename old comp out of the way so its /sys name is free
 		oldComp.par.opshortcut = ''
-		oldComp.name = 'TDFamRegistry_old'
+		oldComp.name = helpers.REGISTRY_NAME + '_old'
 
 		# Copy new comp into /sys/ with the canonical name
 		sys_root = op('/sys')
-		new_global = sys_root.copy(newComp, name='TDFamRegistry')
+		new_global = sys_root.copy(newComp, name=helpers.REGISTRY_NAME)
 		new_global.allowCooking = True
 		new_global.nodeX = node_x
 		new_global.nodeY = node_y
 
-		# Set version and shortcut immediately
 		if hasattr(new_global.par, 'Version'):
 			new_global.par.Version = self.newTag
 
-		security_counter = 10
-		while hasattr(op, 'FAMREGISTRY') and security_counter:
-			_stale_famreg = getattr(op, 'FAMREGISTRY', None)
-			if _stale_famreg:
-				_stale_famreg.destroy()
-			security_counter -= 1
-
-		legacy = op('/sys/OpFamRegistry')
-		if legacy:
-			debug('TDFamRegistry: removing legacy /sys/OpFamRegistry.')
-			legacy.destroy()
-
-		new_global.par.opshortcut = 'FAMREGISTRY'
-
-		# Store families so the new tox's postInit can restore them if it has that logic
+		new_global.store('PendingFamilyRestore', (prev_reg, prev_inst))
 		new_global.store('RegisteredFams', prev_reg)
 		new_global.store('InstalledFams', prev_inst)
 		new_global.store('ShortcutDict', prev_shortcuts)
+		helpers.claim_shortcut(new_global)
+
+		for family in set(prev_reg.values()).union(prev_inst.values()):
+			if family and family.valid and hasattr(family.ext, 'OpFamExt'):
+				family.ext.OpFamExt.fam_registry = new_global
+
+		for info in docked_ops:
+			docked_op = info['op']
+			if docked_op and docked_op.valid:
+				docked_op.dock = new_global
+				docked_op.nodeX, docked_op.nodeY = info['pos']
 
 		# Notify user
-		self._post_update_notify()
+		self._post_update_notify(name)
 
 		# Update the embedded template inside TDFam_create so the project
 		# saves with the new version and won't re-prompt on next load.
 		embedded = self.target_comp
-		if embedded and embedded.valid and embedded.path != new_global.path:
+		if embedded and embedded.valid and embedded not in (global_reg, new_global):
 			embedded_parent = embedded.parent()
 			embedded_name = embedded.name
 			embedded_x, embedded_y = embedded.nodeX, embedded.nodeY
@@ -466,12 +477,8 @@ class ExtUpdater:
 			new_embedded.nodeX = embedded_x
 			new_embedded.nodeY = embedded_y
 			new_embedded.par.opshortcut = ''
-
-		# Refresh family owners' registry references so they point at the
-		# new global instead of the now-dead embedded/old registry.
-		for family in prev_inst.values():
-			if family and family.valid and hasattr(family, 'ext') and hasattr(family.ext, 'OpFamExt'):
-				family.ext.OpFamExt.fam_registry = new_global
+			for key in ('PendingFamilyRestore', 'RegisteredFams', 'InstalledFams', 'ShortcutDict'):
+				new_embedded.unstore(key)
 
 		# Defer destroy of old comp (may already be gone if postInit cleaned it)
 		run('args[0].destroy() if args[0].valid else None', oldComp, delayFrames=1, delayRef=op.TDResources)
@@ -479,7 +486,7 @@ class ExtUpdater:
 		newComp.destroy()
 
 
-	def _post_update_notify(self):
+	def _post_update_notify(self, name):
 		"""
 		Hook called after successful component replacement.
 
@@ -487,13 +494,12 @@ class ExtUpdater:
 		to view the changelog. Override to customize post-update behavior.
 
 		Example:
-			def _post_update_notify(self):
+			def _post_update_notify(self, name):
 				# Run migrations
 				self._run_migrations()
 				# Then call parent
-				super()._post_update_notify()
+				super()._post_update_notify(name)
 		"""
-		name = self.component_name
 		ret = ui.messageBox(
 			f'{name} updated',
 			f'Successfully updated to version {self.newTag}.\nWould you like to see the changelog?',
@@ -501,8 +507,5 @@ class ExtUpdater:
 		)
 		if ret:
 			# Open the releases page in browser
-			target = self.ownerComp
-			if target and hasattr(target.par, 'Repository'):
-				repo_url = target.par.Repository.eval()
-				if repo_url:
-					ui.viewFile(f'{repo_url}/releases/latest')
+			if self.page:
+				ui.viewFile(f'{self.page}/releases/latest')

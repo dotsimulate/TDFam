@@ -1,0 +1,199 @@
+{
+  "name": "TDXGTB",
+  "tab": "GTB",
+  "creator": {
+    "name": "Function Store",
+    "url": "https://functionstore.xyz"
+  },
+  "tagline": "Game components: vehicles, physics, quests, bosses and a HUD, declared in tables instead of wired.",
+  "color": "#ffd62e",
+  "requires": {
+    "td": "TouchDesigner 2025.33070 or newer",
+    "os": "Windows"
+  },
+  "access": {
+    "type": "paid",
+    "label": "Patreon",
+    "note": "For Patreon members."
+  },
+  "links": {
+    "website": "https://gtb.functionstore.tools",
+    "docs": "https://gtb.functionstore.tools/reference.html",
+    "patreon": "https://www.patreon.com/function_store/posts/175438446",
+    "video": "https://youtube.com/live/sGMhIwLp1mo"
+  },
+  "tags": [
+    "COMP",
+    "physics",
+    "games"
+  ],
+  "source_note": "COMPs embedded in the family",
+  "groups": [
+    {
+      "name": "Motion",
+      "ops": [
+        {
+          "label": "GeoPilot",
+          "summary": "Body locomotion for any Geometry COMP."
+        },
+        {
+          "label": "Autopilot",
+          "summary": "A virtual thumbstick for any GeoPilot."
+        },
+        {
+          "label": "Path",
+          "summary": "A waypoint graph as a table, and a pose anywhere along it."
+        },
+        {
+          "label": "MouseLook",
+          "summary": "FPS mouse look for a game window: the cursor held, the view turned."
+        }
+      ]
+    },
+    {
+      "name": "Physics",
+      "ops": [
+        {
+          "label": "PhysWorld",
+          "summary": "One Bullet world, and the registry that names what is in it."
+        },
+        {
+          "label": "ActorLink",
+          "summary": "Binds one transform to one body, and decides who owns it."
+        },
+        {
+          "label": "worldView",
+          "summary": "The World's bodies draw themselves."
+        },
+        {
+          "label": "EventBus",
+          "summary": "One table, one row per event this frame."
+        },
+        {
+          "label": "Zone",
+          "summary": "Volumes that notice, without a solver anywhere."
+        },
+        {
+          "label": "ItemKit",
+          "summary": "The catalogue, as a table."
+        },
+        {
+          "label": "Machine",
+          "summary": "A small state machine as two tables."
+        },
+        {
+          "label": "Launcher",
+          "summary": "Pooled ballistics. Hitscan is a different mechanism."
+        },
+        {
+          "label": "Possessor",
+          "summary": "Which pilot is the input driving."
+        }
+      ]
+    },
+    {
+      "name": "Gameplay",
+      "ops": [
+        {
+          "label": "Vitals",
+          "summary": "Hit points for named things, and what happens when they run out."
+        },
+        {
+          "label": "Course",
+          "summary": "An ordered set of gates, a clock, and a best time."
+        },
+        {
+          "label": "NpcKit",
+          "summary": "Cheap non-player movers that turn to face you and shoot."
+        },
+        {
+          "label": "Director",
+          "summary": "The stages of a game, and moving the player between them."
+        },
+        {
+          "label": "Hud",
+          "summary": "The words on screen, declared, not wired."
+        },
+        {
+          "label": "Dialog",
+          "summary": "The spoken line: scenes a world declares, an event starts and the player advances."
+        },
+        {
+          "label": "Fx",
+          "summary": "Event-driven post: feedback trails, warp, chroma, kaleido, flash."
+        },
+        {
+          "label": "Sound",
+          "summary": "Event-driven sound effects: a table of cues, clips from a folder."
+        },
+        {
+          "label": "Cast",
+          "summary": "A world's rigged glTF models, kept on the clips a table declares."
+        },
+        {
+          "label": "StackKit",
+          "summary": "Brick structures in the Bullet world, built by declaration."
+        },
+        {
+          "label": "CityGen",
+          "summary": "A city from a seed."
+        },
+        {
+          "label": "Crowd",
+          "summary": "A population drawn as instances: traffic, townsfolk, birds, boats."
+        },
+        {
+          "label": "Pursuit",
+          "summary": "Somebody is wanted, and cars come for them."
+        },
+        {
+          "label": "SceneCam",
+          "summary": "When the player speaks, the view swings round to his face."
+        },
+        {
+          "label": "Toon",
+          "summary": "A cel look as one post pass: flat tones and ink lines."
+        }
+      ]
+    }
+  ],
+  "media": [
+    {
+      "type": "video",
+      "src": "hero.mp4",
+      "poster": "hero.jpg",
+      "alt": "Gameplay from Grand Theft Banana, the game built with this family",
+      "caption": "Grand Theft Banana, an open-world game running on TDXGTB"
+    },
+    {
+      "type": "image",
+      "src": "hub.jpg",
+      "alt": "The hub of the TDXGTB demo world",
+      "caption": "Demo world hub"
+    },
+    {
+      "type": "image",
+      "src": "stage_flight.jpg",
+      "alt": "A flight stage in the demo world",
+      "caption": "Flight stage"
+    },
+    {
+      "type": "image",
+      "src": "hub_kaleido.jpg",
+      "alt": "The hub seen through the Fx kaleidoscope pass",
+      "caption": "Fx: kaleidoscope"
+    },
+    {
+      "type": "image",
+      "src": "ex_stacks.jpg",
+      "alt": "The StackKit example with brick structures",
+      "caption": "StackKit example"
+    },
+    {
+      "type": "image",
+      "src": "ex_machine.jpg",
+      "alt": "The Machine example",
+      "caption": "Machine example"
+    }
+  ]
+}

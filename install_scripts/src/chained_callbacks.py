@@ -39,12 +39,15 @@ class ChainedCallbacksExt(CallbacksExt):
 
     def _refreshCallbackCache(self):
         """Reload the callback module cache if the DAT has changed."""
+        # A family can change its callback DAT after the extension has initialized.
+        # Read the current reference at dispatch, including expressions and binds.
+        if hasattr(self.ownerComp.par, 'Callbackdat'):
+            self.callbackDat = self.ownerComp.par.Callbackdat.eval()
         dat = self.callbackDat
         if not dat:
-            if self._cbCache:
-                self._cbCache = {}
-                self._cbCacheDatId = None
-                self._cbCacheDatText = None
+            self._cbCache = {}
+            self._cbCacheDatId = None
+            self._cbCacheDatText = None
             return
 
         dat_id = dat.id

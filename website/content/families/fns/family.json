@@ -1,0 +1,159 @@
+{
+  "name": "FNS",
+  "tab": "FNS",
+  "creator": {
+    "name": "Function Store",
+    "url": "https://functionstore.xyz"
+  },
+  "tagline": "Image effects, channel tools, particles and media playback from the FNSTools toolkit.",
+  "color": "#000000",
+  "requires": {
+    "td": "TouchDesigner 2025 or newer",
+    "os": "Windows, macOS"
+  },
+  "access": {
+    "type": "mixed",
+    "label": "Free + Patreon",
+    "note": "Some operators are free; others come with a Patreon membership. Install from the FNSTools picker."
+  },
+  "links": {
+    "website": "https://functionstore.tools/docs/fns-opfamily/",
+    "docs": "https://functionstore.tools/docs/",
+    "patreon": "https://patreon.com/function_store",
+    "source": "https://github.com/function-store/FNSTools"
+  },
+  "tags": [
+    "TOP",
+    "CHOP",
+    "COMP",
+    "POP"
+  ],
+  "source_note": "folder of .tox files",
+  "groups": [
+    {
+      "name": "TOP",
+      "ops": [
+        {
+          "label": "Circular Distortion",
+          "summary": "A circular lens distortion for images: barrel and pincushion warps around a centre you place, with strength and falloff."
+        },
+        {
+          "label": "Color Gen",
+          "summary": "A cosine palette generator: a colour lookup of any length from a phase and per channel exponents, with a lookup ramp as a second output."
+        },
+        {
+          "label": "Color Gen Pro",
+          "summary": "A cosine palette generator in GLSL with the full coefficient set, an RGB and D mode, blackout and soft regions, and a lookup ramp as a second output."
+        },
+        {
+          "label": "Complex Mix",
+          "summary": "Combines two complex UV maps (add, subtract, multiply, divide, power) with a transform and blend, then samples an image through the result; pairs with Complex Op."
+        },
+        {
+          "label": "Complex Op",
+          "summary": "Warps an image through a complex function (sin, exp, log, pow, inverse and more), iterated, with pre and post transforms; outputs the mapped image, its UV map and a border mask."
+        },
+        {
+          "label": "Feedback Displace",
+          "summary": "A feedback loop with a displace stage inside it: opacity, cross, filter size, displacement from a noise or a second input, per pass transform, reset and a dry/wet mix."
+        },
+        {
+          "label": "Float Data Recorder",
+          "summary": "Records a float texture such as a point cloud, a colour texture and a CHOP to files in sync, then plays the three back together with a frame offset."
+        },
+        {
+          "label": "Instance Trailer",
+          "summary": "Turns one moving image into a trail of its recent frames laid out for instancing, with the offsets as a CHOP."
+        },
+        {
+          "label": "Mask Draw",
+          "summary": "Draw a mask with the mouse straight onto the image: the mask and the masked image as outputs, with a lock and a reset."
+        },
+        {
+          "label": "Particles GPU Ultimate",
+          "summary": "A GPU particle system driven by images: a thresholded source emits particles, and look, life, turbulence, wind and force fields shape them, each optionally read from its own source image, with a feedback pass for trails. One rendered output."
+        },
+        {
+          "label": "Prism",
+          "summary": "A kaleidoscopic prism: the input rendered through instanced, rotating polygon facets in up to three ring patterns, with softness, a chromatic distortion pass, fit and transform, and a dry/wet mix."
+        }
+      ]
+    },
+    {
+      "name": "CHOP",
+      "ops": [
+        {
+          "label": "Chop Bank",
+          "summary": "A bank of channel processors: one block per channel, each with its own range, curve, zero-below, lag and speed, built from the input with one snap and promoted as properties."
+        },
+        {
+          "label": "Chop Process",
+          "summary": "Shapes channels in one node: limit, remap between ranges with an exponent curve, zero at the bottom, lag, and an optional speed mode that turns the result into a running total."
+        },
+        {
+          "label": "Constant",
+          "summary": "A Constant CHOP with typed values: numbers, toggles, tuples, text, paths or operator references, each promoted as a property you can read and set, and a snap from its input."
+        },
+        {
+          "label": "Ease Interpolator",
+          "summary": "Crossfades between two CHOPs through an easing curve: thirty classic easings or a custom curve from a third input, driven by one Select value."
+        },
+        {
+          "label": "Kinect Single Player",
+          "summary": "Picks one player out of a Kinect skeleton stream by a bounding box and publishes their joints under a stable name."
+        },
+        {
+          "label": "Move Detect Dir",
+          "summary": "Reads which way things move in an image with optical flow and turns it into left/right and down/up channels, with thresholds, inversion and filtering."
+        }
+      ]
+    },
+    {
+      "name": "COMP",
+      "ops": [
+        {
+          "label": "Switch Tools",
+          "summary": "A companion for any Switch, Cross or multi-input operator: index by slider, menu or bind, loop or clamp, colour the live input, cook only the inputs in use."
+        },
+        {
+          "label": "Layer Sep 3D",
+          "summary": "Slices an image into depth layers by a channel threshold and instances them as a stack in 3D, with per layer curves or CHOPs."
+        },
+        {
+          "label": "Link OPs",
+          "summary": "Links the parameters of several operators so a change on one lands on all of them, with exceptions, an automatic mode and a one-shot sync."
+        },
+        {
+          "label": "Media Player",
+          "summary": "A media player for a folder of images and movies: timed or stepped with next and previous, in order or random, moving on when a movie ends, with a crossfade between items."
+        },
+        {
+          "label": "Open Op",
+          "summary": "A one-button shortcut to a deeply nested operator: a pulse opens its parameter window, its viewer window, or both."
+        },
+        {
+          "label": "Seq Mod",
+          "summary": "Watches a sequence of parameters on any COMP, publishes the block parameters as one list and fires a callback per added or removed block."
+        },
+        {
+          "label": "TOP to MIDI",
+          "summary": "Samples an image at points you define and turns the pixel values into MIDI notes in a musical scale, with trigger gating and MIDI or VST output."
+        }
+      ]
+    },
+    {
+      "name": "POP",
+      "ops": [
+        {
+          "label": "Expression",
+          "summary": "Per-point attribute expressions for POPs: lines like P = P + N * 0.1 compile to a GLSL compute shader, with local variables carried between lines. An alternative for the Math Combine POP."
+        },
+        {
+          "label": "Particles 2D",
+          "summary": "A 2D particle simulation as a POP loop: a source image emits particles, curl noise and wind effectors steer them, and the loop rides out as points for your own render."
+        }
+      ]
+    }
+  ],
+  "media": []
+}

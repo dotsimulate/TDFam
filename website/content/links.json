@@ -1,0 +1,22 @@
+{
+  "about": "Addresses that never change. Components stay in people's projects for years, so anything outside this site (the Studio, the registry, posts, READMEs) links to these, and only \"to\" changes here. {repo} is the repo in site.json. An entry without \"to\" is a page that has to stay at that address.",
+  "links": [
+    { "from": "/families/", "what": "Every listed family" },
+    { "from": "/docs/", "what": "The docs" },
+    { "from": "/get-listed/", "what": "List a family, or update one with ?family=<slug>" },
+    { "from": "/get-listed/studio/", "what": "The same form, filled in from what Copy listing in the Studio put on the clipboard" },
+
+    { "from": "/new", "to": "/docs/first-family/", "what": "Build your first family" },
+    { "from": "/manifest", "to": "/docs/manifest-reference/", "what": "Every manifest key" },
+    { "from": "/install", "to": "/docs/install-a-family/", "what": "How to install someone's family" },
+
+    { "from": "/github", "to": "{repo}", "what": "The repo" },
+    { "from": "/issues", "to": "{repo}/issues", "what": "Report a problem" },
+    { "from": "/releases", "to": "{repo}/releases", "what": "Every release, with its notes" },
+    { "from": "/latest", "to": "{repo}/releases/latest", "what": "The newest release" },
+
+    { "from": "/download/studio", "to": "{repo}/releases/latest/download/TDXFam_studio.tox", "what": "Newest Studio" },
+    { "from": "/download/create", "to": "{repo}/releases/latest/download/TDXFam_create.tox", "what": "Newest family template" },
+    { "from": "/download/registry", "to": "{repo}/releases/latest/download/TDXFamRegistry.tox", "what": "Newest registry" }
+  ]
+}

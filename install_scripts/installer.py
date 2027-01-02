@@ -1,4 +1,4 @@
-﻿"""
+"""
 OpFamCreate - Core library for operator family installation in TouchDesigner.
 
 Properties/Config management and core methods.
@@ -9,10 +9,20 @@ MIT License - Based on work by Josef Pelz
 from __future__ import annotations
 import time
 import os
+import re
 from TDStoreTools import DependDict
 
 
 ConfigManager = mod('src/config_system').ConfigManager
+
+
+# RegistryHelpers.py holds the registry's copy of these; change both together.
+REGISTRY_NAME = 'TDXFamRegistry'
+LEGACY_REGISTRY_NAME = 'TDFamRegistry'
+# Family downloads share this folder. Accept only updater registry files.
+REGISTRY_FOLDER = 'TDXFam'
+REGISTRY_FILE = re.compile(re.escape(REGISTRY_NAME) + r'_[vV]?(\d+(?:\.\d+)*f?)\.tox')
+STAND_IN_TAG = 'LegacyCompatibility'
 
 
 class OpFamCreateExt:
@@ -56,24 +66,47 @@ class OpFamCreateExt:
         self.last_install_time = 0
         self.install_cooldown = 2.0
         self.fam_registry = None
+        self._registration_failed = False
 
         run(lambda: self._post_init(), endFrame=True, delayRef=op.TDResources)
 
     def _post_init(self):
+        if self._register_family():
+            if self.operators_folder and not self.dynamic_refresh:
+                self.fam_registry.FileManager.refresh_cache(self.FamilyName.val, self.operators_folder)
+            self._initialize_installer()
+
+    def _registration_error(self, reason):
+        self._registration_failed = True
+        self.fam_registry = None
+        if hasattr(self.ownerComp.par, 'Install'):
+            self.ownerComp.par.Install = False
+        self.ownerComp.clearScriptErrors(error='TDFamRegistryError*')
+        self.ownerComp.addScriptError(
+            f'TDFamRegistryError: {self.FamilyName.val} at {self.ownerComp.path}: {reason}. '
+            'Fix the problem, then turn Install on to retry.')
+
+    def _register_family(self):
         try:
+            # A name change while disconnected cannot go through UpdateFamilyName.
+            if hasattr(self.ownerComp.par, 'Family'):
+                self.Properties['family_name'] = self.ownerComp.par.Family.eval()
             self.fam_registry = self._get_or_create_fam_registry()
+            if not self.fam_registry:
+                raise RuntimeError('Registry unavailable')
+            if not (self.fam_registry.RegisterFamily(self.ownerComp) and
+                    self.fam_registry.ValidateFamilyOwner(self.FamilyName.val, self.ownerComp)):
+                owner = self.fam_registry.RegisteredFams.get(self.FamilyName.val)
+                if owner:
+                    raise RuntimeError(f'Already registered at {owner.path}')
+                raise RuntimeError('Registry rejected registration')
         except Exception as e:
-            print(f"Failed to create or get fam registry: {e}")
+            self._registration_error(e)
+            return False
 
-        if self.fam_registry:
-            if self.fam_registry.RegisterFamily(self.ownerComp):
-                if self.operators_folder and not self.dynamic_refresh:
-                    self.fam_registry.FileManager.refresh_cache(self.FamilyName.val, self.operators_folder)
-
-                self._initialize_installer()
-            else:
-                self.ownerComp.par.Install = False
-                ui.messageBox("Already Registered", f"Family {self.FamilyName.val} already registered from {self.fam_registry.RegisteredFams[self.FamilyName.val].path}.", buttons=['OK'])
+        self._registration_failed = False
+        self.ownerComp.clearScriptErrors(error='TDFamRegistryError*')
+        return True
 
     # region Properties
 
@@ -138,11 +171,6 @@ class OpFamCreateExt:
     # region Initialization
 
     def _initialize_installer(self):
-        if not self.fam_registry.ValidateFamilyOwner(self.FamilyName.val, self.ownerComp):
-            if hasattr(self.ownerComp.par, 'Install'):
-                self.ownerComp.par.Install = False
-            return (False, f"{self.FamilyName.val} already exists at {self.fam_registry.GetFamilyOwner(self.FamilyName.val).path}.")
-
         self.ownerComp.expose = self.expose
 
         if self.ownerComp.par.Install.eval():
@@ -155,79 +183,155 @@ class OpFamCreateExt:
 
     def _get_or_create_fam_registry(self, force=False):
 
-        legacy = op('/sys/OpFamRegistry')
-        if legacy:
-            debug('TDFamRegistry: removing legacy /sys/OpFamRegistry.')
-            legacy.destroy()
-
-
-        sys_registry_path = '/sys/TDFamRegistry'
-        sys_registry = op(sys_registry_path)
+        sys = op('/sys')
+        sys_registry = sys.op(REGISTRY_NAME)
+        if sys_registry and STAND_IN_TAG in sys_registry.tags:
+            sys_registry = None
 
         internal = self.ownerComp.op('internal_pars')
         if internal and not force:
             force = internal.par.Force.eval()
 
         # Global File Registry
-        global_file_registry_folder = app.userPaletteFolder + '/TDFam'
+        global_file_registry_folder = app.userPaletteFolder + '/' + REGISTRY_FOLDER
         folder_exists = tdu.FileInfo(global_file_registry_folder).exists
 
-        # list all files in the global registry folder
-        # files end with version number TDFam_0.9.1.tox for example
-        existing_files = []
+        # registries saved by the updater, named TDXFamRegistry_<version>.tox
         reg_file_path = None
         if folder_exists:
-            all_files = os.listdir(global_file_registry_folder)
-            existing_files = [f for f in all_files if f.startswith('TDFam') and f.endswith('.tox')]
-            reg_file_path = self._check_version_filesystem(existing_files, global_file_registry_folder)
+            reg_file_path = self._check_version_filesystem(os.listdir(global_file_registry_folder),
+                                                           global_file_registry_folder)
 
-        # If registry exists, is >= template version, and no newer file exists on disk — keep it
-        if sys_registry and not force and self._check_version(sys_registry) and not reg_file_path:
-            return sys_registry
-
-        # If we get here with a registry, it needs to be replaced (force=True or template is newer)
+        keep = sys_registry and not force and self._check_version(sys_registry) and not reg_file_path
+        registry = sys_registry if keep else None
         previous_registered_fams = {}
         previous_installed_fams = {}
-        if sys_registry:
-            previous_registered_fams = sys_registry.RegisteredFams
-            previous_installed_fams = sys_registry.InstalledFams
-            sys_registry.destroy()
-            sys_registry = None
+        previous_shortcuts = []
+        displaced = []
+        shortcut = getattr(op, 'FAMREGISTRY', None)
+        for source in (sys.op(REGISTRY_NAME), sys.op(LEGACY_REGISTRY_NAME), sys.op('OpFamRegistry'), shortcut):
+            if not source or source == registry or source in displaced:
+                continue
+            if STAND_IN_TAG in source.tags and source != shortcut:
+                if source.name == REGISTRY_NAME:
+                    displaced.append(source)
+                continue
+            # A failed read must abort replacement before any destruction.
+            if hasattr(source, 'GetFamilySnapshot'):
+                registered, installed = source.GetFamilySnapshot()
+            else:
+                registered, installed = dict(source.RegisteredFams), dict(source.InstalledFams)
+            for name, owner in registered.items():
+                if not owner or not owner.valid:
+                    continue
+                current = previous_registered_fams.get(name)
+                if registry:
+                    current = registry.RegisteredFams.get(name, current)
+                if current and current != owner:
+                    raise RuntimeError(f'Conflicting registry owners for {name}: {current.path} and {owner.path}')
+                previous_registered_fams[name] = owner
+            previous_installed_fams.update(installed)
+            previous_shortcuts.append(source.storage.get('ShortcutDict') or {})
+            displaced.append(source)
 
-        # Also destroy any remaining op.FAMREGISTRY
-        security_counter = 10
-        while hasattr(op, 'FAMREGISTRY') and security_counter:
-            security_counter -= 1
-            _stale_famreg = getattr(op, 'FAMREGISTRY', None)
-            if _stale_famreg:
-                _stale_famreg.destroy()
+        registry = self._ensure_registry_pair(registry, reg_file_path, displaced)
+        if not displaced:
+            return registry
+        self._carry_shortcuts(registry, previous_shortcuts)
+        if hasattr(registry, 'RestoreFamilies'):
+            registry.RestoreFamilies((previous_registered_fams, previous_installed_fams))
+            return registry
 
-        if not sys_registry:
-            sys = op('/sys')
-            if sys:
+        # Older registry templates only expose the individual operations.
+        for name, family in previous_registered_fams.items():
+            family.ext.OpFamExt.fam_registry = registry
+            if name not in registry.RegisteredFams:
+                registry.RegisterFamily(family)
+        for name, family in previous_installed_fams.items():
+            if family and family.valid and name not in registry.InstalledFams:
+                registry.InstallFamily(family)
+        return registry
+
+    def _carry_shortcuts(self, registry, shortcut_dicts):
+        """Keep the shortcut mappings stored on the registries being replaced."""
+        merged = {}
+        for shortcuts in [registry.storage.get('ShortcutDict') or {}] + shortcut_dicts:
+            for key, mappings in shortcuts.items():
+                merged.setdefault(key, {}).update(mappings)
+        if not merged:
+            return
+        registry.store('ShortcutDict', merged)
+        manager = getattr(registry, 'ShortcutManager', None)
+        if manager:
+            manager.restore()
+
+    def _registry_template(self):
+        return self.ownerComp.op(REGISTRY_NAME) or self.ownerComp.op(LEGACY_REGISTRY_NAME)
+
+    def _claim_shortcut(self, registry):
+        """RegistryHelpers.claim_shortcut, for registries that predate it."""
+        while (holder := getattr(op, 'FAMREGISTRY', None)) and holder != registry:
+            debug(f'Releasing op.FAMREGISTRY from {holder.path}')
+            holder.par.opshortcut = ''
+            if getattr(op, 'FAMREGISTRY', None) == holder:
+                raise RuntimeError(f'{holder.path} did not release op.FAMREGISTRY')
+        registry.par.opshortcut = 'FAMREGISTRY'
+        if getattr(op, 'FAMREGISTRY', None) != registry:
+            raise RuntimeError(f'{registry.path} could not claim op.FAMREGISTRY')
+
+    def _ensure_registry_pair(self, registry, reg_file_path, displaced):
+        """Publish the shortcut only after the legacy path is ready."""
+        sys = op('/sys')
+        legacy = sys.op(LEGACY_REGISTRY_NAME)
+        template = self._registry_template()
+        stand_in = None
+        created = None
+        try:
+            if not registry:
+                name = REGISTRY_NAME + '_new'
                 if reg_file_path:
-                    sys_registry = sys.create(baseCOMP, 'TDFamRegistry')
-                    sys_registry.par.externaltox = reg_file_path
-                    sys_registry.par.opshortcut = 'FAMREGISTRY'
-                    sys_registry.par.reinitnet.pulse()
-                else:
-                    template = self.ownerComp.op('TDFamRegistry')
-                    if template:
-                        sys_registry = sys.copy(template, name='TDFamRegistry')
+                    created = sys.create(baseCOMP, name)
+                    created.par.externaltox = reg_file_path
+                    created.par.reinitnet.pulse()
+                elif template:
+                    created = sys.copy(template, name=name)
+                if not created:
+                    raise RuntimeError('Registry template unavailable')
+                created.par.opshortcut = ''
+                created.allowCooking = True
+                if not hasattr(created, 'RegisterFamily'):
+                    raise RuntimeError('Registry extension unavailable')
+                registry = created
+                registry.nodeX = sys.op('TDDialogs').nodeX
+                registry.nodeY = sys.op('TDDialogs').nodeY - 200
 
-                if sys_registry:
-                    sys_registry.allowCooking = True
-                    sys_registry.nodeX = sys.op('TDDialogs').nodeX
-                    sys_registry.nodeY = sys.op('TDDialogs').nodeY - 200
+            has_stand_in = legacy and STAND_IN_TAG in legacy.tags and legacy not in displaced
+            if not has_stand_in:
+                # A palette or live registry may predate the stand-in builder.
+                for bundle in (registry, template):
+                    helpers = bundle.op('RegistryHelpers') if bundle else None
+                    if helpers and hasattr(helpers.module, 'build_stand_in'):
+                        stand_in = helpers.module.build_stand_in(bundle)
+                        break
+                if not stand_in:
+                    raise RuntimeError('No registry that can build the legacy stand-in available')
+        except Exception:
+            for comp in (created, stand_in):
+                if comp and comp.valid:
+                    comp.destroy()
+            raise
 
-        if sys_registry:
-            sys_registry.par.opshortcut = 'FAMREGISTRY'
-            for family in previous_registered_fams.values():
-                sys_registry.RegisterFamily(family)
-            for family in previous_installed_fams.values():
-                sys_registry.InstallFamily(family)
-
-        return sys_registry
+        for source in displaced:
+            if source.parent() == sys and source.name in (REGISTRY_NAME, LEGACY_REGISTRY_NAME, 'OpFamRegistry'):
+                source.destroy()
+            else:
+                source.par.opshortcut = ''
+        if stand_in:
+            stand_in.name = LEGACY_REGISTRY_NAME
+        if registry.name != REGISTRY_NAME:
+            registry.name = REGISTRY_NAME
+        self._claim_shortcut(registry)
+        return registry
 
     def _check_version(self, comp_check_against):
         """
@@ -254,12 +358,12 @@ class OpFamCreateExt:
             if not ver_string:
                 return None
             try:
-                ver_string = ver_string.lstrip('vV')
+                ver_string = ver_string.lstrip('vV').removesuffix('f')
                 return tuple(int(x) for x in ver_string.split('.'))
             except:
                 return None
             
-        template = self.ownerComp.op('TDFamRegistry')
+        template = self._registry_template()
         if not template:
             return True  # No template, keep existing
 
@@ -281,7 +385,11 @@ class OpFamCreateExt:
         if template_version is None:
             return True
 
-        # If major version differs, prompt user
+        # An older bundle never replaces a newer registry, so there is nothing to ask.
+        if existing_version[0] > template_version[0]:
+            return True
+
+        # A newer major version replaces the registry only after the user agrees.
         if existing_version[0] != template_version[0]:
             existing_str = '.'.join(str(x) for x in existing_version)
             template_str = '.'.join(str(x) for x in template_version)
@@ -297,35 +405,35 @@ class OpFamCreateExt:
 
     def _check_version_filesystem(self, existing_files, folder):
         """
-        Check if any .tox file on disk has a higher version than the current registry.
+        Check if a cached registry is newer than both the live and bundled registries.
 
-        Expects filenames like 'TDFam_0.9.1.tox' — version is the segment after the last '_'.
+        Only names matching REGISTRY_FILE count, e.g. 'TDXFamRegistry_1.1.0.tox'; every
+        other file in the folder is ignored.
 
         Args:
-            existing_files: List of filenames (str) matching TDFam*.tox
+            existing_files: List of filenames (str) in the folder
             folder: Directory path containing the files (used to build the return path)
 
         Returns:
-            str or None: Full path to the highest-versioned file if it exceeds the
-                         current registry version, otherwise None
+            str or None: Full path to the newest eligible registry, otherwise None
         """
         def _parse_version(ver_string):
             if not ver_string:
                 return None
             try:
-                return tuple(int(x) for x in ver_string.lstrip('vV').split('.'))
+                # The updater names forced updates like '2.0.0f'.
+                return tuple(int(x) for x in ver_string.lstrip('vV').removesuffix('f').split('.'))
             except (ValueError, AttributeError):
                 return None
 
-        # Prefer the live installed registry version; fall back to bundled template
-        installed_registry = getattr(op, 'FAMREGISTRY', None)
+        # A legacy registry may already hold the shortcut. Its lower version
+        # must not let an intermediate cache file displace a newer bundle.
         current_version = None
-        if installed_registry and hasattr(installed_registry.par, 'Version'):
-            current_version = _parse_version(str(installed_registry.par.Version.eval()))
-        if not current_version:
-            template = self.ownerComp.op('TDFamRegistry')
-            if template and hasattr(template.par, 'Version'):
-                current_version = _parse_version(str(template.par.Version.eval()))
+        for registry in (getattr(op, 'FAMREGISTRY', None), self._registry_template()):
+            if registry and hasattr(registry.par, 'Version'):
+                version = _parse_version(str(registry.par.Version.eval()))
+                if version and (current_version is None or version > current_version):
+                    current_version = version
 
         if not current_version:
             return None
@@ -333,13 +441,11 @@ class OpFamCreateExt:
         best_version = None
         best_fname = None
         for fname in existing_files:
-            stem = fname.rsplit('.', 1)[0]    # 'TDFam_0.9.1'
-            parts = stem.rsplit('_', 1)        # ['TDFam', '0.9.1']
-            if len(parts) == 2:
-                ver = _parse_version(parts[1])
-                if ver and (best_version is None or ver > best_version):
-                    best_version = ver
-                    best_fname = fname
+            match = REGISTRY_FILE.fullmatch(fname)
+            ver = _parse_version(match.group(1)) if match else None
+            if ver and (best_version is None or ver > best_version):
+                best_version = ver
+                best_fname = fname
 
         if best_version is None or best_version <= current_version:
             return None
@@ -353,30 +459,27 @@ class OpFamCreateExt:
 
     def _refresh_registry_ref(self):
         """Update stale fam_registry reference after a live registry swap."""
+        if self._registration_failed:
+            return
         if not self.fam_registry or not self.fam_registry.valid:
             self.fam_registry = op.FAMREGISTRY if hasattr(op, 'FAMREGISTRY') else None
 
     def _do_install(self):
         self._refresh_registry_ref()
-        if not self.fam_registry:
-            return
+        if (self._registration_failed or not self.fam_registry or
+                not self.fam_registry.ValidateFamilyOwner(self.FamilyName.val, self.ownerComp)):
+            if not self._register_family():
+                return
+            self.ownerComp.expose = self.expose
         self.last_install_time = time.time()
 
         if self.operators_folder:
             self.fam_registry.FileManager.refresh_cache(self.FamilyName.val, self.operators_folder)
 
         if not self.fam_registry.InstallFamily(self.ownerComp):
-            # Registry rejected install (not our owner, or not registered)
-            if hasattr(self.ownerComp.par, 'Install'):
-                self.ownerComp.par.Install = False
-            existing = self.fam_registry.GetFamilyOwner(self.FamilyName.val)
-            existing_path = existing.path if existing else 'unknown'
-            ui.messageBox(
-                'Install Rejected',
-                f"Family '{self.FamilyName.val}' is owned by {existing_path}. "
-                f"Rename this comp's Family par to a free name before installing.",
-                buttons=['OK'],
-            )
+            owner = self.fam_registry.RegisteredFams.get(self.FamilyName.val)
+            self._registration_error(f'Install rejected by {self.fam_registry.path}' +
+                                     (f', registered owner is {owner.path}' if owner else ', family is unregistered'))
             return
 
         op_fam = self.ownerComp.op('OP_fam')

@@ -23,6 +23,25 @@ def onPostUninstall(info):
 	"""Called after the family is uninstalled from the registry."""
 	pass
 
+def onFilterMenu(info):
+	"""
+	Called when OP Create opens from a wire, to show which operators fit it.
+	The others are greyed out.
+
+	info keys:
+		source (str) - 'output' when the wire comes out of an operator, 'input' when it goes in
+		connectTo (str) - family at the other end, like 'TOP' or a custom family
+		op - the operator the wire belongs to, or None
+		opTypes (list) - every operator type in the menu
+
+	Return: a list of the types that fit, or None for all of them
+
+	Example:
+		# if info['connectTo'] == 'CHOP':
+		#     return ['audio_filter', 'audio_delay']
+	"""
+	return None
+
 def onPlaceOp(info):
 	"""
 	Called before placing an operator from the TAB menu.
@@ -102,11 +121,12 @@ def onCaptureExtraInfo(info):
 		comp - the operator about to be stubbed/updated (full access)
 		scenario (str) - 'stub' or 'update'
 
-	Set info['returnValue'] to a dict of data to preserve.
+	Return: a dict of data to preserve, or None for nothing.
 	This dict is passed as 'extraInfo' in onPostReplace/onPostUpdate.
+	Setting info['returnValue'] has no effect: the value the hook returns replaces it.
 
 	Example:
-		# info['returnValue'] = {
+		# return {
 		#     'customState': info['comp'].op('state').text,
 		#     'userData': info['comp'].fetch('myData', None),
 		# }

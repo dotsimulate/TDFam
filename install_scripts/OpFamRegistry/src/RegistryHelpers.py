@@ -1,12 +1,221 @@
-﻿import re
+﻿import json
+import re
+
+# Parameters of the operator itself that always come from its source, for stubs and updates
+# alike: what it is, how it is addressed, and its extensions. No rule changes them.
+# Clone and external .tox settings are not here: they are kept like any other parameter,
+# and a "." rule such as "!clone" or "!*externaltox" takes them from the source.
+SOURCE_OWNED_PARS = {
+	'Version', 'Copyright',
+	'opshortcut', 'parentshortcut',
+	'initextonstart',
+}
+SOURCE_OWNED_SEQUENCES = {'ext', 'iop'}
+
+# installer.py holds its own copy of these; change both together.
+REGISTRY_NAME = 'TDXFamRegistry'
+LEGACY_REGISTRY_NAME = 'TDFamRegistry'
+STAND_IN_TAG = 'LegacyCompatibility'
+
+PLATFORMS = ('windows', 'mac')
+
+
+def platform_flags(*sources):
+	"""
+	Windows and Mac flags combined: a platform is on unless one of the sources turns it off.
+
+	sources: `os_compatible` objects of an OpInfo or a family_info, or a row of the
+	os_incompatible table. Each can be missing, and can leave a platform out, which means on.
+
+	Returns {'windows': 0 or 1, 'mac': 0 or 1}.
+	"""
+	flags = dict.fromkeys(PLATFORMS, 1)
+	for source in sources:
+		if isinstance(source, dict):
+			for name in PLATFORMS:
+				if source.get(name, 1) in (0, '0'):
+					flags[name] = 0
+	return flags
+
+
+def claim_shortcut(registry):
+	"""Make registry op.FAMREGISTRY, or raise.
+
+	TD leaves a contested shortcut with its earliest claimant and hands it to the
+	next one on release, so setting the par alone can silently do nothing.
+	"""
+	while (holder := getattr(op, 'FAMREGISTRY', None)) and holder != registry:
+		debug(f'Releasing op.FAMREGISTRY from {holder.path}')
+		holder.par.opshortcut = ''
+		if getattr(op, 'FAMREGISTRY', None) == holder:
+			raise RuntimeError(f'{holder.path} did not release op.FAMREGISTRY')
+	registry.par.opshortcut = 'FAMREGISTRY'
+	if getattr(op, 'FAMREGISTRY', None) != registry:
+		raise RuntimeError(f'{registry.path} could not claim op.FAMREGISTRY')
+
+
+class LegacyStandInError(RuntimeError):
+	"""The real registry could not be resolved."""
+
+
+class LegacyEventEmitter:
+	"""Old listeners unsubscribe from the previous path after a registry swap."""
+
+	def Unsubscribe(self, listener):
+		# Subscriptions belonged to the displaced registry, never to this placeholder.
+		pass
+
+
+class LegacyStandInExt:
+	"""Holds the pre-rename registry name in /sys and forwards to op.FAMREGISTRY.
+
+	Families built before the rename look the registry up by that name; without a
+	comp there they fall through to their own destroy-by-shortcut loop and destroy
+	the live registry. Needs an `eventEmitter` child, which released families
+	reference by absolute path, and a Version that parses as plain integers.
+	"""
+
+	TAG = 'LegacyCompatibility'
+	REAL_PATH = '/sys/TDXFamRegistry'
+	REQUIRED_API = ('RegisterFamily', 'RegisteredFams', 'InstalledFams')
+
+	def __init__(self, ownerComp):
+		self.ownerComp = ownerComp
+		if self.TAG not in self.ownerComp.tags:
+			self.ownerComp.tags.add(self.TAG)
+		if self.ownerComp.par.opshortcut.eval():
+			self.ownerComp.par.opshortcut = ''
+
+	# region Resolution
+
+	@property
+	def _real(self):
+		"""The live registry, or None.
+
+		Rejects ourselves, any other stand-in, and a comp whose registry
+		extension has not initialized yet — the registry defers postInit by a
+		frame, so `valid` does not imply ready.
+		"""
+		reg = getattr(op, 'FAMREGISTRY', None)
+		if not reg or not reg.valid:
+			return None
+		if reg == self.ownerComp or self.TAG in reg.tags:
+			return None
+		if any(not hasattr(reg, member) for member in self.REQUIRED_API):
+			return None
+		return reg
+
+	def _require(self, what):
+		reg = self._real
+		if reg is None:
+			raise LegacyStandInError(
+				f'legacy stand-in: cannot {what}. No usable registry holds '
+				f'op.FAMREGISTRY; expected one at {self.REAL_PATH}.'
+			)
+		return reg
+
+	# endregion
+
+	# region Forwarded state
+
+	# Legacy installers read both dicts before destroying this comp. Raise
+	# rather than return {} — an empty dict reads as a registry with no
+	# families and licenses replacement with nothing carried over.
+
+	@property
+	def RegisteredFams(self):
+		return self._require('report registered families').RegisteredFams
+
+	@property
+	def InstalledFams(self):
+		return self._require('report installed families').InstalledFams
+
+	# endregion
+
+	# region Forwarded API
+
+	def _handover(self, family_owner, what):
+		"""Point the caller at the real registry, then return it.
+
+		Callers re-read fam_registry immediately after these calls. `ext`
+		resolution walks up the hierarchy, so confirm the extension belongs to
+		this owner and that the write took effect before delegating.
+		"""
+		reg = self._require(f'{what} {family_owner.name}')
+		ext = getattr(getattr(family_owner, 'ext', None), 'OpFamExt', None)
+		if ext is None or getattr(ext, 'ownerComp', None) != family_owner:
+			raise LegacyStandInError(
+				f'legacy stand-in: cannot {what} {family_owner.path} — no '
+				f'OpFamExt belonging to that comp.'
+			)
+		ext.fam_registry = reg
+		if ext.fam_registry != reg:
+			raise LegacyStandInError(
+				f'legacy stand-in: handover to {family_owner.path} did not take '
+				f'effect; aborting before delegation.'
+			)
+		return reg
+
+	# Raise, never return False: legacy callers read False as "already
+	# registered" and then index RegisteredFams with their own family name.
+
+	def RegisterFamily(self, family_owner):
+		return self._handover(family_owner, 'register').RegisterFamily(family_owner)
+
+	def InstallFamily(self, family_owner):
+		return self._handover(family_owner, 'install').InstallFamily(family_owner)
+
+	def UninstallFamily(self, family_owner):
+		return self._handover(family_owner, 'uninstall').UninstallFamily(family_owner)
+
+	def UnregisterFamily(self, family_owner):
+		return self._handover(family_owner, 'unregister').UnregisterFamily(family_owner)
+
+	# endregion
+
+
+def build_stand_in(registry):
+	"""Stage an independent sibling before freeing the old name or publishing the shortcut."""
+	stand_in = op('/sys').create(baseCOMP, 'LegacyStandIn')
+	try:
+		stand_in.tags.add(STAND_IN_TAG)
+		stand_in.par.opshortcut = ''
+		# Beside the registry, which goes below TDDialogs. Not docked to it: destroying
+		# an operator destroys what is docked to it, and the stand-in outlives registries.
+		dialogs = op('/sys').op('TDDialogs')
+		if dialogs:
+			stand_in.nodeX = dialogs.nodeX + 200
+			stand_in.nodeY = dialogs.nodeY - 200
+		stand_in.appendCustomPage('Compatibility').appendStr('Version')
+		# Old families replace anything below their own version, and prompt on a
+		# different major, so stay at the top of 1.x.
+		stand_in.par.Version = '1.99.99'
+		# Its own copy of this module, so it outlives the registry that built it.
+		stand_in.create(textDAT, 'RegistryHelpers').text = registry.op('RegistryHelpers').text
+		stand_in.par.ext0object = "me.op('RegistryHelpers').module.LegacyStandInExt(me)"
+		stand_in.par.ext0promote = True
+		stand_in.par.reinitextensions.pulse()
+		if not hasattr(stand_in, 'RegisterFamily'):
+			raise RuntimeError('Legacy stand-in extension unavailable')
+		emitter = stand_in.create(baseCOMP, 'eventEmitter')
+		emitter.par.ext0object = "me.parent().op('RegistryHelpers').module.LegacyEventEmitter()"
+		emitter.par.ext0promote = True
+		emitter.par.reinitextensions.pulse()
+		if not hasattr(emitter, 'Unsubscribe'):
+			raise RuntimeError('Legacy event emitter extension unavailable')
+		return stand_in
+	except Exception:
+		stand_in.destroy()
+		raise
+
 
 # example_retention_data = {
-# 	".": ["!Period:stub", "!<About>:update", "Help"],  # self: default all custom, with exclusions
+# 	".": ["!Period:stub", "!<About>:update", "Help"],  # self: defaults, with exclusions
 # 	"noise1": ["<Noise>", "!harm:stub"],               # child: include Noise page, but not harm on stub
 # 	"noise2": "exp",                                   # child: just retain exp in all scenarios
 # }
 
-def _parse_retain_rules(rules, scenario, comp, custom_only=False):
+def _parse_retain_rules(rules, scenario, comp):
 	"""
 	Parse a list of retain rule strings into (inclusions, exclusions) sets.
 
@@ -37,11 +246,9 @@ def _parse_retain_rules(rules, scenario, comp, custom_only=False):
 		page_match = re.match(r'^<(.+)>$', entry)
 		if page_match and comp is not None:
 			page_name = page_match.group(1)
-			par_source = comp.customPars if custom_only else comp.pars()
-			matched = {p.name for p in par_source if p.page is not None and p.page.name == page_name}
+			matched = {p.name for p in comp.pars() if p.page is not None and p.page.name == page_name}
 		elif comp is not None:
-			par_source = comp.customPars if custom_only else comp.pars()
-			all_names = [p.name for p in par_source if p.page is not None]
+			all_names = [p.name for p in comp.pars() if p.page is not None]
 			matched = set(tdu.match(entry, all_names))
 		else:
 			matched = {entry}
@@ -54,14 +261,23 @@ def _parse_retain_rules(rules, scenario, comp, custom_only=False):
 	return inclusions, exclusions
 
 
-def get_self_pars_to_retain(comp, scenario, rules):
+def is_source_owned(par):
+	"""Whether a parameter of the operator itself must never be carried over by a stub or update."""
+	sequence = getattr(par, 'sequence', None)
+	return (par.name in SOURCE_OWNED_PARS
+			or (sequence is not None and sequence.name in SOURCE_OWNED_SEQUENCES)
+			or (par.isPulse and not par.isCustom))
+
+
+def get_self_pars_to_retain(comp, scenario, rules=()):
 	"""
 	Retain rules for the self (.) entry.
-	Default: all custom pars. Explicit inclusions override exclusions.
+	Default: all pars, custom and built-in. Explicit inclusions override exclusions.
+	Source-owned pars (see is_source_owned) are never retained, not even by a rule.
 	"""
-	all_custom = {p.name for p in comp.customPars if p.page is not None}
-	inclusions, exclusions = _parse_retain_rules(rules, scenario, comp, custom_only=True)
-	return list((all_custom - exclusions) | (inclusions & all_custom))
+	retainable = {p.name for p in comp.pars() if not is_source_owned(p)}
+	inclusions, exclusions = _parse_retain_rules(rules, scenario, comp)
+	return retainable - (exclusions - inclusions)
 
 def find_retain_key(comp_path, retention_data):
 	"""
@@ -89,7 +305,6 @@ def get_params_to_retain(op_path, current_scenario, retention_data, comp=None):
 
 def get_op_type_from_manifest(manifest):
 	"""Read op_type from a FamManifest's OpInfo."""
-	import json
 	op_info_dat = manifest.op('OpInfo')
 	if op_info_dat:
 		try:
@@ -183,6 +398,43 @@ def apply_family_color(family_owner, comp, op_color=None):
 	else:
 		return
 	comp.color = expected
+
+def enforces_op_colors(family_owner):
+	"""
+	Whether TDFam may change the color of operators that already exist.
+	True for families built before the Enforceopcolors par was added.
+	"""
+	par = family_owner.par['Enforceopcolors']
+	return par is None or bool(par.eval())
+
+def color_replacement(family_owner, new_comp, previous_color, is_file_based):
+	"""
+	Color an operator that takes the place of an existing one (unstub, update).
+
+	Args:
+		family_owner: The family COMP
+		new_comp: The replacement operator
+		previous_color: Color of the operator being replaced
+		is_file_based: Whether new_comp was loaded from a .tox file
+	"""
+	if not enforces_op_colors(family_owner):
+		new_comp.color = previous_color
+		return
+	op_color = read_op_color(new_comp)
+	# An embedded operator without op_color keeps the color of its master
+	if is_file_based or op_color:
+		apply_family_color(family_owner, new_comp, op_color=op_color)
+
+def read_op_color(comp):
+	"""The op_color of an operator's FamManifest/OpInfo as an [R, G, B] list, or None."""
+	op_info_dat = comp.op('FamManifest/OpInfo') if comp.isCOMP else None
+	if not op_info_dat:
+		return None
+	try:
+		op_color = json.loads(op_info_dat.text).get('op_color')
+	except (ValueError, AttributeError):
+		return None
+	return list(op_color[:3]) if isinstance(op_color, (list, tuple)) and len(op_color) >= 3 else None
 
 def _filter_keys_by_rules(available_keys, rules, scenario):
 	"""

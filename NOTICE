@@ -1,6 +1,6 @@
-TDFam
+TDXFam
 
-Copyright 2025-2026 Lyell Hintz, Dan Molnar, and TDFam contributors.
+Copyright 2025-2027 Lyell Hintz, Dan Molnar, and TDXFam contributors.
 
 TDFam was created by Lyell Hintz / dotsimulate and Dan Molnar / Function Store.
 
@@ -8,7 +8,7 @@ Project links:
 - dotsimulate: https://dotsimulate.com
 - Function Store: https://www.functionstore.xyz/link-in-bio
 
-TDFam is an open-source TouchDesigner framework for creating, registering,
+TDXFam is an open-source TouchDesigner framework for creating, registering,
 distributing, and updating custom operator families. It includes the TDFam
 core, TD Registry, menu integration, manifest system, stubbing and update
 tools, callbacks, configuration import/export, examples, documentation, and
@@ -17,9 +17,14 @@ related support files distributed with this project.
 This product is licensed under the Apache License, Version 2.0.
 See the LICENSE file for the full license text.
 
-If you distribute TDFam, a modified version of TDFam, or a TouchDesigner
+If you distribute TDXFam, a modified version of TDFam, or a TouchDesigner
 component or operator family that includes TDFam, preserve the Apache-2.0
 license notices and this NOTICE file as required by the license.
 
-TouchDesigner is a product of Derivative Inc. TDFam is not affiliated with,
+The TDXFam Studio page includes the fonts Familjen Grotesk (Copyright 2021
+The Familjen Grotesk Project Authors) and IBM Plex Mono (Copyright 2017 IBM
+Corp.), both licensed under the SIL Open Font License, Version 1.1. The
+license texts are in studio/ui/src/fonts/.
+
+TouchDesigner is a product of Derivative Inc. TDXFam is not affiliated with,
 endorsed by, sponsored by, or officially supported by Derivative Inc.

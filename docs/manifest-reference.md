@@ -2,7 +2,25 @@
 
 Every placed COMP operator gets a `FamManifest` child COMP. The manifest contains DATs — `OpInfo`, `ParRetain`, `StateRetain`, and `Shortcuts` — that define the operator's identity, menu behavior, and what data survives stubs and updates.
 
-Manifests are per-operator. Family-level metadata uses a separate `family_info` DAT on the TDFam owner comp — see [Family Info](#family-info) below.
+Manifests are per-operator. Family metadata lives in a separate
+[`family_info` DAT](#family-info).
+
+## Editing in Studio
+
+Open an operator and choose **Shortcuts & state**. Add a shortcut with a
+parameter name or a callback function. Add a state path for each COMP
+you want to preserve, using `.` for the operator itself. Enter one storage
+key, DAT name or extension key per line. **Import / export JSON** lets you
+copy both sections or preview changes to either. Choose **Save manifest**
+to apply the draft. Update existing copies separately when needed.
+
+Embedded masters store these rules in `FamManifest/Shortcuts` and
+`FamManifest/StateRetain`. For file operators, Studio shows the effective
+rules from the file and its [external manifest](#external-manifests). New
+keys go in JSON. Editing an override stored inside a `.tox` requires
+confirmation. Studio verifies the rewritten file and keeps the previous
+version as `.tox.previous`. Deleting a rule also removes any matching
+fallback in JSON so it cannot reappear on placement.
 
 ## OpInfo
 
@@ -24,6 +42,7 @@ Manifests are per-operator. Family-level metadata uses a separate `family_info` 
   "op_color": [0.2, 0.6, 0.4],
   "isFilter": false,
   "compatible_types": ["CHOP", "TOP"],
+  "os_compatible": {"windows": 1, "mac": 0},
   "search_words": ["random", "texture", "grain"],
   "pop_menu": [
     {
@@ -40,15 +59,16 @@ Manifests are per-operator. Family-level metadata uses a separate `family_info` 
 | `op_type` | Canonical type identifier. Used for lookup, placement, stubs, and updates. |
 | `op_name` | Node name used when a clone is prepared for placement. |
 | `op_label` | Display label shown in the TAB menu. |
-| `op_version` | Semantic version of this operator. |
+| `op_version` | Semantic version of this operator. `0.0.0` means nobody has set one yet. A release made in Studio then gives it the family's version, unless you type another. |
 | `fam_version` | Version of the family that shipped this operator. Rewritten automatically during validation. |
 | `op_fam` | Family name. Rewritten automatically during validation. |
 | `op_group` | Optional menu group. Takes priority over `group_mapping`; file-based ops fall back to their folder category when no manifest or config group exists. |
 | `summary` | Optional help text merged into the OP Create dialog summaries table. |
 | `doc_url` | Optional URL opened from the right-click `Documentation` item. `https://` is added when no scheme is provided. |
-| `op_color` | Optional `[R, G, B]` list applied to placed, updated, or restored operators. Overrides the family color for this operator. |
+| `op_color` | Optional `[R, G, B]` list applied to the master, and to placed, updated, or restored operators. Overrides the family color for this operator, also while `Enforceopcolors` is on. |
 | `isFilter` | Optional boolean. Selects filter vs generator menu layout. If omitted, embedded ops use generator layout and file-based ops default to filter. |
 | `compatible_types` | Optional per-operator compatibility override for the append/connect workflow. |
+| `os_compatible` | Optional platform flags of this operator, `windows` and `mac`, each `1` or `0`. Both are on when the field or a flag is left out. A platform that is off disables the operator in the TAB menu there. The family has the same flags in `family_info`, see [OS compatibility](config-reference.md#os-compatibility). |
 | `search_words` | Optional list, or comma/space-separated string, of extra search terms for the TAB menu. |
 | `pop_menu` | Optional right-click menu entries. See [Pop Menu Items](#pop-menu-items). |
 
@@ -59,7 +79,7 @@ When manifests are validated (during placement or `Ensuremanifests`), TDFam:
 - Preserves existing custom fields — manifest data is the source of truth.
 - Always rewrites `fam_version` and `op_fam` from the family owner.
 - Fills missing identity fields (`op_name`, `op_type`, `op_label`) from the operator's display name.
-- Fills `op_version` from the file version or `par.Version` if missing.
+- Fills `op_version` from `par.Version` or the file version if missing, else with `0.0.0`.
 - Sanitizes `op_name` and `op_type` to valid TouchDesigner node names.
 
 ## ParRetain
@@ -87,10 +107,20 @@ Rules governing which parameters are preserved across stub and update operations
 
 The defaults are different for the operator itself vs its children:
 
-- **Self (`.`)**: starts with all custom parameters, then exclusions narrow the set.
+- **Self (`.`)**: starts with all custom and built-in parameters (transform, size, instancing, ...), then exclusions narrow the set. Expressions and binds are kept.
 - **Children** (e.g. `"filter1"`): starts with nothing, then inclusions add parameters.
 
 This means for self rules you typically only need to list what to _exclude_, while for children you list what to _include_.
+
+Some parameters of the operator itself always come from its source, for stubs and updates alike. No `.` rule can retain them:
+
+- `Version` and `Copyright`
+- `opshortcut`, `parentshortcut` and internal OP shortcuts
+- Extensions and `initextonstart`
+
+Everything else on the `Common` page is treated like any other built-in parameter, and that includes the clone settings (`enablecloning`, `clone`, `loadondemand`) and the external .tox settings (`enableexternaltox`, `externaltox`, `reloadcustom`, `reloadbuiltin`, `savebackup`, `subcompname`, `relpath`). A placed operator that clones another one, or loads from its own `.tox`, still does so after a stub or update. To take them from the new version instead, exclude them, e.g. `["!enablecloning", "!clone"]` or `["!enableexternaltox", "!externaltox"]`. A kept external .tox wins on the next reload: what the update put inside is replaced by that file.
+
+If a new version of your operator changes one of its own built-in parameters, such as `material` or `opviewer`, stubs and updates of older placed operators still carry over the old value. Exclude it, e.g. `"!material"`.
 
 ### Rule Syntax
 
@@ -169,7 +199,9 @@ After deployment, the folder cache, search-word cache, OP menu table, and inject
 
 ## Family Info
 
-`family_info` is separate from per-operator manifests. It is a JSON DAT on the TDFam owner comp that stores family-level metadata — information that applies to the family as a whole, not to any single operator. TDFam creates it with empty defaults when missing.
+`family_info` is a JSON DAT in the family's linked `TDXFam_Info` COMP or
+inside older families. Edit it under **Settings → Menu** or include it in
+the [family config](config-reference.md#json-importexport).
 
 ```json
 {
@@ -192,6 +224,8 @@ After deployment, the folder cache, search-word cache, OP menu table, and inject
 | `doc_url` | Family documentation URL. Used as the right-click `Documentation` fallback when an operator has no `OpInfo.doc_url`. |
 | `support_url` | Optional support URL. Adds a built-in `Support` right-click item for every operator in this family. |
 | `PopMenu` | Family-level right-click menu entries. These appear on every operator in the family, before any per-operator `pop_menu` entries. |
+| `os_compatible` | Optional platform flags of the whole family, `windows` and `mac`, each `1` or `0`. Both are on when the field or a flag is left out. See [OS compatibility](config-reference.md#os-compatibility). |
+| `listing` | Optional details for the TDXFam website, all text: `creator`, `creator_url`, `website`, `access`, `support`, `source`, `video`, `tags`, `os`, `name` and `about`. Edited under **Settings → Website**. TouchDesigner's menus don't use it. |
 
 ## Pop Menu Items
 
@@ -296,20 +330,19 @@ Lookup order for file-based manifest data:
 1. Sidecar JSON next to the `.tox`
 2. `manifest.json` in the category subfolder
 3. Root `manifest.json`
-4. Values already inside the loaded `.tox`
-5. Generated defaults
+
+Only the first one found is used; they are not merged. The operator menu reads this data, because the `.tox` is not loaded yet.
+
+When the operator is placed, values in the `FamManifest` inside the `.tox` take priority. The external manifest only fills keys that are missing there, and generated defaults fill the rest. If both define the same key, keep them identical, or the menu and the placed operator will disagree.
 
 ## Filename Convention
 
-File-based operators are parsed using a configurable regex (set via the `Namingconvention` parameter). The default is:
-
-```text
-(.+)_v(\d+\.\d+\.\d+)\.tox$
-```
+Every family reads `name_v1.2.0.tox` and `name_1.2.0.tox`. For another form, set the `Namingconvention` parameter to a regex with two groups, the name and the version. It is tried first, and Studio names new files after it.
 
 | Filename | Parsed Name | Parsed Version |
 |----------|-------------|----------------|
 | `noise_gen_v1.2.0.tox` | `noise_gen` | `1.2.0` |
+| `noise_gen_1.2.0.tox` | `noise_gen` | `1.2.0` |
 | `my_op.tox` | `my_op` | `None` |
 
 Unversioned files are valid but lose version comparison during source resolution.

@@ -1,0 +1,69 @@
+{
+  "name": "MCX",
+  "tab": "MCX",
+  "creator": {
+    "name": "Edwin Lucchesi",
+    "url": "https://www.edwinlucchesi.com"
+  },
+  "tagline": "Modular audio in CHOPs: polyphonic oscillators, filters, envelopes and sequencers, built in C++.",
+  "color": "#122d2d",
+  "requires": {
+    "td": "TouchDesigner 2025 or newer",
+    "os": "Windows, macOS"
+  },
+  "access": {
+    "type": "contact",
+    "label": "From the author",
+    "note": "Available from the author through the website; releases are announced on Patreon."
+  },
+  "links": {
+    "website": "https://www.edwinlucchesi.com/mcx",
+    "docs": "https://www.edwinlucchesi.com/mcx-docs",
+    "patreon": "https://www.patreon.com/Alaghast",
+    "video": "https://www.youtube.com/watch?v=YmwtcgdMkZQ"
+  },
+  "tags": [
+    "CHOP",
+    "audio",
+    "C++"
+  ],
+  "source_note": "C++ operators placed through the family tab",
+  "op_count": 16,
+  "op_count_note": "16 documented operators",
+  "groups": [
+    {
+      "name": "Generators",
+      "ops": []
+    },
+    {
+      "name": "Filters",
+      "ops": []
+    },
+    {
+      "name": "FX",
+      "ops": []
+    },
+    {
+      "name": "EG-SEQ",
+      "ops": []
+    },
+    {
+      "name": "Utility",
+      "ops": []
+    }
+  ],
+  "media": [
+    {
+      "type": "youtube",
+      "id": "YmwtcgdMkZQ",
+      "alt": "Acid 303 demo video",
+      "caption": "Acid 303"
+    },
+    {
+      "type": "youtube",
+      "id": "VPeDgfJh-3c",
+      "alt": "Kick demo video",
+      "caption": "Kick"
+    }
+  ]
+}

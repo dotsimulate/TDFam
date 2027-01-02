@@ -1,0 +1,48 @@
+{
+  "name": "SARV",
+  "tab": "SARV",
+  "creator": {
+    "name": "SARV",
+    "url": "https://www.patreon.com/SARV7"
+  },
+  "tagline": "Home of Soleil, real-time ray tracing for your Geometry COMPs.",
+  "color": null,
+  "requires": {
+    "td": "TouchDesigner 2025.33230, also tested on 2025.33070",
+    "os": "Windows, with an NVIDIA RTX card and driver 590 or newer"
+  },
+  "access": {
+    "type": "mixed",
+    "label": "Free + Patreon",
+    "note": "Through the author's Patreon. Soleil also has a free version."
+  },
+  "links": {
+    "patreon": "https://www.patreon.com/SARV7/posts/soleil-0-3-0-ray-174485365"
+  },
+  "tags": [
+    "rendering",
+    "3D"
+  ],
+  "source_note": null,
+  "op_list_note": "As of Soleil 0.3.0.",
+  "groups": [
+    {
+      "name": "Soleil",
+      "ops": [
+        {
+          "label": "Soleil",
+          "summary": "The ray tracing engine. Renders your Geometry COMPs on an RTX card."
+        },
+        {
+          "label": "Soleil Select",
+          "summary": "Reads one image out of Soleil: the finished picture, or a raw buffer such as normal, depth, shadow, albedo or velocity."
+        },
+        {
+          "label": "Soleil Pass",
+          "summary": "Keeps the visible part of one object, as color, color with alpha, or a mask."
+        }
+      ]
+    }
+  ],
+  "media": []
+}

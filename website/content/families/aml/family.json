@@ -1,0 +1,30 @@
+{
+  "name": "AML",
+  "tab": "AML",
+  "creator": {
+    "name": "Mickey van Olst",
+    "url": "https://www.patreon.com/MickeyvanOlst"
+  },
+  "tagline": "Apple's own machine learning in TouchDesigner, often on the Neural Engine.",
+  "color": null,
+  "requires": {
+    "td": null,
+    "os": "macOS"
+  },
+  "access": {
+    "type": "free",
+    "label": "Free",
+    "note": "Free to download from the author's Patreon."
+  },
+  "links": {
+    "patreon": "https://www.patreon.com/MickeyvanOlst/posts/meet-aml-macos-167645742"
+  },
+  "tags": [
+    "AI",
+    "tracking",
+    "macOS"
+  ],
+  "source_note": null,
+  "groups": [],
+  "media": []
+}

@@ -20,6 +20,21 @@ def onPulse(par):
     return
 
 import re
+
+def wire_filter(scriptOp, registry, family, rows, connectTo):
+    """The operators onFilterMenu lets through for the wire being dragged, or None for all of them."""
+    # The dialog keeps the wire in its variables. Reading the table cooks this menu again for another wire.
+    variables = scriptOp.parent(2).op('local/set_variables')
+    source, path = (str(variables[name, 1] or '') for name in ('source', 'nodepath'))
+    if source not in ('input', 'output'):
+        return None
+    dragged = op(path) if path else None
+    types = [rows[i, 'opType'].val[:-len(family)] for i in range(1, rows.numRows) if rows[i, 'name'].val]
+    answer = registry.CallHook(family, '_FilterMenu', source, connectTo, dragged, types)
+    if not isinstance(answer, (list, tuple, set)):
+        return None
+    return {str(name).lower().replace(' ', '_') for name in answer}
+
 def cook(scriptOp):
     # Get current family
     if not scriptOp.inputs[0]:
@@ -33,23 +48,13 @@ def cook(scriptOp):
         scriptOp.copy(scriptOp.inputs[0])
         return
 
-    # Find the original families operator and nodetable
-    nodetable = op('/ui/dialogs/menu_op/nodetable')
-    families_op = nodetable.op('families') if nodetable else None
-    
-    # Check if this family is one of ours
+    # Check if this family is one of ours. On TD's tabs, pass the current family
+    # through to TD's families DAT; nodetable/opfam_switch (GlobalUIInjector)
+    # picks which of the two the node table shows.
     installer = registry.InstalledFams.get(currFamily)
-
-    # If this isn't one of our custom families, copy input and un-bypass families
     if not installer:
-        if families_op:
-            families_op.bypass = False
         scriptOp.copy(scriptOp.inputs[0])
         return
-
-    # It's one of our families - bypass families_op
-    if families_op:
-        families_op.bypass = True
 
     familyOps = installer.op('OP_fam') if installer else None
     if not familyOps or familyOps.numRows < 2 or familyOps.numCols == 0:
@@ -71,7 +76,7 @@ def cook(scriptOp):
     license = licences.type
     tableRows = scriptOp.par.Rows
     search_words_dict = registry.FileManager.GetSearchWords(currFamily)
-
+    fitting = wire_filter(scriptOp, registry, currFamily, familyOps, connectTo)
 
     if not connectTo:
         connectTo = 'Bla'
@@ -109,16 +114,19 @@ def cook(scriptOp):
             if 'name' not in col_names or 'label' not in col_names or 'type' not in col_names:
                 continue
             
-            group_table = installer.op('group_mapping')
+            info = installer.par['Infocomp']
+            config_owner = (info.eval() if info is not None and info.style == 'COMP' and installer.op('TDXFamRegistry') else None) or installer
+            group_table = config_owner.op('group_mapping') or installer.op('group_mapping')
 
             # Set up OS compatibility and exclude table
-            os_table = installer.op('os_incompatible')
+            import platform
+            current_os = 'windows' if platform.system().lower() == 'windows' else 'mac'
+            # The family's own flags (family_info) and each operator's (OpInfo). The table can turn a platform off too.
+            family_os, own_os = registry.FileManager.GetOsCompatible(currFamily)
+            os_table = config_owner.op('os_incompatible') or installer.op('os_incompatible')
             os_values = {}
             exclude_values = {}
             if os_table:
-                import platform
-                current_os = platform.system().lower()
-
                 # Use column 1 for Windows, column 2 for Mac, column 3 for exclude
                 os_col_index = 1 if current_os == 'windows' else 2
 
@@ -133,7 +141,7 @@ def cook(scriptOp):
                         exclude_values[op_name] = exclude_flag
 
             # Get exclude_behavior, show_ungrouped, and ungrouped_label from settings
-            settings = installer.op('settings')
+            settings = config_owner.op('settings') or installer.op('settings')
             exclude_behavior = settings['exclude_behavior', 1].val if settings and settings.row('exclude_behavior') else 'hide'
             show_ungrouped = settings['show_ungrouped', 1].val if settings and settings.row('show_ungrouped') else '1'
             ungrouped_label = settings['ungrouped_label', 1].val if settings and settings.row('ungrouped_label') else 'Other'
@@ -180,6 +188,9 @@ def cook(scriptOp):
                     isFilter = bool(_manifest_is_filter)
 
                 os_compat = os_values.get(normalized_type, '1')
+                own_type = str(familyOps[i, 'opType']).lower()[:-len(currFamily)]
+                if not own_os.get(own_type, family_os)[current_os]:
+                    os_compat = '0'
 
                 if has_groups:
                     group_name = group_index.get(type.lower()) or group_index.get(normalized_type)
@@ -190,7 +201,8 @@ def cook(scriptOp):
                 else:
                     group_name = ''
 
-                if 'x' in compatible or type in compatible or (connectTo == 'DAT' and currFamily == familyOps):
+                if (fitting is not None or 'x' in compatible or type in compatible
+                        or (connectTo == 'DAT' and currFamily == familyOps)):
                     node = {}
                     node['nodeName'] = type
                     node['nodeLabel'] = label
@@ -199,22 +211,37 @@ def cook(scriptOp):
                     node['os'] = os_compat  # Add OS compatibility
 
                     # Look up extra search words by op_type (opType column = op_type + fam_name).
-                    op_type_key = str(node['opType']).lower().replace(currFamily.lower(), '')
+                    op_type_full = str(node['opType']).lower()
+                    op_type_key = op_type_full.replace(currFamily.lower(), '')
                     extra_words = search_words_dict.get(op_type_key, [])
                     search_word_match = bool(searchString) and any(
                         w == searchString or w.startswith(searchString) for w in extra_words
                     )
 
-                    if not len(searchString) or searchString in type.lower() or searchString in label.lower() or search_word_match:
+                    # Matching and scoring follow TD's own node table builder
+                    # (nodetable/script1_callbacks, TD 2025), with the row's
+                    # opType (e.g. 'opsequencerFNS') standing in for TD's OPType.
+                    type_lower = type.lower()
+                    label_lower = label.lower()
+                    type_family = f'{type_lower} {family.lower()}'
+                    label_family = f'{label_lower} {family.lower()}'
+                    if (not len(searchString) or searchString in type_lower or searchString in label_lower
+                            or searchString in op_type_full or searchString in type_family
+                            or searchString in label_family or search_word_match):
                         node['score'] = 0
                         labelByCapital = re.findall('[A-Z][^A-Z]*', familyOps[i,'label'].val)
-                        if label.lower() == searchString:
+                        if label_lower == searchString:
                             node['score'] = 5
-                        elif type.lower() == searchString:
+                        elif (op_type_full.startswith(searchString) or type_family.startswith(searchString)
+                                or label_family.startswith(searchString)):
+                            node['score'] = 4.5
+                        elif type_lower == searchString:
                             node['score'] = 4
-                        elif label.lower().startswith(searchString):
+                        elif label_lower.startswith(searchString):
                             node['score'] = 3
-                        elif searchString in label.lower().split(' '):
+                        elif searchString in label_lower.split(' '):
+                            node['score'] = 2
+                        elif any([s.startswith(searchString) for s in label_lower.split(' ')]):
                             node['score'] = 2
                         elif any([s.lower().startswith(searchString) for s in labelByCapital]):
                             node['score'] = 2
@@ -240,6 +267,11 @@ def cook(scriptOp):
                     # Check exclude with disable behavior
                     if is_excluded and exclude_behavior == 'disable':
                         opType = ['defGeneratorDisable','defFilterDisable'][isFilter]
+
+                    # Grey out what doesn't fit the wire. Without a score Enter skips it too.
+                    if fitting is not None and normalized_type not in fitting and op_type_full[:-len(currFamily)] not in fitting:
+                        opType = ['defGeneratorDisable','defFilterDisable'][isFilter]
+                        node['score'] = 0
 
                     node['isFilter'] = 'layouts/{0}/{1}'.format(family,opType)
                     node['subType'] = 2

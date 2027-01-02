@@ -1,6 +1,10 @@
 ﻿import json
 import re
-from RegistryHelpers import sanitize_name, ensure_manifest_tags, apply_family_color, resolve_op_type
+from RegistryHelpers import REGISTRY_NAME, LEGACY_REGISTRY_NAME, sanitize_name, ensure_manifest_tags, apply_family_color, resolve_op_type
+
+# An operator without a version of its own. Not the family's version: that would beat every
+# lower numbered file the author ships for the operator later.
+UNVERSIONED = '0.0.0'
 
 class OpManager:
 	def __init__(self, ownerComp, registry):
@@ -18,7 +22,7 @@ class OpManager:
 			debug("Error: 'prep' operator not found in FAMREGISTRY")
 			prep_place = None
 		if prep_place is None:
-			prep_place = installer.op('TDFamRegistry/prep')
+			prep_place = installer.op(f'{REGISTRY_NAME}/prep') or installer.op(f'{LEGACY_REGISTRY_NAME}/prep')
 
 		is_file_based = False
 
@@ -165,12 +169,12 @@ class OpManager:
 					except:
 						pass
 
-		# Fallback: op_version from par.Version, then family version
+		# Fallback: op_version from par.Version, else UNVERSIONED
 		if not OpInfo.get('op_version'):
 			if hasattr(_op, 'par') and _op.par['Version'] is not None:
 				OpInfo['op_version'] = str(_op.par.Version.eval())
-			elif family_owner and hasattr(family_owner.par, 'Version'):
-				OpInfo['op_version'] = str(family_owner.par.Version.eval())
+			elif family_owner:
+				OpInfo['op_version'] = UNVERSIONED
 
 		# Fallback: fam_version and op_fam from family_owner
 		if family_owner:
@@ -264,8 +268,8 @@ class OpManager:
 				cur_v = _parse(current.get('op_version'))
 				if par_v and cur_v and par_v > cur_v:
 					current['op_version'] = par_ver_str
-		elif 'op_version' not in current and hasattr(family_owner.par, 'Version'):
-			current['op_version'] = str(family_owner.par.Version.eval())
+		elif 'op_version' not in current and tox_file_version is None:
+			current['op_version'] = UNVERSIONED
 
 		# 5. Canonical validation rules (overwrites fam_version/op_fam, fills missing)
 		ordered = self._apply_opinfo_rules(
@@ -297,7 +301,8 @@ class OpManager:
 			for k, v in external_shortcuts.items():
 				if k not in _dict:
 					_dict[k] = v
-			_Shortcuts.text = json.dumps(self._unwrap_for_json(_dict), indent=4)
+			_dict = self._unwrap_for_json(_dict)
+			_Shortcuts.text = json.dumps(_dict, indent=4)
 		return _dict
 
 	def _validate_StateRetain(self, family_owner, _op, manifest, external_stateretain=None):
@@ -312,6 +317,7 @@ class OpManager:
 			for k, v in external_stateretain.items():
 				if k not in _dict:
 					_dict[k] = v
+			_dict = self._unwrap_for_json(_dict)
 			_StateRetain.text = json.dumps(_dict, indent=4)
 		return _dict
 
@@ -327,7 +333,8 @@ class OpManager:
 			for k, v in external_parretain.items():
 				if k not in _dict:
 					_dict[k] = v
-			_ParRetain.text = json.dumps(self._unwrap_for_json(_dict), indent=4)
+			_dict = self._unwrap_for_json(_dict)
+			_ParRetain.text = json.dumps(_dict, indent=4)
 		return _dict
 
 	def deployManifests(self, family_owner):
@@ -423,6 +430,19 @@ class OpManager:
 		if not operators_folder or not os.path.isdir(operators_folder):
 			# No Opfolder set, or it doesn't exist — family has no file-based ops. Normal.
 			return 0
+
+		# A folder shared with another registered family keeps that family's manifests.
+		folder_key = os.path.normcase(os.path.realpath(operators_folder))
+		for name, owner in self.registry.RegisteredFams.items():
+			if not owner or not owner.valid or owner == family_owner:
+				continue
+			other = owner.Properties.get('operators_folder')
+			if not other and hasattr(owner.par, 'Opfolder'):
+				other = owner.par.Opfolder.eval()
+			if other and os.path.normcase(os.path.realpath(other)) == folder_key:
+				debug(f'deployManifestsToDisk: {operators_folder} belongs to {name} at {owner.path}; '
+					f'not writing manifests for {family_name}')
+				return 0
 
 		fm = self.registry.FileManager
 		pattern_name_parser = fm._parse_tox_info
